@@ -2152,7 +2152,7 @@ class _UnifiedTransactionSheetV2State
               Icon(
                 getPocketIconData(fixed.icon),
                 size: 16,
-                color: getPocketColor(fixed.color, colorScheme.primary),
+                color: getPocketIconColor(fixed.color, colorScheme),
               ),
               const SizedBox(width: 6),
               Flexible(

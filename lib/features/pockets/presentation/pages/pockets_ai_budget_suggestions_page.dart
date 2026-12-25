@@ -1284,6 +1284,7 @@ class _PocketSuggestionComboItem extends StatelessWidget {
       colorScheme,
       hasCustomColor: rawColor != null,
     );
+    final iconColor = getPocketIconColor(rawColor, colorScheme);
 
     final iconData = getPocketIconData(pocket?.icon ?? item.icon);
     final pocketName =
@@ -1353,7 +1354,7 @@ class _PocketSuggestionComboItem extends StatelessWidget {
           reason: item.reason.trim(),
           tip: item.tip?.trim(),
           colorScheme: colorScheme,
-          baseColor: baseColor,
+          baseColor: iconColor,
         ),
       );
     }
@@ -1398,7 +1399,7 @@ class _PocketSuggestionComboItem extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: Icon(iconData, size: 20, color: baseColor),
+                  child: Icon(iconData, size: 20, color: iconColor),
                 ),
                 const SizedBox(width: 14),
                 Expanded(

@@ -167,7 +167,10 @@ class StarterPlanList extends StatelessWidget {
                         Icon(
                           getPocketIconData(pocket.iconName),
                           size: 20,
-                          color: pocket.color ?? colorScheme.primary,
+                          color: AppTheme.adaptCategoryColorForTheme(
+                            pocket.color ?? colorScheme.primary,
+                            colorScheme,
+                          ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(

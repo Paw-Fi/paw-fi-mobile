@@ -6,6 +6,7 @@ import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
+import 'package:moneko/features/pockets/presentation/constants/pocket_style_constants.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
@@ -563,10 +564,8 @@ void _showPocketSelectionModal(
                     itemBuilder: (context, index) {
                       final pocket = pockets[index];
                       final iconData = getPocketIconData(pocket.icon);
-                      final pocketColor = pocket.color != null
-                          ? Color(int.parse(
-                              pocket.color!.replaceFirst('#', '0xff')))
-                          : colorScheme.primary;
+                      final pocketColor =
+                          getPocketIconColor(pocket.color, colorScheme);
 
                       return Material(
                         color: colorScheme.surface.withValues(alpha: 0.0),

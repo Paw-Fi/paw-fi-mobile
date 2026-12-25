@@ -703,7 +703,7 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
     AiInputCurrency currency,
   ) {
     final l10n = context.l10n;
-    final primary = Theme.of(context).colorScheme.primary;
+    final scheme = Theme.of(context).colorScheme;
     final fixed = widget.controller.fixedPocket;
     if (fixed != null) {
       return Semantics(
@@ -713,7 +713,7 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
           context,
           AiInputTargetChipData(
             icon: getPocketIconData(fixed.icon),
-            iconColor: getPocketColor(fixed.color, primary),
+            iconColor: getPocketIconColor(fixed.color, scheme),
             value: fixed.name,
             showsChevron: false,
           ),
@@ -746,7 +746,7 @@ class _AiInputTargetSelectorState extends ConsumerState<AiInputTargetSelector> {
             icon: getPocketIconData(selected?.icon),
             iconColor: selected == null
                 ? null
-                : getPocketColor(selected.color, primary),
+                : getPocketIconColor(selected.color, scheme),
             value: label,
           ),
         ),

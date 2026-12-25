@@ -32,6 +32,7 @@ import 'package:moneko/features/pockets/presentation/widgets/pocket_currency_tra
 import 'package:moneko/features/pockets/presentation/widgets/pocket_editor_form_parts.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
+import 'package:moneko/features/pockets/presentation/constants/pocket_style_constants.dart';
 import 'package:moneko/features/pockets/presentation/utils/pocket_budget_amount_steps.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -909,9 +910,9 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
     }
 
     Future<void> openAmountKeypad() async {
-      final hexColor = selectedColor.value ?? '#6B7280';
-      final pocketColor = Color(
-        int.parse(hexColor.replaceFirst('#', ''), radix: 16) + 0xFF000000,
+      final pocketColor = getPocketIconColor(
+        selectedColor.value ?? '#6B7280',
+        colorScheme,
       );
       final iconData = getPocketIconData(selectedIcon.value ?? 'category');
       final displayName = nameController.text.trim().isEmpty

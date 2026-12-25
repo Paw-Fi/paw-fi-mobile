@@ -865,6 +865,8 @@ class _PocketRow extends HookWidget {
     }, [entry.amount]);
 
     final share = totalBudget > 0 ? (entry.amount / totalBudget) : 0.0;
+    // Some template colours are nearly as dark as the dark theme's card.
+    final color = AppTheme.adaptCategoryColorForTheme(entry.color, scheme);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -884,7 +886,7 @@ class _PocketRow extends HookWidget {
                   width: 4,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: entry.color,
+                    color: color,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -894,7 +896,7 @@ class _PocketRow extends HookWidget {
                 Icon(
                   _getIconData(entry.iconName!),
                   size: 24,
-                  color: entry.color,
+                  color: color,
                 ),
                 const SizedBox(width: 12),
               ],
@@ -932,10 +934,10 @@ class _PocketRow extends HookWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
-                      color: entry.color.withValues(alpha: 0.12),
+                      color: color.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(100),
                       border: Border.all(
-                        color: entry.color.withValues(alpha: 0.25),
+                        color: color.withValues(alpha: 0.25),
                         width: 1,
                       ),
                     ),
@@ -945,7 +947,7 @@ class _PocketRow extends HookWidget {
                         Icon(
                           iconData,
                           size: 12,
-                          color: entry.color,
+                          color: color,
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -1019,7 +1021,7 @@ class _PocketRow extends HookWidget {
             child: LinearProgressIndicator(
               value: share.clamp(0.0, 1.0),
               backgroundColor: scheme.muted,
-              valueColor: AlwaysStoppedAnimation(entry.color),
+              valueColor: AlwaysStoppedAnimation(color),
               minHeight: 4,
             ),
           ),
