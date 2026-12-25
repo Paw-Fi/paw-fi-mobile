@@ -23,12 +23,22 @@ class CurrencyRateRepository {
   final CurrencyRatePayloadFetcher? _fetchRemotePayload;
   final Duration localTtl;
 
+  /// The request that is under way. When the app opens, several pages need
+  /// the rates at once.
+  Future<CurrencyRateTable>? _request;
+
   Future<CurrencyRateTable> getRates({bool forceRefresh = false}) async {
     final cached = await _readCachedRates();
     if (!forceRefresh && cached != null && !_isLocalCacheStale(cached)) {
       return cached.table;
     }
+    return _request ??=
+        _requestRates(cached).whenComplete(() => _request = null);
+  }
 
+  Future<CurrencyRateTable> _requestRates(
+    _CachedCurrencyRateTable? cached,
+  ) async {
     try {
       final payload = await _fetchRemoteRates();
       final table = CurrencyRateTable.fromJson(payload).withBuiltInRates();
