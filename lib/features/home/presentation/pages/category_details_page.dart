@@ -290,9 +290,14 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
         : null;
     final shouldLoadCompleteAggregateRows =
         isMultiCurrencySelection && convertedRollupSummary == null;
-    final allItemsAsync = shouldLoadCompleteAggregateRows
+    // The merchants and the trend count every row of the period; the list
+    // loads them page by page.
+    final hasRowsNotLoadedYet = feedState.hasLoadedInitial && feedState.hasMore;
+    final allItemsAsync = shouldLoadCompleteAggregateRows || hasRowsNotLoadedYet
         ? ref.watch(transactionsFeedAllItemsProvider(query))
         : null;
+    final isLoadingAllItems =
+        allItemsAsync != null && allItemsAsync.isLoading && !allItemsAsync.hasValue;
     final currentUserId = ref.watch(authProvider.select((state) => state.uid));
     final contact =
         ref.watch(analyticsProvider.select((state) => state.contact));
@@ -401,9 +406,8 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
     final renderItems = renderResult.items;
     final renderItemIndexByKey = renderResult.indexByKey;
 
-    final aggregateActualExpenses =
-        allItemsAsync?.valueOrNull ?? const <ExpenseEntry>[];
-    final aggregateExpenses = shouldLoadCompleteAggregateRows
+    final aggregateActualExpenses = allItemsAsync?.valueOrNull;
+    final aggregateExpenses = aggregateActualExpenses != null
         ? [
             ...aggregateActualExpenses,
             ...dedupeProjectedRecurringExpenseEntries(
@@ -435,20 +439,23 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
 
     // Top merchant
     final Map<String, double> merchantTally = {};
-    final convertedAggregateExpenses = shouldLoadCompleteAggregateRows
-        ? convertTransactionsToCurrency(
-            aggregateExpenses,
-            targetCurrency: query.selectedCurrency ?? 'USD',
-            rates: rateTable,
-          )
-        : displayExpenses;
+    final convertedAggregateExpenses = aggregateActualExpenses == null
+        ? displayExpenses
+        : isMultiCurrencySelection
+            ? convertTransactionsToCurrency(
+                aggregateExpenses,
+                targetCurrency: query.selectedCurrency ?? 'USD',
+                rates: rateTable,
+              )
+            : aggregateExpenses;
     for (final e in convertedAggregateExpenses) {
       final merchant = (e.merchant ?? e.rawText ?? '').trim();
       if (merchant.isNotEmpty) {
         merchantTally[merchant] =
-            (merchantTally[merchant] ?? 0) + e.amount.abs();
+            (merchantTally[merchant] ?? 0) + e.spendingEffect;
       }
     }
+    merchantTally.removeWhere((_, spent) => spent <= 0);
     final aggregateMonthGroups = groupTransactionsByMonth(
       convertedAggregateExpenses,
       financialMonthStartDay: financialMonthStartDay,
@@ -457,8 +464,9 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
     final sortedMerchants = merchantTally.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
-    final topMerchant =
-        sortedMerchants.isNotEmpty ? sortedMerchants.first : null;
+    final topMerchant = sortedMerchants.isNotEmpty && !isLoadingAllItems
+        ? sortedMerchants.first
+        : null;
 
     final symbol = resolveCurrencySymbol(query.selectedCurrency ?? 'USD');
 
@@ -555,10 +563,13 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
                           final trend = _buildTrendMiniChart(
                             colorScheme,
                             aggregateMonthGroups,
-                            isLoading: feedState.isLoading,
+                            isLoading: feedState.isLoading || isLoadingAllItems,
                           );
-                          final merchants = _buildMerchantSplitCard(
-                              colorScheme, sortedMerchants, symbol);
+                          final merchants = Skeletonizer(
+                            enabled: isLoadingAllItems,
+                            child: _buildMerchantSplitCard(
+                                colorScheme, sortedMerchants, symbol),
+                          );
                           if (showSingleColumn) {
                             return Column(
                               children: [
