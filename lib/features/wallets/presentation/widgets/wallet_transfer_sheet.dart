@@ -200,11 +200,13 @@ Future<bool> showWalletTransferEditorForExpense(
     } catch (_) {
       // The wallets already supplied are all there is.
     }
+    if (!context.mounted) return false;
+    availableWallets = [
+      ...availableWallets,
+      ...await _missingTransferWallets(context, transfer, availableWallets),
+    ];
   }
-  if (transfer == null ||
-      availableWallets.length < 2 ||
-      !availableWallets.any((wallet) => wallet.id == transfer.fromAccountId) ||
-      !availableWallets.any((wallet) => wallet.id == transfer.toAccountId)) {
+  if (transfer == null) {
     if (context.mounted) {
       AppToast.error(context, context.l10n.failedToLoad);
     }
@@ -284,6 +286,49 @@ Future<bool> showWalletTransferEditorForExpense(
     },
   );
   return updated;
+}
+
+/// The wallets of [transfer] that [wallets] lacks because they are archived,
+/// named as the transfer's rows on this device name them. Only this transfer's
+/// editor offers them.
+Future<List<WalletEntity>> _missingTransferWallets(
+  BuildContext context,
+  WalletTransfer transfer,
+  List<WalletEntity> wallets,
+) async {
+  final fallbackName = context.l10n.wallet;
+  final database = await ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(localDatabaseProvider.future);
+  final missing = <WalletEntity>[];
+  for (final (direction, walletId, currency) in [
+    ('out', transfer.fromAccountId, transfer.currency),
+    ('in', transfer.toAccountId, transfer.receivedCurrency),
+  ]) {
+    if (wallets.any((wallet) => wallet.id == walletId)) continue;
+    final row = await database.getTransactionByIdOrClientRecordId(
+      'transfer:${transfer.id}:$direction',
+    );
+    missing.add(
+      WalletEntity(
+        id: walletId,
+        userId: row?.userId ?? '',
+        householdId: row?.householdId,
+        name: row?.accountName ?? fallbackName,
+        icon: row?.accountIcon ?? 'wallet',
+        color: row?.accountColor ?? '',
+        currency: currency,
+        openingBalanceCents: 0,
+        goalAmountCents: null,
+        isDefault: false,
+        isSystem: false,
+        isArchived: true,
+        currentBalanceCents: 0,
+      ),
+    );
+  }
+  return missing;
 }
 
 class _WalletTransferSheet extends HookConsumerWidget {
