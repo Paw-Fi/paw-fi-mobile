@@ -19,7 +19,6 @@ import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
-import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_rollover_breakdown.dart';
@@ -45,7 +44,6 @@ import 'package:moneko/features/pockets/presentation/widgets/pocket_detail_membe
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:moneko/features/pockets/presentation/widgets/edit_pocket_envelope_sheet.dart';
-import 'package:moneko/shared/widgets/auto_paginated_scroll.dart';
 import 'package:moneko/shared/widgets/grouped_transactions_list.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_transfer_sheet.dart';
@@ -303,44 +301,9 @@ class PocketDetailsPage extends HookConsumerWidget {
       ),
     );
 
-    TransactionsFeedQuery buildFeedQuery(List<String> linkedCategories) {
-      final periodMonth = detailScopeParams.periodMonth ?? DateTime.now();
-      final monthStart = financialCycleStartForDate(
-        periodMonth,
-        startDay: detailScopeParams.normalizedFinancialMonthStartDay,
-      );
-      final monthEnd = nextFinancialCycleStart(
-        monthStart,
-        startDay: detailScopeParams.normalizedFinancialMonthStartDay,
-      ).subtract(const Duration(days: 1));
-      final feedHouseholdId =
-          detailScopeParams.scope == PocketsScopeType.personal
-              ? null
-              : detailScopeParams.householdId;
-      return TransactionsFeedQuery(
-        userId: currentUserId,
-        householdId: feedHouseholdId,
-        selectedCurrency: effectiveCurrency,
-        selectedCurrencies: detailScopeParams.normalizedSelectedCurrencies,
-        selectedCategory: null,
-        selectedAccountId: null,
-        selectedCategories: linkedCategories,
-        selectedType: 'expense',
-        searchQuery: '',
-        startDate: monthStart,
-        endDate: monthEnd,
-      );
-    }
-
     final detailsData = detailsAsync.valueOrNull;
-    final activeFeedState = detailsData == null
-        ? null
-        : ref.watch(
-            transactionsFeedProvider(
-              buildFeedQuery(detailsData.linkedCategories),
-            ),
-          );
-    final detailTransactions = useMemoized(() {
+    // Only the Pocket's own rows: the list and the total at the top agree.
+    final visibleTransactions = useMemoized(() {
       final data = detailsData;
       if (data == null) {
         return const <ExpenseEntry>[];
@@ -358,20 +321,6 @@ class PocketDetailsPage extends HookConsumerWidget {
           .map(ExpenseEntry.fromJson)
           .toList(growable: false);
     }, [detailsData]);
-    final feedTransactions = activeFeedState?.items ?? const <ExpenseEntry>[];
-    final feedTransactionsSignature = groupedTransactionEntriesSignature(
-      feedTransactions,
-    );
-    final detailTransactionsSignature = groupedTransactionEntriesSignature(
-      detailTransactions,
-    );
-    final visibleTransactions = useMemoized(
-      () => _mergePocketDetailTransactions(
-        feedTransactions: feedTransactions,
-        detailTransactions: detailTransactions,
-      ),
-      [feedTransactionsSignature, detailTransactionsSignature],
-    );
     final visibleTransactionsSignature =
         groupedTransactionEntriesSignature(visibleTransactions);
     final visibleTransactionsById = useMemoized(
@@ -420,18 +369,12 @@ class PocketDetailsPage extends HookConsumerWidget {
     final shouldShowCurrencyFlag =
         (detailScopeParams.normalizedSelectedCurrencies?.length ?? 0) > 1;
 
-    Future<void> refreshPocketDetails(List<String> linkedCategories) async {
-      if (!context.mounted) return;
-      final feedQuery = buildFeedQuery(linkedCategories);
-      await ref.read(transactionsFeedProvider(feedQuery).notifier).refresh();
+    void refreshPocketDetails() {
       if (!context.mounted) return;
       ref.invalidate(pocketDetailsProvider(pocketDetailsParams));
     }
 
-    Future<void> handleTransactionTap(
-      ExpenseEntry expense,
-      List<String> linkedCategories,
-    ) async {
+    Future<void> handleTransactionTap(ExpenseEntry expense) async {
       final recurringId =
           extractRecurringTransactionIdFromProjectedExpenseId(expense.id);
       var effectiveRecurringTransactionsById = recurringTransactionsById;
@@ -469,15 +412,10 @@ class PocketDetailsPage extends HookConsumerWidget {
             occurrenceResolution.recurringIdsByActualTransactionId[expense.id],
         transferWallets: scopedWallets,
       );
-      if (didChange == true) {
-        await refreshPocketDetails(linkedCategories);
-      }
+      if (didChange == true) refreshPocketDetails();
     }
 
-    Future<void> handleTransactionDelete(
-      ExpenseEntry expense,
-      List<String> linkedCategories,
-    ) async {
+    Future<void> handleTransactionDelete(ExpenseEntry expense) async {
       WalletTransfer? transfer;
       if (isWalletTransferExpenseEntry(expense)) {
         transfer = await loadWalletTransferForExpense(context, expense.id);
@@ -501,9 +439,7 @@ class PocketDetailsPage extends HookConsumerWidget {
       if (transfer != null) {
         try {
           await ref.read(walletActionsProvider).deleteTransfer(transfer);
-          if (context.mounted) {
-            await refreshPocketDetails(linkedCategories);
-          }
+          refreshPocketDetails();
         } catch (error) {
           if (context.mounted) {
             AppToast.error(
@@ -528,7 +464,7 @@ class PocketDetailsPage extends HookConsumerWidget {
         );
         return;
       }
-      await refreshPocketDetails(linkedCategories);
+      refreshPocketDetails();
     }
 
     // Edits and deletes save the plan of the Pocket's own currency; this
@@ -614,443 +550,391 @@ class PocketDetailsPage extends HookConsumerWidget {
             ),
           ),
           // 2. Scrollable Content
-          AutoPaginatedScroll(
-            hasMore: activeFeedState?.hasMore ?? false,
-            isLoading: activeFeedState?.isLoading ?? false,
-            isLoadingMore: activeFeedState?.isLoadingMore ?? false,
-            onLoadMore: () {
-              if (detailsData == null) {
-                return;
-              }
-              final query = buildFeedQuery(detailsData.linkedCategories);
-              ref.read(transactionsFeedProvider(query).notifier).loadMore();
-            },
-            child: CustomScrollView(
-              controller: scrollController,
-              key: PageStorageKey('pocket_details_scroll_$pocketId'),
-              physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics()),
-              slivers: [
-                SliverAppBar(
-                  expandedHeight: 320,
-                  pinned: true,
-                  stretch: true,
-                  backgroundColor: colorScheme.surface.withValues(alpha: 0.0),
-                  elevation: 0,
-                  leading: IconButton(
-                    icon: Icon(Icons.arrow_back_ios_new, color: textColor),
-                    onPressed: () => Navigator.of(context).pop(),
+          CustomScrollView(
+            controller: scrollController,
+            key: PageStorageKey('pocket_details_scroll_$pocketId'),
+            physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics()),
+            slivers: [
+              SliverAppBar(
+                expandedHeight: 320,
+                pinned: true,
+                stretch: true,
+                backgroundColor: colorScheme.surface.withValues(alpha: 0.0),
+                elevation: 0,
+                leading: IconButton(
+                  icon: Icon(Icons.arrow_back_ios_new, color: textColor),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+                actions: [
+                  IconButton(
+                    icon: Icon(Icons.edit, color: textColor),
+                    // Its own plan is still being read.
+                    onPressed: writePocket == null && writeState.isLoading
+                        ? null
+                        : openPocketEditor,
                   ),
-                  actions: [
-                    IconButton(
-                      icon: Icon(Icons.edit, color: textColor),
-                      // Its own plan is still being read.
-                      onPressed: writePocket == null && writeState.isLoading
-                          ? null
-                          : openPocketEditor,
-                    ),
+                ],
+                flexibleSpace: FlexibleSpaceBar(
+                  stretchModes: const [
+                    StretchMode.zoomBackground,
+                    StretchMode.fadeTitle,
                   ],
-                  flexibleSpace: FlexibleSpaceBar(
-                    stretchModes: const [
-                      StretchMode.zoomBackground,
-                      StretchMode.fadeTitle,
-                    ],
-                    background: SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const SizedBox(height: 20),
-                            // Icon & Name
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (pocket.icon != null ||
-                                    pocket.logoUrl != null) ...[
-                                  AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 300),
-                                    child: Builder(
-                                      key: ValueKey(
-                                          pocket.logoUrl ?? pocket.icon),
-                                      builder: (context) {
-                                        final trimmedLogoUrl =
-                                            pocket.logoUrl?.trim();
-                                        final iconData = pocket.icon != null
-                                            ? getPocketIconData(pocket.icon)
-                                            : null;
-                                        final cacheSize = (28 *
-                                                MediaQuery.of(context)
-                                                    .devicePixelRatio)
-                                            .round();
+                  background: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(height: 20),
+                          // Icon & Name
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (pocket.icon != null ||
+                                  pocket.logoUrl != null) ...[
+                                AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 300),
+                                  child: Builder(
+                                    key: ValueKey(
+                                        pocket.logoUrl ?? pocket.icon),
+                                    builder: (context) {
+                                      final trimmedLogoUrl =
+                                          pocket.logoUrl?.trim();
+                                      final iconData = pocket.icon != null
+                                          ? getPocketIconData(pocket.icon)
+                                          : null;
+                                      final cacheSize = (28 *
+                                              MediaQuery.of(context)
+                                                  .devicePixelRatio)
+                                          .round();
 
-                                        if (trimmedLogoUrl != null &&
-                                            trimmedLogoUrl.isNotEmpty) {
-                                          return SizedBox(
-                                            width: 28,
-                                            height: 28,
-                                            child: ClipOval(
-                                              child: CachedNetworkImage(
-                                                imageUrl: trimmedLogoUrl,
-                                                fit: BoxFit.contain,
-                                                memCacheWidth: cacheSize,
-                                                memCacheHeight: cacheSize,
-                                                cacheKey: trimmedLogoUrl,
-                                                errorWidget: (_, __, ___) =>
-                                                    iconData != null
-                                                        ? Icon(
-                                                            iconData,
-                                                            size: 28,
-                                                            color: textColor,
-                                                          )
-                                                        : const SizedBox
-                                                            .shrink(),
-                                              ),
+                                      if (trimmedLogoUrl != null &&
+                                          trimmedLogoUrl.isNotEmpty) {
+                                        return SizedBox(
+                                          width: 28,
+                                          height: 28,
+                                          child: ClipOval(
+                                            child: CachedNetworkImage(
+                                              imageUrl: trimmedLogoUrl,
+                                              fit: BoxFit.contain,
+                                              memCacheWidth: cacheSize,
+                                              memCacheHeight: cacheSize,
+                                              cacheKey: trimmedLogoUrl,
+                                              errorWidget: (_, __, ___) =>
+                                                  iconData != null
+                                                      ? Icon(
+                                                          iconData,
+                                                          size: 28,
+                                                          color: textColor,
+                                                        )
+                                                      : const SizedBox
+                                                          .shrink(),
                                             ),
-                                          );
-                                        }
+                                          ),
+                                        );
+                                      }
 
-                                        if (iconData != null) {
-                                          return Icon(
-                                            iconData,
-                                            size: 28,
-                                            color: textColor,
-                                          );
-                                        }
+                                      if (iconData != null) {
+                                        return Icon(
+                                          iconData,
+                                          size: 28,
+                                          color: textColor,
+                                        );
+                                      }
 
-                                        return const SizedBox.shrink();
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                ],
-                                Flexible(
-                                  child: Text(
-                                    pocket.name,
-                                    style: TextStyle(
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.bold,
-                                      color: textColor,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
+                                      return const SizedBox.shrink();
+                                    },
                                   ),
                                 ),
+                                const SizedBox(width: 12),
                               ],
+                              Flexible(
+                                child: Text(
+                                  pocket.name,
+                                  style: TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.bold,
+                                    color: textColor,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            context.l10n.pocketRolloverRemainingLabel,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: secondaryTextColor,
+                              fontWeight: FontWeight.w500,
                             ),
-                            const SizedBox(height: 8),
+                          ),
+                          const SizedBox(height: 16),
+                          // Big Amount (Remaining)
+                          _AnimatedAmountText(
+                            value: limit - pocket.spent,
+                            currencyCode: effectiveCurrency,
+                            style: WidgetTextStyles.roundedNumber(
+                              Theme.of(context),
+                              baseStyle: TextStyle(
+                                fontSize: 48,
+                                fontWeight: FontWeight.w800,
+                                color: textColor,
+                                letterSpacing: -1,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          // Allocated
+                          _AnimatedAmountText(
+                            value: limit,
+                            currencyCode: effectiveCurrency,
+                            suffix: context
+                                .l10n.pocketRolloverAvailableBudgetLabel,
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: secondaryTextColor,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 32),
+                          // Progress Bar
+                          TweenAnimationBuilder<double>(
+                            tween: Tween<double>(
+                                begin: progress.clamp(0.0, 1.0),
+                                end: progress.clamp(0.0, 1.0)),
+                            duration: const Duration(milliseconds: 600),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, val, _) {
+                              return ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: LinearProgressIndicator(
+                                  value: val,
+                                  minHeight: 8,
+                                  backgroundColor:
+                                      textColor.withValues(alpha: 0.1),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    textColor.withValues(alpha: 0.8),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: colorScheme.sheetBackground,
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(32),
+                      topRight: Radius.circular(32),
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+                  child: detailsData == null
+                      ? const SizedBox(height: 24)
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                             Text(
-                              context.l10n.pocketRolloverRemainingLabel,
+                              context.l10n.keyInsights,
                               style: TextStyle(
-                                fontSize: 14,
-                                color: secondaryTextColor,
-                                fontWeight: FontWeight.w500,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: colorScheme.mutedForeground,
                               ),
                             ),
                             const SizedBox(height: 16),
-                            // Big Amount (Remaining)
-                            _AnimatedAmountText(
-                              value: limit - pocket.spent,
-                              currencyCode: effectiveCurrency,
-                              style: WidgetTextStyles.roundedNumber(
-                                Theme.of(context),
-                                baseStyle: TextStyle(
-                                  fontSize: 48,
-                                  fontWeight: FontWeight.w800,
-                                  color: textColor,
-                                  letterSpacing: -1,
-                                ),
+                            if (pocket.rolloverEnabled) ...[
+                              _RolloverSummaryButton(
+                                pocket: pocket,
+                                currency: effectiveCurrency,
+                                detailsData: detailsData,
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            // Allocated
-                            _AnimatedAmountText(
-                              value: limit,
-                              currencyCode: effectiveCurrency,
-                              suffix: context
-                                  .l10n.pocketRolloverAvailableBudgetLabel,
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: secondaryTextColor,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 32),
-                            // Progress Bar
-                            TweenAnimationBuilder<double>(
-                              tween: Tween<double>(
-                                  begin: progress.clamp(0.0, 1.0),
-                                  end: progress.clamp(0.0, 1.0)),
-                              duration: const Duration(milliseconds: 600),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, val, _) {
-                                return ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: LinearProgressIndicator(
-                                    value: val,
-                                    minHeight: 8,
-                                    backgroundColor:
-                                        textColor.withValues(alpha: 0.1),
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      textColor.withValues(alpha: 0.8),
-                                    ),
+                              if (canEditCarry)
+                                PrimaryAdaptiveButton.outlined(
+                                  onPressed: openCarryEditor,
+                                  child: Text(
+                                    context.l10n.pocketEditCurrentCarry,
                                   ),
-                                );
-                              },
+                                ),
+                            ],
+                            AnimatedSize(
+                              duration:
+                                  MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 180),
+                              alignment: AlignmentDirectional.topStart,
+                              child: writeState.pendingCarryPocketIds
+                                      .contains(pocketId)
+                                  ? Semantics(
+                                      liveRegion: true,
+                                      child: Text(
+                                        context.l10n.pocketCarryPendingSync,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color:
+                                                  colorScheme.mutedForeground,
+                                            ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: colorScheme.sheetBackground,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(32),
-                        topRight: Radius.circular(32),
-                      ),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
-                    child: detailsData == null
-                        ? const SizedBox(height: 24)
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                context.l10n.keyInsights,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: colorScheme.mutedForeground,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              if (pocket.rolloverEnabled) ...[
-                                _RolloverSummaryButton(
-                                  pocket: pocket,
-                                  currency: effectiveCurrency,
-                                  detailsData: detailsData,
-                                ),
-                                if (canEditCarry)
-                                  PrimaryAdaptiveButton.outlined(
-                                    onPressed: openCarryEditor,
-                                    child: Text(
-                                      context.l10n.pocketEditCurrentCarry,
-                                    ),
-                                  ),
-                              ],
-                              AnimatedSize(
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 180),
-                                alignment: AlignmentDirectional.topStart,
-                                child: writeState.pendingCarryPocketIds
-                                        .contains(pocketId)
-                                    ? Semantics(
-                                        liveRegion: true,
-                                        child: Text(
-                                          context.l10n.pocketCarryPendingSync,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall
-                                              ?.copyWith(
-                                                color:
-                                                    colorScheme.mutedForeground,
-                                              ),
-                                        ),
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                              _StatsGrid(
-                                spent: pocket.spent,
-                                dailyAverage: detailsData.dailyAverage,
-                                allowance: limit,
+                            _StatsGrid(
+                              spent: pocket.spent,
+                              dailyAverage: detailsData.dailyAverage,
+                              allowance: limit,
+                              currency: effectiveCurrency,
+                            ),
+                            PocketConversionNotice(pocket: pocket),
+                            if (detailsData.categorySpending.isNotEmpty) ...[
+                              const SizedBox(height: 24),
+                              _SpendingBreakdownCard(
+                                categorySpending:
+                                    detailsData.categorySpending,
                                 currency: effectiveCurrency,
                               ),
-                              PocketConversionNotice(pocket: pocket),
-                              if (detailsData.categorySpending.isNotEmpty) ...[
-                                const SizedBox(height: 24),
-                                _SpendingBreakdownCard(
-                                  categorySpending:
-                                      detailsData.categorySpending,
-                                  currency: effectiveCurrency,
-                                ),
-                              ],
                             ],
+                          ],
+                        ),
+                ),
+              ),
+              if (detailsData == null && detailsAsync.isLoading)
+                SliverToBoxAdapter(
+                  child: ColoredBox(
+                    color: colorScheme.sheetBackground,
+                    child: const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(32.0),
+                        child: CircularProgressIndicator(),
+                      ),
+                    ),
+                  ),
+                )
+              else if (detailsData == null && detailsAsync.hasError)
+                SliverToBoxAdapter(
+                  child: ColoredBox(
+                    color: colorScheme.sheetBackground,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          context.l10n.error(
+                            detailsAsync.error.toString(),
                           ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else ...[
+                SliverToBoxAdapter(
+                  child: ColoredBox(
+                    color: colorScheme.sheetBackground,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+                      child: PocketTransactionsHeader(
+                        onAddExpenses: membershipActions == null
+                            ? null
+                            : () => unawaited(
+                                  PocketAddExpensesSheet.show(
+                                    context,
+                                    query: PocketCandidatesQuery(
+                                      pocketId: pocketId,
+                                      scopeParams: writeScope,
+                                    ),
+                                    pocketCurrency: effectiveCurrency,
+                                    excludedIds: {
+                                      ...?detailsData
+                                          ?.membership?.membersById.keys,
+                                    },
+                                    showCurrencyFlag: shouldShowCurrencyFlag,
+                                    onAdd: (expenses) async {
+                                      await membershipActions.add(expenses);
+                                    },
+                                  ),
+                                ),
+                        child: Text(
+                          context.l10n.recentTransactions,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.mutedForeground,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                if (detailsData == null && detailsAsync.isLoading)
-                  SliverToBoxAdapter(
-                    child: ColoredBox(
-                      color: colorScheme.sheetBackground,
-                      child: const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(32.0),
-                          child: CircularProgressIndicator(),
-                        ),
+                SliverGroupedTransactionsList(
+                  items: visibleListItems,
+                  itemIndexByKey: visibleListItemIndexByKey,
+                  rowDisplayTransactionsById: visibleTransactionsById,
+                  preferredTimezone:
+                      ref.watch(appPreferredTimezoneProvider),
+                  currency: effectiveCurrency,
+                  backgroundColor: colorScheme.sheetBackground,
+                  showCurrencyFlag: shouldShowCurrencyFlag,
+                  onTransactionTap: (expense) {
+                    unawaited(
+                      handleTransactionTap(
+                        visibleTransactionsById[expense.id] ?? expense,
                       ),
+                    );
+                  },
+                  onTransactionDelete: (expense) => unawaited(
+                    handleTransactionDelete(
+                      visibleTransactionsById[expense.id] ?? expense,
                     ),
-                  )
-                else if (detailsData == null && detailsAsync.hasError)
-                  SliverToBoxAdapter(
-                    child: ColoredBox(
-                      color: colorScheme.sheetBackground,
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            context.l10n.error(
-                              detailsAsync.error.toString(),
-                            ),
-                          ),
-                        ),
+                  ),
+                  canDeleteTransaction: (expense) =>
+                      extractRecurringTransactionIdFromProjectedExpenseId(
+                            expense.id,
+                          ) ==
+                          null &&
+                      !isAnotherMembersWalletTransfer(
+                        expense,
+                        currentUserId,
                       ),
-                    ),
-                  )
-                else ...[
+                ),
+                if (membershipActions != null &&
+                    (detailsData?.membership?.removed.isNotEmpty ?? false))
                   SliverToBoxAdapter(
                     child: ColoredBox(
                       color: colorScheme.sheetBackground,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
-                        child: PocketTransactionsHeader(
-                          onAddExpenses: membershipActions == null
-                              ? null
-                              : () => unawaited(
-                                    PocketAddExpensesSheet.show(
-                                      context,
-                                      query: PocketCandidatesQuery(
-                                        pocketId: pocketId,
-                                        scopeParams: writeScope,
-                                      ),
-                                      pocketCurrency: effectiveCurrency,
-                                      excludedIds: {
-                                        ...?detailsData
-                                            ?.membership?.membersById.keys,
-                                      },
-                                      showCurrencyFlag: shouldShowCurrencyFlag,
-                                      onAdd: (expenses) async {
-                                        await membershipActions.add(expenses);
-                                      },
-                                    ),
-                                  ),
-                          child: Text(
-                            context.l10n.recentTransactions,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.mutedForeground,
-                            ),
-                          ),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: PocketRemovedSection(
+                          rows: detailsData!.membership!.removed,
+                          pocketCurrency: effectiveCurrency,
+                          showCurrencyFlag: shouldShowCurrencyFlag,
+                          onAddBack: (row) =>
+                              unawaited(membershipActions.addBack(row)),
                         ),
                       ),
                     ),
                   ),
-                  if ((activeFeedState?.isLoading ?? false) &&
-                      displayVisibleTransactions.isEmpty)
-                    SliverToBoxAdapter(
-                      child: ColoredBox(
-                        color: colorScheme.sheetBackground,
-                        child: const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(32.0),
-                            child: CircularProgressIndicator(),
-                          ),
-                        ),
-                      ),
-                    )
-                  else if (activeFeedState?.error != null &&
-                      displayVisibleTransactions.isEmpty)
-                    SliverToBoxAdapter(
-                      child: ColoredBox(
-                        color: colorScheme.sheetBackground,
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              context.l10n.error(activeFeedState!.error!),
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    SliverGroupedTransactionsList(
-                      items: visibleListItems,
-                      itemIndexByKey: visibleListItemIndexByKey,
-                      rowDisplayTransactionsById: visibleTransactionsById,
-                      preferredTimezone:
-                          ref.watch(appPreferredTimezoneProvider),
-                      currency: effectiveCurrency,
-                      backgroundColor: colorScheme.sheetBackground,
-                      showCurrencyFlag: shouldShowCurrencyFlag,
-                      onTransactionTap: (expense) {
-                        unawaited(
-                          handleTransactionTap(
-                            visibleTransactionsById[expense.id] ?? expense,
-                            detailsData!.linkedCategories,
-                          ),
-                        );
-                      },
-                      onTransactionDelete: (expense) => unawaited(
-                        handleTransactionDelete(
-                          visibleTransactionsById[expense.id] ?? expense,
-                          detailsData!.linkedCategories,
-                        ),
-                      ),
-                      canDeleteTransaction: (expense) =>
-                          extractRecurringTransactionIdFromProjectedExpenseId(
-                                expense.id,
-                              ) ==
-                              null &&
-                          !isAnotherMembersWalletTransfer(
-                            expense,
-                            currentUserId,
-                          ),
-                    ),
-                  if (membershipActions != null &&
-                      (detailsData?.membership?.removed.isNotEmpty ?? false))
-                    SliverToBoxAdapter(
-                      child: ColoredBox(
-                        color: colorScheme.sheetBackground,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                          child: PocketRemovedSection(
-                            rows: detailsData!.membership!.removed,
-                            pocketCurrency: effectiveCurrency,
-                            showCurrencyFlag: shouldShowCurrencyFlag,
-                            onAddBack: (row) =>
-                                unawaited(membershipActions.addBack(row)),
-                          ),
-                        ),
-                      ),
-                    ),
-                  SliverToBoxAdapter(
-                    child: ColoredBox(
-                      color: colorScheme.sheetBackground,
-                      child: PaginatedLoadMoreIndicator(
-                        show: activeFeedState?.isLoadingMore ?? false,
-                        topPadding: 8,
-                      ),
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: ColoredBox(
+                    color: colorScheme.sheetBackground,
+                    // Keeps the last row clear of the logging button.
+                    child: SizedBox(
+                      height: fabPocketContext == null ? 40 : 120,
                     ),
                   ),
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: ColoredBox(
-                      color: colorScheme.sheetBackground,
-                      // Keeps the last row clear of the logging button.
-                      child: SizedBox(
-                        height: fabPocketContext == null ? 40 : 120,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
           if (fabPocketContext != null)
             Positioned(
@@ -1075,46 +959,6 @@ PocketEnvelope? _findPocket(PocketsState state, String pocketId) {
       return null;
     }
   }
-}
-
-List<ExpenseEntry> _mergePocketDetailTransactions({
-  required List<ExpenseEntry> feedTransactions,
-  required List<ExpenseEntry> detailTransactions,
-}) {
-  // Pocket totals/details include projected recurring expenses for the current
-  // month. Keep those rows visible here even though the generic transactions
-  // feed only knows about persisted transaction rows.
-  if (detailTransactions.isEmpty) {
-    return feedTransactions;
-  }
-  if (feedTransactions.isEmpty) {
-    return detailTransactions;
-  }
-
-  final mergedById = <String, ExpenseEntry>{
-    for (final expense in feedTransactions) expense.id: expense,
-  };
-
-  // CRITICAL: keep projected/recurring rows from the pocket details provider
-  // in the visible list.
-  // STRICT REQUIREMENT: the generic transactions feed does not include the
-  // same recurring-pocket projection logic as the pocket totals, so removing
-  // this merge reintroduces missing recurring rows in pocket details.
-  for (final expense in detailTransactions) {
-    mergedById.putIfAbsent(expense.id, () => expense);
-  }
-
-  final merged = mergedById.values.toList(growable: false);
-  merged.sort((left, right) {
-    final dateCompare = right.date.compareTo(left.date);
-    if (dateCompare != 0) return dateCompare;
-
-    final createdCompare = right.createdAt.compareTo(left.createdAt);
-    if (createdCompare != 0) return createdCompare;
-
-    return right.id.compareTo(left.id);
-  });
-  return merged;
 }
 
 String _formatLocalizedCurrency(
