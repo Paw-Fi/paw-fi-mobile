@@ -1979,7 +1979,10 @@ void main() {
           'payerUserId': null,
           'split_group_id': 'split',
         }),
-        households: [trip()],
+        households: [
+          trip().copyWith(id: 'other', name: 'Home'),
+          trip(),
+        ],
         // The first member is nobody this series knows.
         members: [_member('user_3', 'Cara'), ...tripMembers],
         storedSplits: [
@@ -2008,8 +2011,11 @@ void main() {
         ],
       );
       await chooseTrip(tester);
+      expect(find.text('Trip'), findsOneWidget);
+      expect(seriesParts(tester), ['0.0', '70.0', '30.0']);
       expect(tester.widget<DropdownButton<String>>(seriesPayer).value, payer);
       await saveSeries(tester);
+      expect(notifier().lastUpdateArgs!['householdId'], 'h1');
       expect(notifier().lastUpdateArgs!['payerUserId'], payer);
     });
   }

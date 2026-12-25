@@ -606,9 +606,10 @@ class AddRecurringSheet extends HookConsumerWidget {
       () {
         String? resolvePreferredHouseholdId(List<Household> households) {
           if (households.isEmpty) return null;
+          // This runs on every build: the chosen Space comes first.
           final preferredIds = <String?>[
-            existingHouseholdId,
             selectedAccountHouseholdId.value,
+            existingHouseholdId,
             householdScope.activeAccountHouseholdId,
           ];
           for (final candidateId in preferredIds) {
