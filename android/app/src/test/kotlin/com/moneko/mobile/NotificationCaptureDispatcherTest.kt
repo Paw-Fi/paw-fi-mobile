@@ -232,6 +232,20 @@ class NotificationCaptureDispatcherTest {
     }
 
     @Test
+    fun aCaptureWaitsThirtyDaysToBeSent() {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = context.getSharedPreferences("capture-test", Context.MODE_PRIVATE)
+        fun waitingAfter(days: Long): Int {
+            val queuedAt = System.currentTimeMillis() - days * 24 * 60 * 60 * 1_000L
+            storage.edit().putString("pending_captures",
+                """[{"id":"old","idempotencyKey":"old","userId":"actor-1","queuedAt":$queuedAt,"body":{"userId":"actor-1"}}]""").commit()
+            return NotificationCaptureConfig(context, storage).getPendingCaptures().size
+        }
+        assertEquals(1, waitingAfter(29))
+        assertEquals(0, waitingAfter(30))
+    }
+
+    @Test
     fun onlyTheSignedInAccountsCapturesAreRetriedInTheBackground() {
         val context = RuntimeEnvironment.getApplication()
         val storage = context.getSharedPreferences("capture-test", Context.MODE_PRIVATE)

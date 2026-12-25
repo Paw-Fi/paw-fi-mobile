@@ -71,7 +71,7 @@ class NotificationCaptureConfig internal constructor(
         private const val KEY_CAPTURE_REVISION = "capture_revision"
         private const val CLEANUP_WORK_PREFIX = "notification_capture_cleanup_"
         private const val MAX_PENDING_CAPTURES = 100
-        internal const val PENDING_CAPTURE_TTL_MS = 24 * 60 * 60 * 1_000L
+        internal const val PENDING_CAPTURE_TTL_MS = 30 * 24 * 60 * 60 * 1_000L
 
         internal fun isPendingCaptureExpired(queuedAt: Long, now: Long): Boolean =
             queuedAt <= 0 || now - queuedAt >= PENDING_CAPTURE_TTL_MS
