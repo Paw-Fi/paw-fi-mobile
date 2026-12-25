@@ -25,6 +25,18 @@ String formatPlusYearlyMonthlyEquivalent(double yearlyPrice) {
   return r'$' + monthlyPrice.toStringAsFixed(2);
 }
 
+/// What the yearly plan charges, in the words of the plan page. The sheet shows
+/// the price of one month, but Continue buys the whole year.
+String plusIntroBillingTerms(BuildContext context, PlanOption yearlyOption) {
+  if (yearlyOption.isCommitment) {
+    return context.l10n.paywallCommitmentBilledMonthly(12);
+  }
+  final total = yearlyOption.upfrontYearlyPrice;
+  return total == null
+      ? context.l10n.paywallCommitmentPaidUpfront(12)
+      : context.l10n.paywallCommitmentPaidUpfrontWithTotal(12, total);
+}
+
 PlanOption? resolvePlusIntroYearlyPlan(List<PlanOption> plans) {
   for (final option in plans) {
     if (option.serverPlanId == 'plus' && option.billingInterval == 'yearly') {
@@ -306,24 +318,36 @@ class PlusLockedSheet extends HookConsumerWidget {
                         const SizedBox(height: 8),
                         ConstrainedBox(
                           constraints:
-                              const BoxConstraints(minHeight: 32),
+                              const BoxConstraints(minHeight: 34),
                           child: Center(
                             child: AnimatedSwitcher(
                               duration:
                                   const Duration(milliseconds: 180),
                               child: yearlyOption != null &&
                                       !priceLoading
-                                  ? Text(
-                                      context.l10n.monthlyMonth(
-                                        yearlyOption.priceDisplay,
-                                      ),
+                                  ? Column(
                                       key: const ValueKey(
                                           'plus-intro-price'),
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: foreground),
+                                      children: [
+                                        Text(
+                                          context.l10n.monthlyMonth(
+                                            yearlyOption.priceDisplay,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: foreground),
+                                        ),
+                                        Text(
+                                          plusIntroBillingTerms(
+                                              context, yearlyOption),
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: foreground),
+                                        ),
+                                      ],
                                     )
                                   : priceLoading
                                       ? Container(

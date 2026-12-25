@@ -9,6 +9,7 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
 import 'package:moneko/features/subscription/data/models/subscription_product.dart';
+import 'package:moneko/features/subscription/data/regional_pricing.dart';
 import 'package:moneko/features/subscription/presentation/app_store_commitment_billing.dart';
 import 'package:moneko/features/subscription/presentation/mobile_stripe_checkout.dart';
 import 'package:moneko/features/subscription/presentation/providers/iap_controller_provider.dart';
@@ -481,6 +482,36 @@ void main() {
             expect(controller.usedCommitment, false);
             await tester.pump(const Duration(seconds: 8));
           }));
+
+  testWidgets(
+      'the sheet says what the yearly plan charges at once',
+      (tester) => _runOnIos(() async {
+            await _showLockedSheet(tester,
+                controller: _TestIapController(withCommitment: false));
+            expect(find.text(r'$8.33/month'), findsOneWidget);
+            expect(find.text(r'Paid upfront: $99.99 for 12 months'),
+                findsOneWidget);
+          }));
+
+  testWidgets(
+      'the sheet says that the monthly payments run for a year',
+      (tester) => _runOnIos(() async {
+            await _showLockedSheet(tester, controller: _TestIapController());
+            expect(find.text(r'$2.49/month'), findsOneWidget);
+            expect(find.text('Billed monthly for 12 months'), findsOneWidget);
+            expect(find.textContaining('Paid upfront'), findsNothing);
+          }));
+
+  testWidgets('the sheet says what the yearly plan charges on Android',
+      (tester) async {
+    final market = deviceRegionalPricingMarket();
+    final total = formatRegionalPrice(market, market.yearly);
+    final perMonth =
+        formatRegionalPrice(market, (market.yearly / 12).round());
+    await _showLockedSheet(tester, controller: _TestIapController());
+    expect(find.text('$perMonth/month'), findsOneWidget);
+    expect(find.text('Paid upfront: $total for 12 months'), findsOneWidget);
+  });
 
   testWidgets(
       'initial price skeleton becomes the real monthly price',
