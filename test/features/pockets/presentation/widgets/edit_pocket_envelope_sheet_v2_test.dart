@@ -16,6 +16,7 @@ import 'package:moneko/features/pockets/presentation/state/pockets_providers.dar
 import 'package:moneko/features/pockets/presentation/widgets/edit_pocket_envelope_sheet.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pocket_editor_form_parts.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/l10n/app_localizations_de.dart';
 import 'package:moneko/l10n/app_localizations_en.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
@@ -131,6 +132,7 @@ void main() {
     PocketEnvelope? existing,
     List<PocketEnvelope> others = const [],
     Map<String, Object> storedPreferences = const {},
+    Locale? locale,
   }) async {
     SharedPreferences.setMockInitialValues(storedPreferences);
     final prefs = await SharedPreferences.getInstance();
@@ -161,6 +163,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          locale: locale,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
@@ -389,6 +392,40 @@ void main() {
         findsNothing,
       );
     }
+  });
+
+  testWidgets('a thousands dot typed in German keeps the thousands', (
+    tester,
+  ) async {
+    final de = AppLocalizationsDe();
+    final notifier = await pumpSheet(
+      tester,
+      features: allFeatures,
+      existing: baseCurrencyPocket,
+      locale: const Locale('de'),
+    );
+    final settings = find.text(de.pocketRolloverSettingsTitle);
+    await tester.ensureVisible(settings);
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+    for (final (label, typed) in [
+      (de.pocketRolloverOpeningLabel, '2.500'),
+      (de.pocketNextCycleCarryLimit, '1.234'),
+    ]) {
+      final field = find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) => widget is PocketEditorValueRow && widget.label == label,
+        ),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(field);
+      await tester.enterText(field, typed);
+    }
+    await confirm(tester);
+
+    final saved = notifier.state.saved.single;
+    expect(saved.openingRolloverCents, 250000);
+    expect(saved.rolloverCapCents, 123400);
   });
 
   testWidgets(

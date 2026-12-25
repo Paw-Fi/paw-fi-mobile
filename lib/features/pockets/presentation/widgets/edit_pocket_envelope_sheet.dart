@@ -43,6 +43,7 @@ import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
 import 'package:moneko/shared/widgets/moneko_tab_bar_view.dart';
 import 'package:moneko/shared/widgets/rounded_logo_picker.dart';
+import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 
@@ -420,9 +421,10 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
       int? rolloverCapCentsValue;
       var openingRolloverCentsValue = 0;
       if (rolloverEnabledValue) {
+        final locale = intlSafeLocaleName(Localizations.localeOf(context));
         final capText = rolloverCapController.text.trim();
         if (capText.isNotEmpty) {
-          final parsedCapCents = tryParseMoneyToCents(capText);
+          final parsedCapCents = tryParseMoneyToCents(capText, locale: locale);
           if (parsedCapCents == null || parsedCapCents < 0) {
             AppToast.error(context, l10n.pocketRolloverInvalidCapError);
             return;
@@ -432,7 +434,10 @@ class EditPocketEnvelopeSheet extends HookConsumerWidget {
 
         final openingText = openingRolloverController.text.trim();
         if (openingText.isNotEmpty) {
-          final parsedOpeningCents = tryParseMoneyToCents(openingText);
+          final parsedOpeningCents = tryParseMoneyToCents(
+            openingText,
+            locale: locale,
+          );
           if (parsedOpeningCents == null) {
             AppToast.error(context, l10n.pocketRolloverInvalidOpeningError);
             return;

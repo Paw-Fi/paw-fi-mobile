@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+
 /// Money parsing utilities for user-entered amounts.
 ///
 /// We intentionally avoid `double.parse` for persistence/validation because
@@ -10,7 +12,12 @@
 /// - "1,234.56"
 /// - "1234,56" (comma decimal)
 /// - with optional leading currency symbol (ignored)
-int? tryParseMoneyToCents(String input) {
+///
+/// [locale] is given for text typed on the system keyboard: where the comma is
+/// the decimal separator, "1.234" is one thousand two hundred thirty-four,
+/// never 1.23. Without it a lone dot is a decimal point, as in the amounts the
+/// calculator and `formatAmount` write.
+int? tryParseMoneyToCents(String input, {String? locale}) {
   var raw = input.trim();
   if (raw.isEmpty) return null;
 
@@ -49,7 +56,9 @@ int? tryParseMoneyToCents(String input) {
     }
   } else {
     // Dot only or none.
-    normalized = raw;
+    normalized = locale != null && _dotGroupsThousands(raw, locale)
+        ? raw.replaceAll('.', '')
+        : raw;
   }
 
   final parts = normalized.split('.');
@@ -81,6 +90,18 @@ int? tryParseMoneyToCents(String input) {
   }
 
   return sign * cents;
+}
+
+bool _dotGroupsThousands(String digits, String locale) {
+  if (NumberFormat.decimalPattern(locale).symbols.DECIMAL_SEP == '.') {
+    return false;
+  }
+  final groups = digits.split('.');
+  return groups.length > 1 &&
+      groups.first.isNotEmpty &&
+      groups.first.length <= 3 &&
+      !groups.first.startsWith('0') &&
+      groups.skip(1).every((group) => group.length == 3);
 }
 
 double centsToAmount(int cents) => cents / 100.0;
