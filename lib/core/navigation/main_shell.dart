@@ -62,8 +62,7 @@ import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/core/navigation/shell_questions.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
-import 'package:moneko/core/sync/derived_cache_purge.dart';
-import 'package:moneko/core/sync/mobile_sync_provider.dart';
+import 'package:moneko/core/sync/server_changes_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -478,36 +477,8 @@ Future<void> _pullMobileDelta(
 ) async {
   try {
     if (!guard.isActive) return;
-    final service = await ref.read(mobileSyncServiceProvider.future);
-    if (!guard.isActive) return;
-    final result = await service.sync(userId: userId);
-    if (!guard.isActive) return;
-    guard.hasEntries = result.finished;
-    if (result.purged) {
-      // Whatever was derived from other members' rows goes with them.
-      await ref
-          .read(userFinancialCacheCleanupProvider)
-          .clearDerivedCaches(userId: userId);
-      if (!guard.isActive) return;
-    } else if (result.affectedHouseholds.isNotEmpty) {
-      // A Space was left, or a row another member owned was deleted or
-      // restricted: stored views of those Spaces may still show it.
-      final preferences = ref.read(sharedPreferencesProvider);
-      for (final householdId in result.affectedHouseholds) {
-        await purgeTransactionDerivedCachesForHousehold(
-          preferences,
-          householdId,
-        );
-        await clearHouseholdTransactionPersistentCacheForHousehold(householdId);
-      }
-      if (!guard.isActive) return;
-    }
-    if (result.changedLocally) {
-      ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-      // The recurring list, badge and history read only this one.
-      ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
-    }
+    final result = await ref.read(serverChangesProvider).pull();
+    if (guard.isActive) guard.hasEntries = result.finished;
   } catch (_) {}
 }
 

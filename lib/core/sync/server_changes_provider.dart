@@ -40,6 +40,7 @@ class ServerChanges {
   /// How many passes had begun when the last news was noticed.
   int _passesBeforeNews = 0;
   MobileSyncResult? _announced;
+  Future<void> _announcement = Future.value();
 
   /// Pulls, unless a pass that began after the last news is running: then that
   /// one is shared. What came is announced once.
@@ -94,14 +95,21 @@ class ServerChanges {
     final begun = _passesBeforeNews;
     final service = await _read(mobileSyncServiceProvider.future);
     final result = await service.syncAfter(begun, userId: _userId);
-    if (identical(result, _announced) || !_isSignedIn) return result;
-    _announced = result;
+    if (!identical(result, _announced)) {
+      _announced = result;
+      _announcement = _announce(result);
+    }
+    await _announcement;
+    return result;
+  }
+
+  Future<void> _announce(MobileSyncResult result) async {
+    if (!_isSignedIn) return;
     await _dropDerivedCopies(result);
-    if (!result.changedLocally || !_isSignedIn) return result;
+    if (!result.changedLocally || !_isSignedIn) return;
     announceReceivedEntries(_read);
     // The recurring list, badge and history read only this one.
     _read(recurringReadRefreshSignalProvider.notifier).state++;
-    return result;
   }
 
   bool get _isSignedIn => _read(authProvider).uid == _userId;

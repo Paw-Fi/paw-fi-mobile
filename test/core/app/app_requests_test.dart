@@ -20,8 +20,8 @@ const _afterAWhile = {
   'manage-user-categories': 1,
   'users': 1,
   'get_user_profile_snapshot_v1': 1,
-  // The recurring payments, and once more for what the wallets keep of them.
-  'expenses': 2,
+  // The recurring payments.
+  'expenses': 1,
   'list-wallets': 1,
 };
 
@@ -59,7 +59,6 @@ void main() {
       ..._afterAWhile,
       // Once for the wallets of all Spaces, which the widgets need at once.
       'list-wallets': 2,
-      'get_user_transactions_page_v6': 1,
       // The number on the tab and the list.
       'recurring-read': 2,
       'app_version_config': 1,
@@ -83,7 +82,7 @@ void main() {
       await app.pass(const Duration(seconds: 1));
       await app.comeBack();
       await app.pass(_round);
-      expect(app.asked, {..._always, 'list-wallets': 1, 'expenses': 1});
+      expect(app.asked, {..._always, 'list-wallets': 1});
       app.showTab(2);
       await app.pass(const Duration(seconds: 1));
       await app.comeBack();
@@ -142,7 +141,6 @@ void main() {
       ..._always,
       'manage-user-categories': 1,
       'list-wallets': 1,
-      'expenses': 1,
     });
 
     // Without the news no earlier answer counts, not even in the same round.
