@@ -43,8 +43,6 @@ class PlaidSyncStatus {
   final bool? historicalUpdateComplete;
   final String? webhookCode;
   final DateTime? updatedAt;
-
-  bool get isHistoricalBackfillComplete => historicalUpdateComplete == true;
 }
 
 bool hasUnresolvedPlaidReview(

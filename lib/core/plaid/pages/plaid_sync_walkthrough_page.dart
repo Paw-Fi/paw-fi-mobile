@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/bank_sync/bank_provider_routing.dart';
 import 'package:moneko/core/l10n/l10n.dart';
-import 'package:moneko/core/navigation/main_menu_screen.dart';
+import 'package:moneko/core/plaid/plaid_country_code_provider.dart';
 import 'package:moneko/core/plaid/models/bank_sync_review_session.dart';
 import 'package:moneko/core/plaid/plaid_link_service.dart';
 import 'package:moneko/core/plaid/widgets/plaid_sync_country_selection_step.dart';
