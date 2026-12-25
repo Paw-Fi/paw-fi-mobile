@@ -15,6 +15,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/analytics_data.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
+import 'package:moneko/features/recurring/data/recurring_read_repository.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/pages/recurring_history_page.dart';
@@ -41,6 +42,52 @@ class _TestHistoryNotifier extends RecurringOccurrenceHistoryNotifier {
   Future<RecurringOccurrenceHistoryState> build(
     RecurringOccurrenceHistoryQuery arg,
   ) async => historyState;
+}
+
+/// Forty weekly payments of 100, read in pages like the server's.
+class _LongHistoryRemote implements RecurringReadRemoteDataSource {
+  _LongHistoryRemote(this.newest);
+
+  final DateTime newest;
+  bool failsOlderPages = false;
+
+  @override
+  Future<dynamic> invoke(
+    String functionName, {
+    required Map<String, dynamic> body,
+  }) async {
+    expect(functionName, 'list-recurring-occurrences');
+    final before = body['beforeScheduledDate'] as String?;
+    if (before != null && failsOlderPages) throw Exception('offline');
+    final limit = body['limit'] as int;
+    final rows = [
+      for (var week = 0; week < 40; week++)
+        formatDateOnlyYmd(
+          DateTime(newest.year, newest.month, newest.day - 7 * week),
+        ),
+    ].where((date) => before == null || date.compareTo(before) < 0).toList();
+    final page = rows.take(limit).toList();
+    return {
+      'success': true,
+      'data': {
+        'items': [
+          for (final date in page)
+            {
+              'id': 'slot-$date',
+              'recurring_id': 'recurring-1',
+              'scheduled_occurrence_date': date,
+              'status': 'confirmed',
+              'actual_transaction_id': 'transaction-$date',
+              'paid_date': date,
+              'amount_cents': 10000,
+              'currency': 'USD',
+            },
+        ],
+        'has_more': rows.length > page.length,
+        'next_cursor': rows.length > page.length ? page.last : null,
+      },
+    };
+  }
 }
 
 RecurringOccurrenceSummary _occurrence({
@@ -283,6 +330,95 @@ void main() {
     expect(find.text('Due today'), findsOneWidget);
     expect(find.text('Overdue by 7 days'), findsOneWidget);
     expect(find.text('Overdue by 35 days'), findsOneWidget);
+  });
+
+  Future<_LongHistoryRemote> pumpLongHistory(
+    WidgetTester tester, {
+    bool failsOlderPages = false,
+  }) async {
+    tester.view.physicalSize = const Size(430, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final now = DateTime.now();
+    DateTime day(int offset) => DateTime(now.year, now.month, now.day + offset);
+    final remote = _LongHistoryRemote(day(-3))
+      ..failsOlderPages = failsOlderPages;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          analyticsProvider.overrideWith(_TestAnalyticsNotifier.new),
+          recurringReadRemoteDataSourceProvider.overrideWithValue(remote),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: RecurringHistoryPage(
+            transaction: RecurringTransaction(
+              id: 'recurring-1',
+              userId: 'user-1',
+              date: day(-3 - 7 * 39),
+              category: 'housing',
+              description: 'Cleaner',
+              amount: 100,
+              currency: 'USD',
+              ownerType: 'me',
+              privacyScope: 'full',
+              recurrenceRule: RecurrenceRule(
+                frequency: 'weekly',
+                anchorDate: day(-3 - 7 * 39),
+              ),
+              type: 'expense',
+              attachments: const [],
+              createdAt: day(-300),
+              serverNextOccurrenceDate: day(4),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    return remote;
+  }
+
+  testWidgets('the total and the counts cover the whole history', (
+    tester,
+  ) async {
+    await pumpLongHistory(tester);
+
+    expect(find.text(r'-$4,000'), findsOneWidget);
+    expect(find.text('Paid (40)'), findsOneWidget);
+  });
+
+  testWidgets('no total is shown while a part of the history is missing', (
+    tester,
+  ) async {
+    final remote = await pumpLongHistory(tester, failsOlderPages: true);
+
+    expect(find.text(r'-$3,000'), findsNothing);
+    expect(find.text('Paid (30)'), findsNothing);
+    expect(find.text('Paid'), findsWidgets);
+    expect(find.text('—'), findsNWidgets(2));
+
+    remote.failsOlderPages = false;
+    final more = find.text('More Options');
+    await tester.scrollUntilVisible(
+      more,
+      600,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 9000));
+    await tester.pumpAndSettle();
+    expect(find.text(r'-$4,000'), findsOneWidget);
+    expect(find.text('Paid (40)'), findsOneWidget);
   });
 
   // After a restart only the local database knows of the payment.

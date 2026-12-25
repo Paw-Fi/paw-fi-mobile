@@ -1177,17 +1177,21 @@ class RecurringOccurrenceHistoryNotifier extends FamilyAsyncNotifier<
     }
     state = AsyncData(previous.copyWith(isLoadingMore: true));
     try {
-      final page = await (await _repository).fetchOccurrencePage(
+      final repository = await _repository;
+      final page = await repository.fetchOccurrencePage(
         userId: _query.userId,
         recurringId: _query.recurringId,
         beforeScheduledDate: previous.nextCursor,
         limit: _query.pageSize,
       );
+      final current = state.valueOrNull;
+      // The history was read again meanwhile and goes on from its own page.
+      if (current?.nextCursor != previous.nextCursor) return;
       final byId = <String, RecurringOccurrenceSummary>{
-        for (final item in previous.items) item.id: item,
+        for (final item in current!.items) item.id: item,
         for (final item in withoutDeletedPayments(
           page.items,
-          (await _repository).deletedTransactionIds,
+          repository.deletedTransactionIds,
         ))
           item.id: item,
       };
@@ -1199,7 +1203,8 @@ class RecurringOccurrenceHistoryNotifier extends FamilyAsyncNotifier<
         nextCursor: page.nextCursor,
       ));
     } catch (_) {
-      state = AsyncData(previous.copyWith(isLoadingMore: false));
+      state = AsyncData(
+          (state.valueOrNull ?? previous).copyWith(isLoadingMore: false));
     }
   }
 

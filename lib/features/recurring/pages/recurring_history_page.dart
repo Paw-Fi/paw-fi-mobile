@@ -95,6 +95,22 @@ class RecurringHistoryPage extends HookConsumerWidget {
           )
         : ref.watch(recurringOccurrenceHistoryProvider(historyQuery));
     final historyState = history.valueOrNull;
+    // The total and the counts are about the whole series: the older pages are
+    // read right after the first one. One that fails is not tried again by
+    // itself; the button below the list does that.
+    final hasOlderPages = historyState?.hasMore == true;
+    final isRefreshing = historyState?.isRefreshing == true;
+    useEffect(() {
+      if (hasOlderPages && !isRefreshing) {
+        Future.microtask(() {
+          if (!context.mounted) return;
+          ref
+              .read(recurringOccurrenceHistoryProvider(historyQuery).notifier)
+              .loadMore();
+        });
+      }
+      return null;
+    }, [historyQuery, historyState?.nextCursor, isRefreshing]);
     final pendingReminders = userId.isEmpty
         ? null
         : ref
@@ -208,7 +224,7 @@ class RecurringHistoryPage extends HookConsumerWidget {
       occurrences: occurrences,
     );
     int totalCumulativeCents = 0;
-    var hasCompleteTotal = true;
+    var hasCompleteTotal = !hasOlderPages;
     final totalCurrency = transaction.currency.trim().toUpperCase();
     final needsRates = fullRangeTimeline.any(
       (item) =>
@@ -457,8 +473,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                           context,
                                           colorScheme,
                                           label: context.l10n.totalCycles,
-                                          value:
-                                              '${reversedOccurrences.length}',
+                                          value: hasOlderPages
+                                              ? '—'
+                                              : '${reversedOccurrences.length}',
                                         ),
                                         _buildStatItem(
                                           context,
@@ -496,7 +513,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                       isSelected:
                                           activeFilter.value ==
                                           _HistoryFilter.all,
-                                      count: reversedOccurrences.length,
+                                      count: hasOlderPages
+                                          ? null
+                                          : reversedOccurrences.length,
                                       onTap: () => activeFilter.value =
                                           _HistoryFilter.all,
                                     ),
@@ -510,7 +529,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                       isSelected:
                                           activeFilter.value ==
                                           _HistoryFilter.paid,
-                                      count: paidCyclesCount,
+                                      count: hasOlderPages
+                                          ? null
+                                          : paidCyclesCount,
                                       onTap: () => activeFilter.value =
                                           _HistoryFilter.paid,
                                     ),
@@ -524,7 +545,9 @@ class RecurringHistoryPage extends HookConsumerWidget {
                                       isSelected:
                                           activeFilter.value ==
                                           _HistoryFilter.pending,
-                                      count: pendingCyclesCount,
+                                      count: hasOlderPages
+                                          ? null
+                                          : pendingCyclesCount,
                                       onTap: () => activeFilter.value =
                                           _HistoryFilter.pending,
                                     ),
