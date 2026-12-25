@@ -1,0 +1,442 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:moneko/core/local_data/local_database_provider.dart';
+import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/network_reachability_provider.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
+import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
+import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
+import 'package:moneko/features/pockets/data/pockets_months_reader.dart';
+import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+// The app keeps every month it has shown and reads all of them again after a
+// change. These tests count what that costs on the network, with the real
+// notifiers and a backend that answers like `read_pocket_months_v1`.
+
+class _TestAuth extends Auth {
+  _TestAuth(this.uid);
+  final String uid;
+  @override
+  AppUser build() => AppUser(uid: uid, email: '$uid@example.com');
+
+  void become(String next) =>
+      state = AppUser(uid: next, email: '$next@example.com');
+}
+
+class _IdleAnalytics extends AnalyticsNotifier {
+  _IdleAnalytics(super.ref);
+  @override
+  void refresh(String userId) {}
+}
+
+/// What the server has: the budget of a month (in cents), one Pocket each.
+class _Server {
+  /// Months of each request, as `account scope month currency`.
+  final requests = <List<String>>[];
+
+  /// Months that travelled in full.
+  final sent = <String>[];
+
+  /// Requests of the old way: one month, or the pictures of its Pockets.
+  final single = <String>[];
+  final pictures = <String>[];
+  final tagsSeen = <String?>[];
+
+  final budgets = <String, int>{};
+  final refused = <String>{};
+  bool hasFunction = true;
+  bool isDown = false;
+  int monthsPerCall = 24;
+
+  Map<String, dynamic> month(String key, String currency) => {
+    'selected_currency': currency,
+    'budget': {
+      'id': 'budget $key',
+      'currency': currency,
+      'total_budget_cents': budgets[key] ?? 100000,
+    },
+    'envelopes': [
+      {
+        'id': 'pocket $key',
+        'name': 'Food',
+        'currency': currency,
+        'budget_amount_cents': 5000,
+        'logo_url': 'https://example.test/food.png',
+      },
+    ],
+    'allocations': <Object>[],
+    'category_links': <Object>[],
+    'total_spend_cents': 0,
+    'server_revision': 1,
+  };
+
+  http.Response answer(http.Request request) {
+    http.Response json(Object body, [int status = 200]) => http.Response(
+      jsonEncode(body),
+      status,
+      headers: const {'content-type': 'application/json'},
+      request: request,
+    );
+    Object error(String code, String message) => {
+      'code': code,
+      'message': message,
+      'details': null,
+      'hint': null,
+    };
+    final path = request.url.path;
+    if (path.endsWith('/budget_envelopes')) {
+      pictures.add(request.url.query);
+      return json(const <Object>[]);
+    }
+    if (path.endsWith('/rpc/read_pocket_months_v1')) {
+      if (!hasFunction) {
+        return json(
+          error('PGRST202', 'Could not find the function in the schema cache'),
+          404,
+        );
+      }
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final asked = (body['p_months'] as List).cast<Map<String, dynamic>>();
+      String keyOf(Map<String, dynamic> ask) =>
+          '${body['p_user_id']} ${ask['household_id'] ?? ask['scope']} '
+          '${(ask['budget_month'] as String).substring(0, 7)} '
+          '${ask['currency']}';
+      requests.add(asked.map(keyOf).toList());
+      tagsSeen.addAll(asked.map((ask) => ask['known'] as String?));
+      if (isDown) return json(error('57014', 'statement timeout'), 500);
+      return json([
+        for (final (index, ask) in asked.indexed)
+          if (index >= monthsPerCall)
+            {'later': true}
+          else if (refused.contains(keyOf(ask)))
+            {'error': error('42501', 'not a member')}
+          else
+            () {
+              final answer = month(keyOf(ask), ask['currency'] as String);
+              final tag = 'tag of ${jsonEncode(answer)}';
+              if (ask['known'] == tag) return {'tag': tag};
+              sent.add(keyOf(ask));
+              return {'tag': tag, 'month': answer};
+            }(),
+      ]);
+    }
+    if (path.endsWith('/rpc/get_pockets_month_v4')) {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      final key =
+          '${body['p_user_id']} ${body['p_household_id'] ?? body['p_scope']} '
+          '${(body['p_budget_month'] as String).substring(0, 7)} '
+          '${body['p_currency']}';
+      single.add(key);
+      return json(month(key, body['p_currency'] as String));
+    }
+    return json(const <Object>[]);
+  }
+}
+
+void main() {
+  late _Server server;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    await Supabase.initialize(
+      url: 'http://localhost',
+      anonKey: 'test-key',
+      httpClient: MockClient((request) async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        return server.answer(request);
+      }),
+    );
+  });
+
+  PocketsScopeParams month(
+    int number, {
+    String? space,
+    String currency = 'EUR',
+  }) => PocketsScopeParams(
+    scope: space == null
+        ? PocketsScopeType.personal
+        : PocketsScopeType.household,
+    householdId: space,
+    periodMonth: DateTime(2026, number),
+    currency: currency,
+    includeUpcomingRecurring: false,
+  );
+
+  /// Home's rings, the home-screen widget of each Space, the Pockets page with
+  /// the months it loads in advance.
+  final afterAStart = [
+    for (final number in [12, 11, 10, 9]) month(number),
+    month(12, space: 'home'),
+    month(12, space: 'trip'),
+    month(1),
+    month(12, currency: 'USD'),
+  ];
+
+  void withPockets(
+    String actor,
+    void Function(FakeAsync async, ProviderContainer container) body, {
+    bool isOnline = true,
+    bool followsFakeTime = false,
+  }) {
+    fakeAsync((async) {
+      server = _Server();
+      final start = DateTime(2026, 12, 17, 9);
+      final database = MonekoDatabase.inMemory();
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(() => _TestAuth(actor)),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          networkReachabilityProvider.overrideWith(
+            (ref) => isOnline ? const Stream.empty() : Stream.value(false),
+          ),
+          localTransactionRevisionProvider.overrideWith(
+            (ref) => const Stream.empty(),
+          ),
+          analyticsProvider.overrideWith(_IdleAnalytics.new),
+          if (followsFakeTime)
+            pocketsMonthRequestGateProvider.overrideWithValue(
+              PocketsMonthRequestGate(
+                clock: () => start.add(async.elapsed),
+                monthsReader: PocketsMonthsReader(
+                  (userId, months) => Supabase.instance.client.rpc(
+                    'read_pocket_months_v1',
+                    params: {'p_user_id': userId, 'p_months': months},
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+      body(async, container);
+      container.dispose();
+      database.close();
+      async.flushMicrotasks();
+    });
+  }
+
+  void settle(FakeAsync async) => async.elapse(const Duration(seconds: 2));
+
+  void show(ProviderContainer container, List<PocketsScopeParams> months) {
+    for (final params in months) {
+      container.listen(pocketsProvider(params), (_, _) {});
+    }
+  }
+
+  void signalChange(ProviderContainer container) =>
+      container.read(dashboardRefreshSignalProvider.notifier).state++;
+
+  test('eight months on show after a start come with three requests', () {
+    withPockets('start', (async, container) {
+      show(container, afterAStart);
+      settle(async);
+
+      expect(server.requests.map((months) => months.length), [1, 1, 6]);
+      expect(server.sent, hasLength(8));
+      expect(server.single, isEmpty);
+      expect(server.pictures, isEmpty, reason: 'they come with the month');
+      for (final params in afterAStart) {
+        final state = container.read(pocketsProvider(params));
+        expect(state.totalBudget, 1000);
+        expect(state.editing.single.logoUrl, 'https://example.test/food.png');
+      }
+    });
+  });
+
+  test('after a change only the changed month travels, and every month is '
+      'asked for', () {
+    withPockets('change', (async, container) {
+      show(container, afterAStart);
+      settle(async);
+      server
+        ..requests.clear()
+        ..sent.clear()
+        ..budgets['change trip 2026-12 EUR'] = 70000;
+
+      signalChange(container);
+      settle(async);
+
+      expect(server.requests.length, lessThanOrEqualTo(3));
+      expect(server.requests.expand((months) => months).toSet(), hasLength(8));
+      expect(server.sent, ['change trip 2026-12 EUR']);
+      double budget(PocketsScopeParams params) =>
+          container.read(pocketsProvider(params)).totalBudget;
+      expect(budget(month(12, space: 'trip')), 700);
+      expect(budget(month(12, space: 'home')), 1000);
+      expect(budget(month(12)), 1000);
+
+      // And back again: a kept answer that was replaced is not used.
+      server.budgets.remove('change trip 2026-12 EUR');
+      signalChange(container);
+      settle(async);
+      expect(budget(month(12, space: 'trip')), 1000);
+    });
+  });
+
+  test('the month on screen does not wait for the ones that are not', () {
+    withPockets('screen', (async, container) {
+      container.read(pocketsForegroundMonthProvider.notifier).state = DateTime(
+        2026,
+        12,
+      );
+      show(container, [
+        for (final number in [5, 6, 7, 8, 9, 10, 11]) month(number),
+        month(12),
+        month(12, currency: 'USD'),
+      ]);
+      settle(async);
+      final together = server.requests.singleWhere(
+        (months) => months.contains('screen personal 2026-12 EUR'),
+      );
+      expect(together, [
+        'screen personal 2026-12 EUR',
+        'screen personal 2026-12 USD',
+      ]);
+      expect(server.requests.indexOf(together), 2, reason: 'the next one');
+      expect(server.requests, hasLength(4));
+    });
+  });
+
+  test('another account never gets, or asks with, what the last one had', () {
+    withPockets('first', (async, container) {
+      show(container, [month(12), month(11), month(10)]);
+      settle(async);
+      server
+        ..requests.clear()
+        ..tagsSeen.clear()
+        ..budgets['second personal 2026-12 EUR'] = 30000;
+
+      (container.read(authProvider.notifier) as _TestAuth).become('second');
+      signalChange(container);
+      settle(async);
+      expect(server.requests.expand((months) => months), isNotEmpty);
+      expect(
+        server.requests.expand((months) => months),
+        everyElement(startsWith('second ')),
+      );
+      expect(server.tagsSeen, everyElement(isNull));
+      expect(container.read(pocketsProvider(month(12))).totalBudget, 300);
+
+      // Back in the first account: nothing was kept.
+      server.tagsSeen.clear();
+      (container.read(authProvider.notifier) as _TestAuth).become('first');
+      signalChange(container);
+      settle(async);
+      expect(server.tagsSeen, everyElement(isNull));
+      expect(container.read(pocketsProvider(month(12))).totalBudget, 1000);
+    });
+  });
+
+  test('a month the server refuses fails alone', () {
+    withPockets('refused', (async, container) {
+      server.refused.add('refused trip 2026-12 EUR');
+      show(container, afterAStart);
+      settle(async);
+
+      final trip = container.read(pocketsProvider(month(12, space: 'trip')));
+      expect(trip.error, isNotNull);
+      expect(trip.hasDisplayData, isFalse);
+      for (final params in afterAStart) {
+        if (params.householdId == 'trip') continue;
+        expect(container.read(pocketsProvider(params)).error, isNull);
+      }
+      server.requests.clear();
+      signalChange(container);
+      settle(async);
+      expect(
+        server.requests.expand((months) => months),
+        isNot(contains('refused trip 2026-12 EUR')),
+        reason: 'a refusal is not asked again by itself',
+      );
+    });
+  });
+
+  test('a request that fails keeps what is on show, and its months are asked '
+      'one by one next time', () {
+    withPockets('down', followsFakeTime: true, (async, container) {
+      show(container, afterAStart);
+      settle(async);
+      server
+        ..isDown = true
+        ..requests.clear();
+      signalChange(container);
+      settle(async);
+      for (final params in afterAStart) {
+        final state = container.read(pocketsProvider(params));
+        expect(state.totalBudget, 1000);
+        expect(state.error, isNotNull);
+      }
+
+      server
+        ..isDown = false
+        ..requests.clear();
+      signalChange(container);
+      settle(async);
+      expect(server.requests, isEmpty, reason: 'backing off');
+      async.elapse(const Duration(seconds: 5));
+      signalChange(container);
+      settle(async);
+      expect(server.requests, hasLength(8));
+      expect(server.requests, everyElement(hasLength(1)));
+      for (final params in afterAStart) {
+        expect(container.read(pocketsProvider(params)).error, isNull);
+      }
+
+      // Everything answers again: back to one request for all that waits.
+      server.requests.clear();
+      signalChange(container);
+      settle(async);
+      expect(server.requests.length, lessThanOrEqualTo(3));
+    });
+  });
+
+  test('months the server had no time for are asked again at once', () {
+    withPockets('later', (async, container) {
+      server.monthsPerCall = 2;
+      show(container, afterAStart);
+      settle(async);
+      expect(server.sent.toSet(), hasLength(8));
+      expect(server.sent, hasLength(8));
+      for (final params in afterAStart) {
+        expect(container.read(pocketsProvider(params)).totalBudget, 1000);
+      }
+    });
+  });
+
+  test('a server without the function is read month by month', () {
+    withPockets('old-server', (async, container) {
+      server.hasFunction = false;
+      show(container, afterAStart);
+      settle(async);
+      expect(server.single.toSet(), hasLength(8));
+      expect(server.single, hasLength(8));
+      for (final params in afterAStart) {
+        expect(container.read(pocketsProvider(params)).totalBudget, 1000);
+      }
+    });
+  });
+
+  test('offline nothing is asked and a month never loaded says so', () {
+    withPockets('offline', isOnline: false, (async, container) {
+      container.listen(networkReachabilityProvider, (_, _) {});
+      async.flushMicrotasks();
+      show(container, [month(12)]);
+      settle(async);
+      expect(server.requests, isEmpty);
+      expect(
+        container.read(pocketsProvider(month(12))).error,
+        pocketsOfflineUnavailableError,
+      );
+    });
+  });
+}

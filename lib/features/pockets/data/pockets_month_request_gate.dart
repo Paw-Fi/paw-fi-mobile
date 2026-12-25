@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/features/pockets/data/pockets_months_reader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthException, PostgrestException;
 
@@ -57,6 +59,9 @@ String pocketsMonthRequestKey({
 ///   change never receives a response computed before it.
 /// - At most [maxConcurrent] reads are on the network; queued foreground
 ///   reads start before queued background reads.
+/// - Months that are waiting go out together in one request. A month whose
+///   last read failed goes alone, so one the server cannot answer in time
+///   never keeps the others from loading.
 /// - After a retryable failure, automatic reads of that key are refused until
 ///   a capped exponential backoff expires. A non-retryable failure refuses
 ///   automatic reads until an explicit (forced) read or [resetBackoff].
@@ -65,6 +70,7 @@ class PocketsMonthRequestGate {
     this.maxConcurrent = defaultMaxConcurrent,
     this.backoffSteps = defaultBackoffSteps,
     this.sendTimeout = defaultSendTimeout,
+    this.monthsReader,
     DateTime Function()? clock,
     bool Function(Object error)? isRetryable,
   }) : _clock = clock ?? DateTime.now,
@@ -96,6 +102,9 @@ class PocketsMonthRequestGate {
   final int maxConcurrent;
   final List<Duration> backoffSteps;
   final Duration sendTimeout;
+
+  /// Reads months that say what they [run] for; null reads each by itself.
+  final PocketsMonthsReader? monthsReader;
   final DateTime Function() _clock;
   final bool Function(Object error) _isRetryable;
 
@@ -131,6 +140,7 @@ class PocketsMonthRequestGate {
   Future<PocketsMonthPayload> run(
     String key,
     Future<PocketsMonthPayload> Function() send, {
+    PocketsMonthAsk? ask,
     bool highPriority = false,
     bool force = false,
   }) {
@@ -144,7 +154,7 @@ class PocketsMonthRequestGate {
       final blocking = blockingError(key);
       if (blocking != null) return Future.error(blocking);
     }
-    final request = _GateRequest(key, send, _epoch, highPriority);
+    final request = _GateRequest(key, send, ask, _epoch, highPriority);
     _shared[key] = request;
     _queue.add(request);
     _startQueued();
@@ -153,35 +163,80 @@ class PocketsMonthRequestGate {
 
   void _startQueued() {
     while (_running < maxConcurrent && _queue.isNotEmpty) {
-      final next = _queue.firstWhere(
-        (request) => request.highPriority,
-        orElse: () => _queue.first,
-      );
-      _queue.remove(next);
-      next.isStarted = true;
+      final batch = _nextBatch();
+      for (final request in batch) {
+        _queue.remove(request);
+        request.isStarted = true;
+      }
       _running++;
-      unawaited(_send(next));
+      unawaited(_send(batch));
     }
   }
 
-  Future<void> _send(_GateRequest request) async {
+  bool _isReadByReader(_GateRequest request) =>
+      request.ask != null && (monthsReader?.isAvailable ?? false);
+
+  /// The next read, foreground first, with the waiting ones it can take along.
+  /// A month on screen doesn't wait for the ones that are not.
+  List<_GateRequest> _nextBatch() {
+    final first = _queue.firstWhere(
+      (request) => request.highPriority,
+      orElse: () => _queue.first,
+    );
+    bool travels(_GateRequest request) =>
+        _isReadByReader(request) &&
+        request.ask!.userId == first.ask!.userId &&
+        request.highPriority == first.highPriority &&
+        !_failures.containsKey(request.key);
+    if (!travels(first)) return [first];
+    return _queue
+        .where(travels)
+        .take(PocketsMonthsReader.maxMonths)
+        .toList(growable: false);
+  }
+
+  Future<List<PocketsMonthReply>> _read(List<_GateRequest> batch) async =>
+      _isReadByReader(batch.first)
+      ? monthsReader!.read([
+          for (final request in batch) (request.key, request.ask!),
+        ])
+      : [(month: await batch.single.send(), error: null)];
+
+  Future<void> _send(List<_GateRequest> batch) async {
+    List<PocketsMonthReply> replies;
+    StackTrace stackTrace = StackTrace.empty;
     try {
       // The abandoned request may still finish later; its result is ignored.
-      final payload = await request.send().timeout(sendTimeout);
-      _failures.remove(request.key);
-      _release(request);
-      request.completer.complete(payload);
-    } catch (error, stackTrace) {
-      _recordFailure(request.key, error);
-      _release(request);
-      request.completer.completeError(error, stackTrace);
+      replies = await _read(batch).timeout(sendTimeout);
+    } catch (error, trace) {
+      replies = [for (final _ in batch) (month: null, error: error)];
+      stackTrace = trace;
     }
-  }
-
-  void _release(_GateRequest request) {
     _running--;
-    if (identical(_shared[request.key], request)) _shared.remove(request.key);
+    for (final (index, request) in batch.indexed) {
+      final (:month, :error) = replies[index];
+      if (error == null && month == null) {
+        // The server had no time left for this month: ask again.
+        request.isStarted = false;
+        _queue.add(request);
+        continue;
+      }
+      if (error == null) {
+        _failures.remove(request.key);
+      } else {
+        _recordFailure(request.key, error);
+      }
+      if (identical(_shared[request.key], request)) _shared.remove(request.key);
+    }
     _startQueued();
+    for (final (index, request) in batch.indexed) {
+      final (:month, :error) = replies[index];
+      if (month != null) {
+        request.completer.complete(month);
+      } else if (error != null) {
+        request.completer.completeError(error, stackTrace);
+      }
+    }
   }
 
   void _recordFailure(String key, Object error) {
@@ -200,10 +255,11 @@ class PocketsMonthRequestGate {
 }
 
 class _GateRequest {
-  _GateRequest(this.key, this.send, this.epoch, this.highPriority);
+  _GateRequest(this.key, this.send, this.ask, this.epoch, this.highPriority);
 
   final String key;
   final Future<PocketsMonthPayload> Function() send;
+  final PocketsMonthAsk? ask;
   final int epoch;
   bool highPriority;
   bool isStarted = false;
@@ -221,7 +277,14 @@ class _GateFailure {
 }
 
 final pocketsMonthRequestGateProvider = Provider<PocketsMonthRequestGate>(
-  (ref) => PocketsMonthRequestGate(),
+  (ref) => PocketsMonthRequestGate(
+    monthsReader: PocketsMonthsReader(
+      (userId, months) => supabase.rpc(
+        'read_pocket_months_v1',
+        params: {'p_user_id': userId, 'p_months': months},
+      ),
+    ),
+  ),
 );
 
 /// The budget month the Pockets page shows; its reads go first.

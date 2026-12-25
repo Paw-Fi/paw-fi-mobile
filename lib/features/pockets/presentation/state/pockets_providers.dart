@@ -41,6 +41,7 @@ import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
+import 'package:moneko/features/pockets/data/pockets_months_reader.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_cache_store.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 
@@ -606,7 +607,8 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
     if (prevId != nextId) {
       ref.read(pocketsMonthRequestGateProvider)
         ..invalidate()
-        ..resetBackoff();
+        ..resetBackoff()
+        ..monthsReader?.forget();
       _pocketsMonthCache.clear();
       if (prevId.isNotEmpty) {
         unawaited(clearPocketsCachesForUser(ref, userId: prevId));
@@ -4772,6 +4774,18 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             includeUpcomingRecurring: includeUpcomingRecurring,
             allowCurrencyFallback: allowCurrencyFallback,
           ),
+          // Only a read without forecasts, which every read is, can go
+          // together with others.
+          ask: includeUpcomingRecurring
+              ? null
+              : PocketsMonthAsk(
+                  userId: userId,
+                  scope: scopeType.name,
+                  householdId: householdId,
+                  budgetMonth: _budgetMonthForPeriod(periodMonth),
+                  currency: selectedCurrency,
+                  allowCurrencyFallback: allowCurrencyFallback,
+                ),
           highPriority: highPriority,
           force: force,
         );
@@ -4996,7 +5010,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           .map((e) => e['id'] as String)
           .toList(growable: false);
 
-      if (envIds.isNotEmpty) {
+      // Servers before 20261230110000 return the Pockets without their picture.
+      if (envRows.any((row) => !row.containsKey('logo_url'))) {
         try {
           final logoRows = await supabase
               .from('budget_envelopes')
