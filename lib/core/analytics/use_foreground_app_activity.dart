@@ -29,16 +29,24 @@ void useForegroundAppActivity(String? actor) {
     }
     final binding = WidgetsBinding.instance;
     var active = true;
+    Timer? timer;
     void observe() {
-      if (active && binding.lifecycleState == AppLifecycleState.resumed) {
-        unawaited(_activity.observe(actor));
+      if (!active || binding.lifecycleState != AppLifecycleState.resumed) {
+        return;
       }
+      // Nobody waits for it, so what the page needs goes first.
+      timer?.cancel();
+      timer = Timer(
+        const Duration(seconds: 2),
+        () => unawaited(_activity.observe(actor)),
+      );
     }
 
     final listener = AppLifecycleListener(onResume: observe);
     binding.addPostFrameCallback((_) => observe());
     return () {
       active = false;
+      timer?.cancel();
       listener.dispose();
     };
   }, [actor]);

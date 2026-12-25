@@ -9,6 +9,7 @@ import 'package:moneko/core/app/sign_out.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
+import 'package:moneko/core/sync/server_changes_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
@@ -37,6 +38,8 @@ class AccountCheckPage extends HookConsumerWidget {
         ref.read(sharedPreferencesProvider),
         uid,
       );
+      // The entries can come while the account is looked up.
+      container.read(serverChangesProvider).pull().ignore();
       final AccountContents contents;
       try {
         contents = await ref
