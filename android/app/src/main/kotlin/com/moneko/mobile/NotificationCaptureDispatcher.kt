@@ -7,12 +7,19 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
 /** One transport for live notifications, WorkManager recovery and Flutter replay. */
 internal object NotificationCaptureDispatcher {
     private const val TAG = "MonekoCaptureDispatcher"
-    private val drainLock = Any()
+
+    // Captures on their way, by record id. Different ones are sent side by side,
+    // so a payment doesn't wait for the answer to the notification before it; the
+    // server decides which reports belong to one payment (iPhones do the same).
+    private val sending = ConcurrentHashMap<String, CountDownLatch>()
+    private val sessionLock = Any()
 
     // Functions run where the database is (function_region.dart in the app).
     // Supabase doesn't move a call that names its region when that region
@@ -25,11 +32,12 @@ internal object NotificationCaptureDispatcher {
         regionPausedUntil = SystemClock.elapsedRealtime() + 600_000
     }
 
-    val executor = Executors.newSingleThreadExecutor()
+    val executor = Executors.newFixedThreadPool(3)
 
     @Volatile
     var onCaptured: ((String, Long) -> Unit)? = null
 
+    /** [waitForOthers]: for callers that need to know whether a capture another thread is sending got through. */
     fun drain(
         config: NotificationCaptureConfig,
         userId: String,
@@ -38,73 +46,84 @@ internal object NotificationCaptureDispatcher {
             NotificationCaptureSessionBridge::recoverAccessToken,
         sendRequest: (String, String, String, JSONObject) -> Pair<Int, String> = ::send,
         isStopped: () -> Boolean = { Thread.currentThread().isInterrupted },
-    ): Map<String, Any> = synchronized(drainLock) {
+        waitForOthers: Boolean = true,
+    ): Map<String, Any> {
         var synced = 0
         var requiresSessionRefresh = false
         val startedAt = System.currentTimeMillis()
         val generation = config.authGeneration
         fun ownsSession() = !isStopped() && config.userId == userId && config.authGeneration == generation
+        // One renewal serves every capture that waits for it.
+        fun renewToken(rejected: String?) = synchronized(sessionLock) {
+            config.accessTokenForUser(userId)?.takeIf { it != rejected }
+                ?: recoverAccessToken(config, userId, rejected != null)
+        }
         if (userId.isNotBlank() && config.userId == userId) {
             for (record in config.getPendingCaptures()) {
                 if (recordId != null && record["id"] != recordId) continue
-                if (!ownsSession() || record["userId"] != userId) break
-                if (System.currentTimeMillis() - startedAt >= 90_000) break
                 val id = record["id"] as? String ?: continue
-                // The record can have been removed while this drain waited for the lock.
-                val body = runCatching { JSONObject(record["body"] as String) }.getOrNull()
-                    ?: continue
-                if (body.optString("userId") != userId) continue
-                var token = config.accessTokenForUser(userId)
-                    ?: recoverAccessToken(config, userId, false)
-                if (token == null || config.supabaseUrl.isBlank() || config.supabaseAnonKey.isBlank()) {
-                    requiresSessionRefresh = true
-                    trace(id, "waiting_for_auth", record)
-                    break
-                }
-                val requestStartedAt = System.currentTimeMillis()
-                trace(id, "processing", record)
-                val response = try {
-                    // Freeze the actor's token. Never retry an old body with a new actor.
+                if (!begin(id, waitForOthers)) continue
+                try {
+                    if (!ownsSession() || record["userId"] != userId) break
+                    if (System.currentTimeMillis() - startedAt >= 90_000) break
+                    // It can have been sent or removed since the list was read.
+                    if (config.getPendingCaptures().none { it["id"] == id }) continue
+                    val body = runCatching { JSONObject(record["body"] as String) }.getOrNull()
+                        ?: continue
+                    if (body.optString("userId") != userId) continue
+                    var token = config.accessTokenForUser(userId) ?: renewToken(null)
+                    if (token == null || config.supabaseUrl.isBlank() || config.supabaseAnonKey.isBlank()) {
+                        requiresSessionRefresh = true
+                        trace(id, "waiting_for_auth", record)
+                        break
+                    }
+                    val requestStartedAt = System.currentTimeMillis()
+                    trace(id, "processing", record)
+                    val response = try {
+                        // Freeze the actor's token. Never retry an old body with a new actor.
+                        if (!ownsSession()) break
+                        val initial = sendRequest(config.supabaseUrl, config.supabaseAnonKey, token, body)
+                        if (initial.first == 401 && ownsSession()) {
+                            token = renewToken(token)
+                            if (token == null || !ownsSession()) {
+                                requiresSessionRefresh = true
+                                break
+                            }
+                            sendRequest(config.supabaseUrl, config.supabaseAnonKey, token, body)
+                        } else initial
+                    } catch (_: Exception) {
+                        trace(id, "retryable_network_failure", record, requestStartedAt)
+                        break
+                    }
                     if (!ownsSession()) break
-                    val initial = sendRequest(config.supabaseUrl, config.supabaseAnonKey, token, body)
-                    if (initial.first == 401 && ownsSession()) {
-                        token = recoverAccessToken(config, userId, true)
-                        if (token == null || !ownsSession()) {
-                            requiresSessionRefresh = true
-                            break
-                        }
-                        sendRequest(config.supabaseUrl, config.supabaseAnonKey, token, body)
-                    } else initial
-                } catch (_: Exception) {
-                    trace(id, "retryable_network_failure", record, requestStartedAt)
-                    break
-                }
-                if (!ownsSession()) break
-                val payload = runCatching { JSONObject(response.second) }.getOrNull()
-                val savedId = payload?.optJSONObject("data")?.opt("id") as? String
-                val confirmed = response.first in 200..201 && payload?.opt("success") == true &&
-                    (payload.opt("ignored") == true || payload.opt("duplicate") == true ||
-                        !savedId.isNullOrBlank())
-                val terminal = response.first in setOf(400, 403, 422) ||
-                    (response.first == 409 && payload?.optString("code") != "REQUEST_IN_PROGRESS" &&
-                        !response.second.contains("REQUEST_IN_PROGRESS"))
-                if (!confirmed && !terminal) {
-                    requiresSessionRefresh = response.first == 401
-                    trace(id, "retryable_response", record, requestStartedAt, response.first)
-                    break
-                }
-                val saved = confirmed && payload?.opt("ignored") != true
-                val revision = config.completePendingCapture(id, userId, saved)
-                if (revision == null) break
-                trace(id, if (saved) "saved" else if (confirmed) "ignored" else "rejected",
-                    record, requestStartedAt, response.first)
-                if (saved) {
-                    synced += 1
-                    runCatching { onCaptured?.invoke(userId, revision) }
+                    val payload = runCatching { JSONObject(response.second) }.getOrNull()
+                    val savedId = payload?.optJSONObject("data")?.opt("id") as? String
+                    val confirmed = response.first in 200..201 && payload?.opt("success") == true &&
+                        (payload.opt("ignored") == true || payload.opt("duplicate") == true ||
+                            !savedId.isNullOrBlank())
+                    val terminal = response.first in setOf(400, 403, 422) ||
+                        (response.first == 409 && payload?.optString("code") != "REQUEST_IN_PROGRESS" &&
+                            !response.second.contains("REQUEST_IN_PROGRESS"))
+                    if (!confirmed && !terminal) {
+                        requiresSessionRefresh = response.first == 401
+                        trace(id, "retryable_response", record, requestStartedAt, response.first)
+                        break
+                    }
+                    val saved = confirmed && payload?.opt("ignored") != true
+                    val revision = config.completePendingCapture(id, userId, saved)
+                    if (revision == null) break
+                    trace(id, if (saved) "saved" else if (confirmed) "ignored" else "rejected",
+                        record, requestStartedAt, response.first)
+                    if (saved) {
+                        synced += 1
+                        runCatching { onCaptured?.invoke(userId, revision) }
+                    }
+                } finally {
+                    sending.remove(id)?.countDown()
                 }
             }
         }
-        mapOf(
+        return mapOf(
             "userId" to userId,
             "synced" to synced,
             "requiresSessionRefresh" to requiresSessionRefresh,
@@ -113,6 +132,16 @@ internal object NotificationCaptureDispatcher {
                 it["userId"] == userId && (recordId == null || it["id"] == recordId)
             },
         )
+    }
+
+    /** Takes a capture for this thread, once whoever is sending it has its answer. */
+    private fun begin(id: String, wait: Boolean): Boolean {
+        val mine = CountDownLatch(1)
+        while (true) {
+            val other = sending.putIfAbsent(id, mine) ?: return true
+            if (!wait) return false
+            other.await()
+        }
     }
 
     private fun send(baseUrl: String, anonKey: String, token: String, body: JSONObject): Pair<Int, String> {

@@ -171,10 +171,11 @@ class TransactionNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        // All entry points share the same transport and in-process drain lock.
+        // All entry points share the same transport; it sends no capture twice at once.
         val context = applicationContext
         NotificationCaptureDispatcher.executor.submit {
-            NotificationCaptureDispatcher.drain(NotificationCaptureConfig(context), captureUserId)
+            NotificationCaptureDispatcher.drain(
+                NotificationCaptureConfig(context), captureUserId, waitForOthers = false)
         }
     }
 
@@ -183,7 +184,7 @@ class TransactionNotificationListenerService : NotificationListenerService() {
         val context = applicationContext
         NotificationCaptureDispatcher.executor.submit {
             val config = NotificationCaptureConfig(context)
-            NotificationCaptureDispatcher.drain(config, config.userId)
+            NotificationCaptureDispatcher.drain(config, config.userId, waitForOthers = false)
         }
     }
 
