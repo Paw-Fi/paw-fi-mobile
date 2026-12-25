@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:flutter/material.dart';
@@ -5,10 +7,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
-import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/import/data/file_import_jobs.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
@@ -130,8 +132,9 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
               !(old ?? const []).any((before) =>
                   before['id'] == row['id'] &&
                   before['status'] == 'completed'))) {
-        ref.read(transactionsFeedRefreshSignalProvider.notifier).state++;
-        ref.read(dashboardRefreshSignalProvider.notifier).state++;
+        // The server saved the rows: they are fetched before the lists refresh,
+        // as after an import review.
+        unawaited(ref.read(serverSavedRowsPullProvider)());
       }
     });
     final history = ref.watch(fileImportHistoryProvider(uid));
