@@ -13,6 +13,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_list_reader.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
@@ -83,38 +84,13 @@ final walletsByHouseholdIdProvider =
     return const <WalletEntity>[];
   }
 
-  try {
-    final response = await runAuthenticatedWalletRead(
-      auth: supabase.auth,
-      userId: userId,
-      invoke: (headers) => supabase.functions.invoke(
-        'list-wallets',
-        headers: headers,
-        body: _listWalletsFunctionBody(
-          householdId: householdId,
-          selectedCurrency: scopeQuery.selectedCurrency,
-          selectedCurrencies: scopeQuery.normalizedSelectedCurrencies,
-          currentMonthStart: scopeQuery.currentMonthStart,
-        ),
-      ),
-    );
-
-    final payload = response.data as Map<String, dynamic>?;
-    if (payload == null || payload['success'] != true) {
-      final message = payload?['error']?.toString() ?? 'Failed to load wallets';
-      throw Exception(message);
-    }
-
-    final data = payload['data'] as List<dynamic>? ?? const [];
-    final wallets = data
-        .whereType<Map<String, dynamic>>()
-        .map(WalletEntity.fromJson)
-        .toList(growable: false);
-
-    return wallets;
-  } catch (error) {
-    rethrow;
-  }
+  return walletsInCurrencies(
+    await ref
+        .read(walletListReaderProvider)
+        .read(userId: userId, householdId: householdId),
+    selectedCurrency: scopeQuery.selectedCurrency,
+    selectedCurrencies: scopeQuery.normalizedSelectedCurrencies,
+  );
 });
 
 final shortcutDestinationWalletsByHouseholdIdProvider =
@@ -124,29 +100,9 @@ final shortcutDestinationWalletsByHouseholdIdProvider =
   final userId = ref.watch(authProvider.select((user) => user.uid));
   if (authHeaders == null) return const <WalletEntity>[];
 
-  final response = await runAuthenticatedWalletRead(
-    auth: supabase.auth,
-    userId: userId,
-    invoke: (headers) => supabase.functions.invoke(
-      'list-wallets',
-      headers: headers,
-      body: {
-        if (householdId != null && householdId.trim().isNotEmpty)
-          'householdId': householdId,
-      },
-    ),
-  );
-  final payload = response.data as Map<String, dynamic>?;
-  if (payload == null || payload['success'] != true) {
-    final message = payload?['error']?.toString() ?? 'Failed to load wallets';
-    throw Exception(message);
-  }
-
-  final wallets = (payload['data'] as List<dynamic>? ?? const [])
-      .whereType<Map<String, dynamic>>()
-      .map(WalletEntity.fromJson)
-      .where((wallet) => !wallet.isArchived)
-      .toList(growable: false);
+  final wallets = await ref
+      .read(walletListReaderProvider)
+      .read(userId: userId, householdId: householdId);
   _clearSyncedHiddenAccounts(ref, wallets);
   // Without a currency: the list a transfer uses when the app is offline.
   unawaited(
@@ -723,7 +679,7 @@ final serverWalletByIdProvider =
 /// join wallets of two currencies. Read it with [readTransferWallets].
 final transferWalletCatalogProvider =
     Provider.family<List<WalletEntity>, String?>((ref, householdId) {
-  // The list on screen is filtered by the server.
+  // The list on screen holds the selected currencies only.
   final listed = ref.watch(walletScopeHouseholdIdProvider) == householdId
       ? ref.watch(scopedWalletsProvider).valueOrNull ?? const <WalletEntity>[]
       : const <WalletEntity>[];
