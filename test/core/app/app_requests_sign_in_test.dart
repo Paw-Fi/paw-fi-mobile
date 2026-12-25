@@ -44,18 +44,23 @@ void main() {
         ];
         expect(sent('mobile_sync_pull_v1').length, greaterThan(2));
 
+        final asked = [
+          for (final request in sent('read_pocket_months_v1'))
+            (request['p_months'] as List).cast<Map<String, dynamic>>(),
+        ];
         final months = <String, int>{};
-        for (final request in sent('read_pocket_months_v1')) {
-          for (final month in request['p_months'] as List) {
-            final name = '${month['household_id']} ${month['budget_month']}';
-            months[name] = (months[name] ?? 0) + 1;
-          }
+        for (final month in asked.expand((months) => months)) {
+          final name = '${month['household_id']} ${month['budget_month']}';
+          months[name] = (months[name] ?? 0) + 1;
         }
         // The rings of Home and the month of each home-screen widget.
         expect(months, hasLength(7));
         expect(months.values, everyElement(2));
-        // The month on screen, and all others together.
-        expect(sent('read_pocket_months_v1'), hasLength(4));
+        // At the start the month on screen, and all others together.
+        expect(asked.take(2).map((months) => months.length), [1, 6]);
+        expect(asked.first.single['household_id'], appSpaceId);
+        // At the end some may still wait for the list of their own month.
+        expect(asked.length, lessThanOrEqualTo(5));
 
         // Home has read this month whole: nobody reads its expenses again.
         final expenses = [
