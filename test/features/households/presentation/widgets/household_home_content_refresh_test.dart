@@ -210,10 +210,7 @@ void main() {
         seededLayout,
       );
 
-      final dashboardRepo = DashboardRepository(
-        prefs,
-        SupabaseClient('http://localhost', 'anon'),
-      );
+      final dashboardRepo = DashboardRepository(prefs);
 
       final household = Household(
         id: _householdId,

@@ -6,7 +6,6 @@ import 'package:moneko/features/home/presentation/widgets/customizable_dashboard
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_repository.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 List<DashboardWidgetConfig> _layout(List<DashboardWidgetType> types) => types
     .asMap()
@@ -47,9 +46,7 @@ List<DashboardWidgetConfig> _legacyHousehold({bool originalOrder = false}) =>
     ]);
 
 class _MemoryDashboardRepository extends DashboardRepository {
-  _MemoryDashboardRepository(SharedPreferences prefs, SupabaseClient client,
-      {this.personal, this.household})
-      : super(prefs, client);
+  _MemoryDashboardRepository(super.prefs, {this.personal, this.household});
 
   List<DashboardWidgetConfig>? personal;
   List<DashboardWidgetConfig>? household;
@@ -221,9 +218,7 @@ void main() {
         () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      final client = SupabaseClient('https://example.supabase.co', 'test-key');
-      addTearDown(client.dispose);
-      final repository = _MemoryDashboardRepository(prefs, client,
+      final repository = _MemoryDashboardRepository(prefs,
           personal: _legacyPersonal(), household: _legacyHousehold());
       final container = ProviderContainer(overrides: [
         dashboardRepositoryProvider.overrideWithValue(repository),

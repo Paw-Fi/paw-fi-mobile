@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
-import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 
 import 'dashboard_config.dart';
@@ -15,10 +14,7 @@ import 'dashboard_repository.dart';
 // ============================================================================
 
 final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
-  return DashboardRepository(
-    ref.watch(sharedPreferencesProvider),
-    ref.watch(supabaseClientProvider),
-  );
+  return DashboardRepository(ref.watch(sharedPreferencesProvider));
 });
 
 // ============================================================================
