@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -643,6 +645,11 @@ class RouterNotifier extends ChangeNotifier {
       notifyListeners();
       // Reset initialization when auth changes
       if (previous?.uid != next.uid) {
+        if (previous != null && !previous.isEmpty) {
+          // Saved for the device, not the account: the next one would start
+          // with the currencies of the one that left.
+          unawaited(_ref.read(currencyPreferenceServiceProvider).clearAll());
+        }
         // If logging out (going from authenticated to not authenticated)
         if (previous != null && !previous.isEmpty && next.isEmpty) {
           _ref.read(appInitializationV2Provider.notifier).onLogout();

@@ -93,8 +93,8 @@ class CurrencyPreferenceService {
   /// Clear the selected currency preference
   Future<void> clearSelectedCurrency() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_selectedCurrencyKey);
     _cachedCurrency = null;
+    await prefs.remove(_selectedCurrencyKey);
   }
 
   /// Get locally selected currencies for filtering dashboards and lists.
@@ -121,8 +121,8 @@ class CurrencyPreferenceService {
   /// Clear only the local multi-currency filter selection.
   Future<void> clearSelectedCurrencies() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_selectedCurrenciesKey);
     _cachedSelectedCurrencies = null;
+    await prefs.remove(_selectedCurrenciesKey);
   }
 
   /// Get custom currency display order
@@ -145,13 +145,19 @@ class CurrencyPreferenceService {
     _cachedOrder = order;
   }
 
-  /// Clear all currency preferences
+  /// Clear all currency preferences that are kept for the device, whoever is
+  /// signed in. A Space's own selection has its account in the key and stays.
   Future<void> clearAll() async {
-    await clearSelectedCurrency();
-    await clearSelectedCurrencies();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_currencyOrderKey);
+    _cachedCurrency = null;
+    _cachedSelectedCurrencies = null;
     _cachedOrder = null;
+    // Each removal is visible at once, so whoever signs in next reads none.
+    await Future.wait([
+      prefs.remove(_selectedCurrencyKey),
+      prefs.remove(_selectedCurrenciesKey),
+      prefs.remove(_currencyOrderKey),
+    ]);
   }
 
   List<String> _normalizeCurrencyList(List<String> currencies) {
