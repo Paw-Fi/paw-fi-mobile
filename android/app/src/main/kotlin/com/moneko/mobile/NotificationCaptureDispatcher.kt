@@ -1,9 +1,11 @@
 package com.moneko.mobile
 
+import android.os.SystemClock
 import android.util.Log
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.Executors
 
@@ -11,6 +13,18 @@ import java.util.concurrent.Executors
 internal object NotificationCaptureDispatcher {
     private const val TAG = "MonekoCaptureDispatcher"
     private val drainLock = Any()
+
+    // Functions run where the database is (function_region.dart in the app).
+    // Supabase doesn't move a call that names its region when that region
+    // fails, so after a sign of trouble calls name none for ten minutes. The
+    // capture stays queued and is sent again with the same key.
+    @Volatile
+    private var regionPausedUntil = 0L
+
+    private fun pauseRegion() {
+        regionPausedUntil = SystemClock.elapsedRealtime() + 600_000
+    }
+
     val executor = Executors.newSingleThreadExecutor()
 
     @Volatile
@@ -109,19 +123,29 @@ internal object NotificationCaptureDispatcher {
             "save-wallet-transaction"
         }
         val connection = URL("$baseUrl/functions/v1/$function").openConnection() as HttpURLConnection
+        val namesRegion = SystemClock.elapsedRealtime() >= regionPausedUntil
         return try {
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("apikey", anonKey)
+            if (namesRegion) connection.setRequestProperty("x-region", "us-east-2")
             connection.doOutput = true
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
             val status = connection.responseCode
+            // Without this header Supabase answered in place of the function. A
+            // rejected sign-in and too many calls say nothing about the region.
+            if (namesRegion && status >= 400 && status != 401 && status != 429 &&
+                connection.getHeaderField("x-deno-execution-id") == null
+            ) pauseRegion()
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             status to text
+        } catch (error: SocketTimeoutException) {
+            if (namesRegion) pauseRegion()
+            throw error
         } finally {
             connection.disconnect()
         }

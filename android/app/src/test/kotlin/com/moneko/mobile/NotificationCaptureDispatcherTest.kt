@@ -11,6 +11,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.time.Duration
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -329,6 +334,44 @@ class NotificationCaptureDispatcherTest {
         }
         assertEquals(1, sent)
         assertTrue(config.getPendingCaptures().isEmpty())
+    }
+
+    @Test
+    fun functionsRunNextToTheDatabaseUntilThatRegionFails() {
+        val answers = ArrayDeque<String>()
+        val regions = mutableListOf<String?>()
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            thread(isDaemon = true) {
+                runCatching {
+                    while (true) server.accept().use { socket ->
+                        val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                        val headers = generateSequence { input.readLine()?.ifEmpty { null } }
+                            .drop(1).associate { it.substringBefore(": ").lowercase() to it.substringAfter(": ") }
+                        repeat(headers.getValue("content-length").toInt()) { input.read() }
+                        regions.add(headers["x-region"])
+                        socket.getOutputStream().write(
+                            "HTTP/1.1 ${answers.removeFirst()}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                                .toByteArray())
+                    }
+                }
+            }
+            config.syncAuthContext("http://127.0.0.1:${server.localPort}", "anon", "valid", "actor-1",
+                System.currentTimeMillis() / 1000 + 3600)
+            fun attempt(answer: String) {
+                answers.add(answer)
+                NotificationCaptureDispatcher.drain(config, "actor-1")
+            }
+            // An error of the function itself and too many calls keep the region.
+            attempt("503 Error\r\nx-deno-execution-id: run-1")
+            attempt("429 Too Many Requests")
+            // Supabase answered in place of the function: the next calls name none.
+            attempt("503 Service Unavailable")
+            attempt("503 Error\r\nx-deno-execution-id: run-1")
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(11))
+            attempt("503 Error\r\nx-deno-execution-id: run-1")
+        }
+        assertEquals(listOf("us-east-2", "us-east-2", "us-east-2", null, "us-east-2"), regions)
+        assertEquals(1, config.getPendingCaptures().size)
     }
 
     @Test
