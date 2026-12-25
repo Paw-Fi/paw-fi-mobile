@@ -245,6 +245,38 @@ Future<void> main() async {
     check(error.message.contains('rows need review'), error.message);
   }
   signsApi.close();
+  // Saved by Excel on Windows (Windows-1252): 0x80 is the euro sign.
+  final windows = Uint8List.fromList([
+    ...latin1.encode('Date,Description,Amount\n2025-07-01,Café Müller,-12.34 '),
+    0x80,
+  ]);
+  final windowsApi = FixtureBackend(windows);
+  final windowsRow = (await worker.ImportWorker(
+              windowsApi, job('csv', windows)..['currency'] = 'USD')
+          .plan())
+      .rows
+      .single;
+  check(
+      windowsRow['description'] == 'Café Müller' &&
+          windowsRow['currency'] == 'EUR' &&
+          windowsRow['amount'] == 12.34,
+      'Windows-1252: $windowsRow');
+  windowsApi.close();
+  // "Дата" in a Cyrillic code page: refused, not saved with wrong letters.
+  final cyrillic = Uint8List.fromList([
+    ...latin1.encode('Date,Description,Amount\n2025-07-01,'),
+    ...[0xC4, 0xE0, 0xF2, 0xE0],
+    ...latin1.encode(',-12.34'),
+  ]);
+  final cyrillicApi = FixtureBackend(cyrillic);
+  try {
+    await worker.ImportWorker(cyrillicApi, job('csv', cyrillic)).plan();
+    throw StateError('a file in another code page was read');
+  } on worker.InvalidImport catch (error) {
+    check(error.message.contains('could not be read'), error.message);
+    check(cyrillicApi.objects.isEmpty, 'an unreadable file was saved');
+  }
+  cyrillicApi.close();
   // Neither a type nor a minus: only the preview can ask for the type.
   final untyped = Uint8List.fromList(utf8.encode(
       'Date,Amount,Description,Currency\n2025-07-01,12.34,Café,EUR'));

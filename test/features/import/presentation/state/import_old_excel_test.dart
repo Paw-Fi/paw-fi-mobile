@@ -24,7 +24,11 @@ class _Analytics extends AnalyticsNotifier {
   }
 }
 
-class _OldExcelPicker extends FilePickerPlatform {
+class _Picker extends FilePickerPlatform {
+  _Picker(this._file);
+
+  final PlatformFile _file;
+
   @override
   Future<PlatformFile?> pickFile({
     String? dialogTitle,
@@ -38,25 +42,19 @@ class _OldExcelPicker extends FilePickerPlatform {
     WindowsOptions windowsOptions = const WindowsOptions(),
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
-  }) async {
-    return _OldExcelFile(
-      await File(
-        'server/file_import/test/fixtures/legacy_statement.xls',
-      ).readAsBytes(),
-    );
-  }
+  }) async => _file;
 }
 
-final class _OldExcelFile extends PlatformFile {
-  _OldExcelFile(this._bytes);
+final class _PickedFile extends PlatformFile {
+  _PickedFile(this.name, this._bytes);
+
+  @override
+  final String name;
 
   final Uint8List _bytes;
 
   @override
-  String get name => 'statement.xls';
-
-  @override
-  Uri get uri => Uri.file('/fixtures/statement.xls');
+  Uri get uri => Uri.file('/fixtures/$name');
 
   @override
   Never get xFile => throw UnimplementedError();
@@ -77,11 +75,8 @@ final class _OldExcelFile extends PlatformFile {
 }
 
 void main() {
-  test('an old .xls names the ways to import it', () async {
+  setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    final picker = FilePickerPlatform.instance;
-    addTearDown(() => FilePickerPlatform.instance = picker);
-    FilePickerPlatform.instance = _OldExcelPicker();
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'http://localhost',
@@ -91,6 +86,13 @@ void main() {
         detectSessionInUri: false,
       ),
     );
+  });
+
+  /// What the import page says after [file] was picked.
+  Future<String?> messageFor(PlatformFile file) async {
+    final picker = FilePickerPlatform.instance;
+    addTearDown(() => FilePickerPlatform.instance = picker);
+    FilePickerPlatform.instance = _Picker(file);
     final preferences = await SharedPreferences.getInstance();
     final container = ProviderContainer(
       overrides: [
@@ -104,10 +106,30 @@ void main() {
     await container.read(importWizardProvider.notifier).pickFile();
     final state = container.read(importWizardProvider);
     expect(state.isParsing, isFalse);
+    return state.errorMessage;
+  }
+
+  test('an old .xls names the ways to import it', () async {
+    final bytes = await File(
+      'server/file_import/test/fixtures/legacy_statement.xls',
+    ).readAsBytes();
     expect(
-      state.errorMessage,
+      await messageFor(_PickedFile('statement.xls', bytes)),
       "This Excel file can't be opened here. Save it as .xlsx or CSV and try "
       'again, or choose Import in background.',
+    );
+  });
+
+  test('a CSV in another code page asks for UTF-8', () async {
+    // "Дата;Сумма" in Windows-1251.
+    final bytes = Uint8List.fromList([
+      ...[0xC4, 0xE0, 0xF2, 0xE0, 0x3B, 0xD1, 0xF3, 0xEC, 0xEC, 0xE0, 0x0A],
+      ...'05.01.2026;-12,50'.codeUnits,
+    ]);
+    expect(
+      await messageFor(_PickedFile('statement.csv', bytes)),
+      'Unable to read file text encoding. Please export your CSV as UTF-8 and '
+      'try again.',
     );
   });
 }

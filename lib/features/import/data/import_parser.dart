@@ -155,6 +155,7 @@ int? _unicodeDecimalDigitValue(int rune) {
 // Encoding detection & text decoding
 // ---------------------------------------------------------------------------
 
+/// The text of a file, or a [FormatException] when its letters cannot be read.
 String decodeImportTextFromBytes(Uint8List bytes) {
   if (bytes.isEmpty) return '';
 
@@ -168,7 +169,7 @@ String decodeImportTextFromBytes(Uint8List bytes) {
 
   // UTF-8 BOM
   if (hasPrefix(const [0xEF, 0xBB, 0xBF])) {
-    return utf8.decode(bytes.sublist(3), allowMalformed: true);
+    return utf8.decode(bytes.sublist(3));
   }
 
   String decodeUtf16({required bool littleEndian, int offset = 0}) {
@@ -193,12 +194,50 @@ String decodeImportTextFromBytes(Uint8List bytes) {
     return decodeUtf16(littleEndian: false, offset: 2);
   }
 
-  // Try UTF-8 first, fall back to latin1.
+  // Try UTF-8 first, fall back to what Excel on Windows saves.
   try {
     return utf8.decode(bytes);
-  } catch (_) {
-    return latin1.decode(bytes, allowInvalid: true);
+  } on FormatException {
+    return _decodeWindows1252(bytes);
   }
+}
+
+/// The characters Windows-1252 has for the bytes 0x80 to 0x9F, a space for each
+/// of the five it does not use. Its other bytes are Latin-1.
+const _windows1252Marks = '€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ';
+
+/// [bytes] that are not UTF-8, read as Windows-1252 (Western Europe). Bytes
+/// that are something else would give wrong letters and are refused: a damaged
+/// UTF-8 file, or another alphabet, whose words turn into accented letters only
+/// ("Дата" into "Äàòà"). Mirrors Desktop (import-api.ts decodeWindows1252).
+String _decodeWindows1252(Uint8List bytes) {
+  const refused = FormatException('Unsupported text encoding');
+  var valid = 0;
+  var broken = 0;
+  for (final rune in utf8.decode(bytes, allowMalformed: true).runes) {
+    if (rune == 0xFFFD) {
+      broken++;
+    } else if (rune >= 0x80) {
+      valid++;
+    }
+  }
+  if (valid > broken) throw refused;
+
+  final text = StringBuffer();
+  // The characters since the last plain one, and how many are letters.
+  var accented = 0;
+  var letters = 0;
+  for (final byte in bytes) {
+    accented = byte < 0x80 ? 0 : accented + 1;
+    letters = byte < 0x80 ? 0 : letters + (byte < 0xC0 ? 0 : 1);
+    if (accented >= 4 && letters >= 2) throw refused;
+    final isMark = byte >= 0x80 && byte < 0xA0;
+    final char =
+        isMark ? _windows1252Marks[byte - 0x80] : String.fromCharCode(byte);
+    if (isMark && char == ' ') throw refused;
+    text.write(char);
+  }
+  return text.toString();
 }
 
 // ---------------------------------------------------------------------------
