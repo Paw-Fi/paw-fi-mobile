@@ -144,9 +144,9 @@ void showScenarioResultSheet(
   // Safely extract stats map and values
   final Map<String, dynamic>? stats =
       (meta['stats'] as Map?)?.cast<String, dynamic>();
-  final curr = _asDouble(stats?['currentRunningBalance']);
-  final proj = _asDouble(stats?['projectedNoScenarioByTarget']);
-  final avg = _asDouble(stats?['avgNetPerDay']);
+  final curr = _asDouble(stats?['netCashflowToDate']);
+  final proj = _asDouble(stats?['projectedNetCashflowByTarget']);
+  final avg = _asDouble(stats?['avgDailyNetCashflow']);
 
   final String effectiveMode = mode ?? (meta['mode'] as String?) ?? 'personal';
   final String? effectiveHouseholdId =
@@ -826,7 +826,7 @@ void showScenarioResultSheet(
                             _buildStatRow(
                                 context,
                                 colorScheme,
-                                context.l10n.currentBalance,
+                                context.l10n.netCashFlow,
                                 _formatScenarioAmount(
                                     context, curr, currencySymbol)),
                             _buildStatRow(
