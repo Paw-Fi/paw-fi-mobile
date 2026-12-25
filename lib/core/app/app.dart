@@ -21,7 +21,7 @@ import 'package:moneko/core/notifications/notification_badge_service.dart';
 import 'package:moneko/core/utils/image_picker_guard.dart';
 import 'package:moneko/core/services/siri_shortcut_auth_service.dart';
 import 'package:moneko/core/services/notification_capture_service.dart';
-import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
+import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/app_version/presentation/widgets/version_check_wrapper.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/app_lock/presentation/pages/app_lock_page.dart';
@@ -61,7 +61,7 @@ class _AppState extends ConsumerState<App> {
           }
           _setLifecycleObscured(false);
           unawaited(
-            ref.read(subscriptionManagementProvider.notifier).refresh(),
+            ref.read(subscriptionNotifierProvider.notifier).refresh(),
           );
           unawaited(_syncPendingIosWalletCapturesOnResume());
           unawaited(_syncPendingAndroidNotificationCapturesOnResume());

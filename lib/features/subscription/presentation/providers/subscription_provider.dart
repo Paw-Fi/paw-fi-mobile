@@ -134,6 +134,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
   }
 
   Future<void> refresh() async {
+    final before = state.valueOrNull;
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       final user = ref.read(authProvider);
@@ -146,9 +147,15 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
     // When subscriptionManagementProvider is next watched, it will refetch.
     // This pattern maintains performance (router uses fast direct DB query)
     // while ensuring both providers stay in sync.
+    if (!ref.exists(subscriptionManagementProvider)) return;
     ref.invalidate(subscriptionManagementProvider);
     appLog('Cross-invalidated subscriptionManagementProvider',
         name: 'SubscriptionProvider');
+
+    // Settings must not open with the plan from before.
+    if ('${before?.toJson()}' != '${state.valueOrNull?.toJson()}') {
+      ref.read(subscriptionManagementProvider);
+    }
   }
 }
 

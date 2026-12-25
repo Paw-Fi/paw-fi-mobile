@@ -73,6 +73,9 @@ import 'package:moneko/features/wallets/presentation/providers/wallet_auth_heade
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/features/subscription/presentation/providers/iap_controller_provider.dart';
+import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
+import 'package:moneko/features/subscription/presentation/providers/subscription_products_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/core/navigation/widgets/trial_reminder_banner.dart';
 
@@ -137,6 +140,23 @@ void _silentResyncMainShellData(
       () => _syncThenRefreshMainShellData(ref, userId, currentIndex, guard),
     ),
   );
+  if (reason == 'startup') unawaited(_prepareMembership(ref, guard));
+}
+
+/// Behind the first screen: what Settings and the pages that sell Plus show.
+/// The purchase controller takes what Apple finished while the app was closed,
+/// and has to know the products for that.
+Future<void> _prepareMembership(
+  WidgetRef ref,
+  _MainShellAsyncGuard guard,
+) async {
+  await Future<void>.delayed(_foregroundDeferredResyncDelay);
+  if (!guard.isActive) return;
+  ref.read(subscriptionManagementProvider);
+  try {
+    await ref.read(subscriptionProductsProvider.future);
+  } catch (_) {}
+  if (guard.isActive) ref.read(iapControllerProvider);
 }
 
 Future<void> _syncThenRefreshMainShellData(
