@@ -527,6 +527,12 @@ class _MultiTransactionReviewSheetState
           receiptUrl = await ref
               .read(expenseSaveNotifierProvider.notifier)
               .uploadReceiptImage(File(imagePath), user.uid);
+          if (receiptUrl == null) {
+            // Nothing is saved without its photo: the sheet stays open.
+            if (!mounted) return;
+            AppToast.error(context, context.l10n.receiptPhotoUploadFailed);
+            return;
+          }
         }
       }
 

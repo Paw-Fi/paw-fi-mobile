@@ -550,6 +550,37 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a photo that cannot be uploaded saves nothing and keeps the '
+      'sheet open', (tester) async {
+    await openCamera(tester);
+    await confirmPhoto(tester);
+    await saveSheet(tester);
+    save.upload.complete(null);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(edit.patches, isEmpty);
+    expect(sheetClosed, isFalse);
+    expect(find.byType(TransactionReceiptImage), findsOneWidget);
+    final l10n = AppLocalizations.of(tester.element(find.text('Open')))!;
+    expect(find.text(l10n.receiptPhotoUploadFailed), findsOneWidget);
+    expect(find.text(l10n.expenseUpdatedSuccessfully), findsNothing);
+
+    // The photo is still there: the next try saves it.
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    const receiptUrl = 'https://example.test/receipt.jpg';
+    save.upload = Completer<String?>()..complete(receiptUrl);
+    await saveSheet(tester);
+    await tester.pumpAndSettle();
+    expect(save.uploads, [receiptPath, receiptPath]);
+    expect(edit.patches.single['receipt_image_url'], receiptUrl);
+    expect(sheetClosed, isTrue);
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('canceling camera leaves the transaction sheet open', (
     tester,
   ) async {

@@ -1090,6 +1090,7 @@
   "incomeSaved": "Reddito salvato",
   "incomeSavedAndShared": "Reddito salvato e condiviso",
   "addReceiptPhoto": "Aggiungi foto della ricevuta",
+  "receiptPhotoUploadFailed": "Non è stato possibile caricare la foto, quindi non è stato salvato nulla. Controlla la connessione e riprova, oppure usa un'altra foto.",
   "tapToTakePhoto": "Scatta una foto della ricevuta",
   "atLeastOneMember": "Serve almeno un membro",
   "memberMustHaveShare": "Almeno un membro deve avere una quota superiore a 0",

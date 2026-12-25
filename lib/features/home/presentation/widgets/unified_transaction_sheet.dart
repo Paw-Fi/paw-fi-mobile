@@ -4890,10 +4890,20 @@ class _UnifiedTransactionSheetV2State
           user.uid,
         );
 
-        if (receiptUrl != null) {
-          updates['receipt_image_url'] = receiptUrl;
-          uploadedReplacementReceiptImageUrl = receiptUrl;
+        if (receiptUrl == null) {
+          // Nothing is saved without its photo: the sheet stays open with
+          // every change, for another try.
+          closeDialog();
+          if (!mounted || !toastContext.mounted) return;
+          AppToast.error(
+            toastContext,
+            toastContext.l10n.receiptPhotoUploadFailed,
+            duration: const Duration(seconds: 5),
+          );
+          return;
         }
+        updates['receipt_image_url'] = receiptUrl;
+        uploadedReplacementReceiptImageUrl = receiptUrl;
       }
 
       // Build optional extra body for split creation or update

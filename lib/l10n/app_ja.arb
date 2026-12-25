@@ -1143,6 +1143,7 @@
   "incomeSaved": "収入が保存されました",
   "incomeSavedAndShared": "収入が保存され共有されました",
   "addReceiptPhoto": "レシート写真を追加",
+  "receiptPhotoUploadFailed": "写真をアップロードできなかったため、何も保存されていません。接続を確認してもう一度お試しいただくか、別の写真をお使いください。",
   "tapToTakePhoto": "タップしてレシートの写真を撮ってください",
   "atLeastOneMember": "メンバーを少なくとも1人追加する必要があります",
   "memberMustHaveShare": "少なくとも1人のメンバーの取り分を0より大きくしてください",

@@ -2966,6 +2966,9 @@ class AppLocalizationsTh extends AppLocalizations {
   String get addReceiptPhoto => 'เพิ่มรูปใบเสร็จ';
 
   @override
+  String get receiptPhotoUploadFailed => 'อัปโหลดรูปไม่สำเร็จ จึงยังไม่มีการบันทึกข้อมูล ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง หรือใช้รูปอื่น';
+
+  @override
   String get tapToTakePhoto => 'แตะเพื่อถ่ายรูปใบเสร็จของคุณ';
 
   @override

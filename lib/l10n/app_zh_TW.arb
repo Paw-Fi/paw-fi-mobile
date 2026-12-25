@@ -1087,6 +1087,7 @@
   "incomeSaved": "收入已儲存",
   "incomeSavedAndShared": "收入已儲存並分享",
   "addReceiptPhoto": "新增收據照片",
+  "receiptPhotoUploadFailed": "照片上傳失敗，因此未儲存任何內容。請檢查網路連線後再試一次，或換一張照片。",
   "tapToTakePhoto": "點擊拍攝收據照片",
   "atLeastOneMember": "至少需要一個成員",
   "memberMustHaveShare": "至少一個成員的份額必須大於0",

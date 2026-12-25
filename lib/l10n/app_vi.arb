@@ -1142,6 +1142,7 @@
   "incomeSaved": "Thu nhập đã được lưu",
   "incomeSavedAndShared": "Thu nhập đã được lưu và chia sẻ",
   "addReceiptPhoto": "Thêm ảnh hóa đơn",
+  "receiptPhotoUploadFailed": "Không thể tải ảnh lên nên chưa có gì được lưu. Hãy kiểm tra kết nối và thử lại, hoặc dùng ảnh khác.",
   "tapToTakePhoto": "Nhấn để chụp ảnh biên lai",
   "atLeastOneMember": "Cần có ít nhất một thành viên",
   "memberMustHaveShare": "Ít nhất một thành viên phải có phần chia lớn hơn 0",

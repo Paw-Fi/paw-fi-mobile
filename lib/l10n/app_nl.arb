@@ -1090,6 +1090,7 @@
   "incomeSaved": "Inkomen opgeslagen",
   "incomeSavedAndShared": "Inkomen opgeslagen en gedeeld",
   "addReceiptPhoto": "Bonfoto toevoegen",
+  "receiptPhotoUploadFailed": "De foto kon niet worden geüpload, dus er is niets opgeslagen. Controleer je verbinding en probeer het opnieuw, of gebruik een andere foto.",
   "tapToTakePhoto": "Maak een foto van je bon",
   "atLeastOneMember": "Er moet minstens één lid zijn",
   "memberMustHaveShare": "Minstens één lid moet een aandeel groter dan 0 hebben",

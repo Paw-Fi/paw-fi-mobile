@@ -1145,6 +1145,7 @@
   "incomeSaved": "Ingreso guardado",
   "incomeSavedAndShared": "Ingreso guardado y compartido",
   "addReceiptPhoto": "Agregar foto del recibo",
+  "receiptPhotoUploadFailed": "No se pudo subir la foto, así que no se ha guardado nada. Comprueba tu conexión y vuelve a intentarlo, o usa otra foto.",
   "tapToTakePhoto": "Toma una foto del recibo",
   "atLeastOneMember": "Debe incluir al menos un miembro",
   "memberMustHaveShare": "Al menos un miembro debe tener una participación mayor que 0",

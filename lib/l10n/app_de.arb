@@ -1143,6 +1143,7 @@
   "incomeSaved": "Einkommen gespeichert",
   "incomeSavedAndShared": "Einkommen gespeichert und geteilt",
   "addReceiptPhoto": "Belegfoto hinzufügen",
+  "receiptPhotoUploadFailed": "Das Foto konnte nicht hochgeladen werden, deshalb wurde nichts gespeichert. Prüfe deine Verbindung und versuche es erneut oder nimm ein anderes Foto.",
   "tapToTakePhoto": "Beleg fotografieren",
   "atLeastOneMember": "Mindestens ein Mitglied erforderlich",
   "memberMustHaveShare": "Mindestens ein Mitglied braucht einen Anteil > 0",

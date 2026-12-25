@@ -1478,6 +1478,23 @@
     "zh_TW": "打字或說話",
     "vi": "Gõ hoặc nói"
   },
+  "receiptPhotoUploadFailed": {
+    "en": "The photo couldn't be uploaded, so nothing was saved. Check your connection and try again, or use another photo.",
+    "de": "Das Foto konnte nicht hochgeladen werden, deshalb wurde nichts gespeichert. Prüfe deine Verbindung und versuche es erneut oder nimm ein anderes Foto.",
+    "es": "No se pudo subir la foto, así que no se ha guardado nada. Comprueba tu conexión y vuelve a intentarlo, o usa otra foto.",
+    "fr": "La photo n'a pas pu être envoyée, rien n'a donc été enregistré. Vérifiez votre connexion et réessayez, ou utilisez une autre photo.",
+    "it": "Non è stato possibile caricare la foto, quindi non è stato salvato nulla. Controlla la connessione e riprova, oppure usa un'altra foto.",
+    "ja": "写真をアップロードできなかったため、何も保存されていません。接続を確認してもう一度お試しいただくか、別の写真をお使いください。",
+    "ko": "사진을 업로드하지 못해 아무것도 저장되지 않았어요. 연결 상태를 확인하고 다시 시도하거나 다른 사진을 사용해 주세요.",
+    "nl": "De foto kon niet worden geüpload, dus er is niets opgeslagen. Controleer je verbinding en probeer het opnieuw, of gebruik een andere foto.",
+    "ur": "تصویر اپ لوڈ نہیں ہو سکی، اس لیے کچھ محفوظ نہیں ہوا۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں، یا کوئی دوسری تصویر استعمال کریں۔",
+    "ru": "Не удалось загрузить фото, поэтому ничего не сохранено. Проверьте подключение и повторите попытку или выберите другое фото.",
+    "th": "อัปโหลดรูปไม่สำเร็จ จึงยังไม่มีการบันทึกข้อมูล ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง หรือใช้รูปอื่น",
+    "uk": "Не вдалося завантажити фото, тому нічого не збережено. Перевірте підключення та спробуйте ще раз або виберіть інше фото.",
+    "zh": "照片上传失败，因此未保存任何内容。请检查网络连接后重试，或换一张照片。",
+    "zh_TW": "照片上傳失敗，因此未儲存任何內容。請檢查網路連線後再試一次，或換一張照片。",
+    "vi": "Không thể tải ảnh lên nên chưa có gì được lưu. Hãy kiểm tra kết nối và thử lại, hoặc dùng ảnh khác."
+  },
   "onboardingFirstExpensePhoto": {
     "en": "Take a photo of a receipt",
     "de": "Beleg fotografieren",

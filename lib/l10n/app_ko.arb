@@ -956,6 +956,7 @@
   "incomeSaved": "소득이 저장되었습니다",
   "incomeSavedAndShared": "소득이 저장되고 공유되었습니다",
   "addReceiptPhoto": "영수증 사진 추가",
+  "receiptPhotoUploadFailed": "사진을 업로드하지 못해 아무것도 저장되지 않았어요. 연결 상태를 확인하고 다시 시도하거나 다른 사진을 사용해 주세요.",
   "tapToTakePhoto": "탭해서 영수증 사진을 찍어주세요",
   "atLeastOneMember": "최소 한 명의 멤버를 추가해야 합니다",
   "memberMustHaveShare": "최소 한 명의 멤버의 분담액이 0보다 커야 합니다",

@@ -1143,6 +1143,7 @@
   "incomeSaved": "Revenu enregistré",
   "incomeSavedAndShared": "Revenu enregistré et partagé",
   "addReceiptPhoto": "Ajouter une photo de reçu",
+  "receiptPhotoUploadFailed": "La photo n'a pas pu être envoyée, rien n'a donc été enregistré. Vérifiez votre connexion et réessayez, ou utilisez une autre photo.",
   "tapToTakePhoto": "Prenez une photo de votre reçu",
   "atLeastOneMember": "Au moins un membre doit être inclus",
   "memberMustHaveShare": "Au moins un membre doit avoir une part supérieure à 0",
