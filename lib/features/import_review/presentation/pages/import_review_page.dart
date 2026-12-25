@@ -5,6 +5,7 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/constants/deep_links.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/import_review/presentation/providers/import_review_provider.dart';
 import 'package:moneko/features/import_review/domain/import_review_models.dart';
@@ -12,6 +13,7 @@ import 'package:moneko/features/import_review/presentation/import_review_l10n.da
 import 'package:moneko/features/import_review/presentation/widgets/import_review_completed_view.dart';
 import 'package:moneko/features/import_review/presentation/widgets/import_review_source_card.dart';
 import 'package:moneko/features/import_review/presentation/widgets/import_review_transaction_card.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 
 class ImportReviewPage extends StatelessWidget {
   const ImportReviewPage({
@@ -57,12 +59,24 @@ class _ImportReviewContent extends ConsumerWidget {
         duration: const Duration(milliseconds: 300),
         child: review.when(
           loading: () => const _ReviewSkeleton(),
-          error: (_, __) => _MessageView(
-            icon: Icons.error_outline_rounded,
-            title: context.l10n.importReviewUnavailableTitle,
-            message: context.l10n.importReviewUnavailable,
-            color: scheme.error,
-          ),
+          error: (error, _) =>
+              // The server answers 404 only for a link that is wrong or has run
+              // out; any other failure can pass.
+              error is FunctionException && error.status == 404
+              ? _MessageView(
+                  icon: Icons.error_outline_rounded,
+                  title: context.l10n.importReviewUnavailableTitle,
+                  message: context.l10n.importReviewUnavailable,
+                  color: scheme.error,
+                )
+              : _MessageView(
+                  icon: Icons.error_outline_rounded,
+                  title: context.l10n.failedToLoad,
+                  message: ErrorHandler.getUserFriendlyMessage(error),
+                  color: scheme.error,
+                  onRetry: () =>
+                      ref.read(importReviewProvider.notifier).reload(),
+                ),
           data: (value) => switch (value.status) {
             'pending' => const _PendingReview(),
             'completed' => ImportReviewCompletedView(
@@ -959,11 +973,13 @@ class _MessageView extends StatelessWidget {
     required this.title,
     required this.message,
     this.color,
+    this.onRetry,
   });
   final IconData icon;
   final String title;
   final String message;
   final Color? color;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -978,64 +994,77 @@ class _MessageView extends StatelessWidget {
         elevation: 0,
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: displayColor.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: displayColor.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, size: 64, color: displayColor),
                 ),
-                child: Icon(icon, size: 64, color: displayColor),
-              ),
-              const SizedBox(height: 32),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: scheme.foreground,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.8,
+                const SizedBox(height: 32),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: scheme.foreground,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 17,
-                  color: scheme.mutedForeground,
-                  height: 1.5,
+                const SizedBox(height: 16),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 17,
+                    color: scheme.mutedForeground,
+                    height: 1.5,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 48),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: 56,
-                  maxHeight: MediaQuery.textScalerOf(context).scale(16) > 20
-                      ? double.infinity
-                      : 56,
-                ),
-                child: FilledButton(
-                  onPressed: () => _closeImportReview(context),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: scheme.foreground,
-                    foregroundColor: scheme.appBackground,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+                const SizedBox(height: 48),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: 56,
+                    maxHeight: MediaQuery.textScalerOf(context).scale(16) > 20
+                        ? double.infinity
+                        : 56,
+                  ),
+                  child: FilledButton(
+                    onPressed: onRetry ?? () => _closeImportReview(context),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: scheme.foreground,
+                      foregroundColor: scheme.appBackground,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    child: Text(
+                      onRetry == null
+                          ? context.l10n.goBack
+                          : context.l10n.retry,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
                     ),
                   ),
-                  child: Text(
-                    context.l10n.goBack,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                  ),
                 ),
-              ),
-            ],
+                if (onRetry != null) ...[
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => _closeImportReview(context),
+                    style: TextButton.styleFrom(
+                      foregroundColor: scheme.mutedForeground,
+                    ),
+                    child: Text(context.l10n.goBack),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

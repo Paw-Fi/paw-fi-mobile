@@ -41,6 +41,13 @@ class ImportReviewNotifier extends AutoDisposeAsyncNotifier<ImportReview> {
     return _inspectUntilSettled();
   }
 
+  /// Loads a review again whose first load failed.
+  Future<void> reload() async {
+    state = const AsyncLoading();
+    final review = await AsyncValue.guard(_inspectUntilSettled);
+    if (!_isDisposed) state = review;
+  }
+
   Future<void> submit(
     Map<String, List<String>?> selections, {
     String? destinationId,
