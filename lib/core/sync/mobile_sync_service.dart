@@ -426,7 +426,17 @@ class MobileSyncService {
     return true;
   }
 
+  /// Reads every waiting page. Whoever shows transactions looks again once,
+  /// after the last one: a first sync can bring twenty.
   Future<_PullOutcome> _pull(
+    String userId, {
+    required bool verify,
+    required Set<String> affected,
+  }) => database.announceOnce(
+    () => _pullPages(userId, verify: verify, affected: affected),
+  );
+
+  Future<_PullOutcome> _pullPages(
     String userId, {
     required bool verify,
     required Set<String> affected,
@@ -591,12 +601,14 @@ class MobileSyncService {
         if (matches) continue;
         incomplete.add(scopeKey);
         if (!repair) continue;
-        final used = await _repair(
-          userId: userId,
-          householdId: householdId,
-          scopeKey: scopeKey,
-          kind: kind,
-          batchesLeft: maxRepairBatches - batches,
+        final used = await database.announceOnce(
+          () => _repair(
+            userId: userId,
+            householdId: householdId,
+            scopeKey: scopeKey,
+            kind: kind,
+            batchesLeft: maxRepairBatches - batches,
+          ),
         );
         if (used == null) return repaired;
         batches += used;

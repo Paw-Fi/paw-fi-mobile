@@ -919,6 +919,20 @@ class MonekoDatabase {
   /// remote reload.
   Stream<void> get transactionChanges => _transactionChanges.stream;
 
+  /// Runs [writes] and wakes readers once when it ends, not after each write
+  /// it makes. [transactionRevision] still rises with every write, and what is
+  /// written elsewhere meanwhile, such as the user's own edit, announces
+  /// itself at once.
+  Future<T> announceOnce<T>(Future<T> Function() writes) async {
+    final held = _HeldAnnouncement();
+    try {
+      return await runZoned(writes, zoneValues: {_HeldAnnouncement: held});
+    } finally {
+      held.isOpen = false;
+      if (held.hasChanges) _announceChange();
+    }
+  }
+
   Future<void> close() async {
     await _changes.close();
     await _transactionChanges.close();
@@ -10402,6 +10416,15 @@ class MonekoDatabase {
 
   void _notifyChanged() {
     _transactionRevision++;
+    _announceChange();
+  }
+
+  void _announceChange() {
+    final held = Zone.current[_HeldAnnouncement];
+    if (held is _HeldAnnouncement && held.isOpen) {
+      held.hasChanges = true;
+      return;
+    }
     if (!_changes.isClosed) {
       _changes.add(null);
     }
@@ -10409,6 +10432,12 @@ class MonekoDatabase {
       _transactionChanges.add(null);
     }
   }
+}
+
+/// The change announcement [MonekoDatabase.announceOnce] makes at its end.
+class _HeldAnnouncement {
+  bool isOpen = true;
+  bool hasChanges = false;
 }
 
 ExpenseEntry _entryFromTransactionRow(Row row) {
