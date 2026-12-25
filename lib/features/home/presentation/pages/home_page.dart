@@ -415,7 +415,6 @@ class _HomePageState extends ConsumerState<HomePage> {
                             child: LazyDashboardWhereTheMoneyWentCard(
                               config: config,
                               colorScheme: colorScheme,
-                              userNow: userNow,
                             ),
                           ),
                     },

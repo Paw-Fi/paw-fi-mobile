@@ -331,7 +331,6 @@ GoRouter router(RouterRef ref) {
           return PlanSelectionPage(
             mode: PlanSelectionModeX.fromQuery(mode),
             preferredPlanId: state.uri.queryParameters['plan'],
-            preferredBillingInterval: state.uri.queryParameters['interval'],
           );
         },
       ),

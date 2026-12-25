@@ -111,12 +111,10 @@ class PlanSelectionPage extends HookConsumerWidget {
     super.key,
     this.mode = PlanSelectionMode.resubscribe,
     this.preferredPlanId,
-    this.preferredBillingInterval,
   });
 
   final PlanSelectionMode mode;
   final String? preferredPlanId;
-  final String? preferredBillingInterval;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

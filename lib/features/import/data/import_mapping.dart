@@ -28,7 +28,6 @@ MappingResult autoMapFieldsWithConfidence(
 }) {
   final normalized = headers.map(normalizeImportHeaderToken).toList();
   final fieldScores = <ImportField, FieldMappingScore>{};
-  final warnings = <String>[];
 
   // Track which column indices are already claimed and by which field.
   final columnClaims = <int, _ColumnClaim>{};
@@ -42,7 +41,6 @@ MappingResult autoMapFieldsWithConfidence(
       field,
       candidates,
       normalized,
-      headers,
       sampleRows,
     );
     fieldScores[field] = best;
@@ -55,12 +53,10 @@ MappingResult autoMapFieldsWithConfidence(
       amount.confidence != FieldConfidence.valueBased) {
     for (final field in [ImportField.debit, ImportField.credit]) {
       if (fieldScores[field]!.confidence != FieldConfidence.valueBased) continue;
-      fieldScores[field] = FieldMappingScore(
-        field: field,
+      fieldScores[field] = const FieldMappingScore(
         columnIndex: null,
         confidence: FieldConfidence.none,
         score: 0.0,
-        reason: 'the amount column is named',
       );
     }
   }
@@ -80,33 +76,18 @@ MappingResult autoMapFieldsWithConfidence(
       // Collision: keep the one with the higher score.
       if (entry.value.score > existing.score.score) {
         // Evict the previous claimant.
-        fieldScores[existing.field] = FieldMappingScore(
-          field: existing.field,
+        fieldScores[existing.field] = const FieldMappingScore(
           columnIndex: null,
           confidence: FieldConfidence.none,
           score: 0.0,
-          reason: 'evicted by ${entry.key.name} (higher score)',
-        );
-        warnings.add(
-          '${existing.field.name} and ${entry.key.name} both matched '
-          'column ${colIdx + 1} "${headers[colIdx]}"; '
-          'assigned to ${entry.key.name} (score ${entry.value.score.toStringAsFixed(2)} '
-          'vs ${existing.score.score.toStringAsFixed(2)})',
         );
         columnClaims[colIdx] = _ColumnClaim(entry.key, entry.value);
       } else {
         // Current entry loses the collision.
-        fieldScores[entry.key] = FieldMappingScore(
-          field: entry.key,
+        fieldScores[entry.key] = const FieldMappingScore(
           columnIndex: null,
           confidence: FieldConfidence.none,
           score: 0.0,
-          reason: 'evicted by ${existing.field.name} (higher score)',
-        );
-        warnings.add(
-          '${entry.key.name} and ${existing.field.name} both matched '
-          'column ${colIdx + 1} "${headers[colIdx]}"; '
-          'assigned to ${existing.field.name}',
         );
       }
     } else {
@@ -168,8 +149,6 @@ MappingResult autoMapFieldsWithConfidence(
       confidence: confidence,
     ),
     confidence: confidence,
-    fieldScores: fieldScores,
-    warnings: warnings,
     sampleValidRate: sampleValidRate,
   );
 }
@@ -392,25 +371,21 @@ FieldMappingScore _scoreBestColumn(
   ImportField field,
   List<String> synonyms,
   List<String> normalizedHeaders,
-  List<String> rawHeaders,
   List<List<String>> sampleRows,
 ) {
   int? bestCol;
   double bestScore = 0.0;
   FieldConfidence bestConfidence = FieldConfidence.none;
-  String? bestReason;
 
   for (var i = 0; i < normalizedHeaders.length; i++) {
     final h = normalizedHeaders[i];
     double score = 0.0;
     FieldConfidence confidence = FieldConfidence.none;
-    String? reason;
 
     // ── Header exact match ───────────────────────────────────────────
     if (synonyms.contains(h)) {
       score = 1.0;
       confidence = FieldConfidence.exact;
-      reason = "exact header match: '${rawHeaders[i]}'";
     }
     // ── Header substring match ───────────────────────────────────────
     else {
@@ -424,7 +399,6 @@ FieldMappingScore _scoreBestColumn(
       if (matched != null) {
         score = 0.7;
         confidence = FieldConfidence.partial;
-        reason = "substring match '$matched' in '${rawHeaders[i]}'";
       }
     }
 
@@ -438,12 +412,9 @@ FieldMappingScore _scoreBestColumn(
           // No header match: use value-based inference only.
           score = valueScore * 0.5; // cap at 0.5 for value-only.
           confidence = FieldConfidence.valueBased;
-          reason =
-              'inferred from values (${(valueScore * 100).toInt()}% match)';
         } else {
           // Header match exists: value signals boost confidence.
           score = score * 0.7 + valueScore * 0.3;
-          reason = '${reason!} + values confirm';
         }
       }
     }
@@ -452,16 +423,13 @@ FieldMappingScore _scoreBestColumn(
       bestScore = score;
       bestCol = i;
       bestConfidence = confidence;
-      bestReason = reason;
     }
   }
 
   return FieldMappingScore(
-    field: field,
     columnIndex: bestScore > 0.0 ? bestCol : null,
     confidence: bestConfidence,
     score: bestScore,
-    reason: bestReason,
   );
 }
 

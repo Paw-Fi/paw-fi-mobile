@@ -2094,7 +2094,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           (left, right) => periodDates[left]!.compareTo(periodDates[right]!));
     final barData = BarChartPeriodData(
       periodTotals: periodLabels,
-      periodDates: periodDates,
       sortedPeriods: sortedPeriods,
     );
 

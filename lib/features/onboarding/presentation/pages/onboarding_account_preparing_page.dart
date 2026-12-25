@@ -1084,7 +1084,6 @@ class _PreparingIllustration extends StatelessWidget {
               AnimatedPulsingIcon(
                 color: colorScheme.primary,
                 containerSize: 96,
-                iconSize: 32,
               )
             else
               Icon(

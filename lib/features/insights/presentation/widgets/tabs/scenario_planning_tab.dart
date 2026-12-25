@@ -33,27 +33,12 @@ import 'package:moneko/core/preview/preview_mode_provider.dart';
 /// Supported sentence word orders for arranging the scenario inputs
 enum _WordOrder { svo, sov, vso, v2 }
 
-Widget buildScenarioPlanningTab(
-  BuildContext context,
-  AnalyticsData analyticsData, {
-  String? selectedCurrency,
-  required SpotlightTourController spotlightController,
-}) {
-  return ScenarioPlanningTabContent(
-    analyticsData: analyticsData,
-    selectedCurrency: selectedCurrency,
-    spotlightController: spotlightController,
-  );
-}
-
 class ScenarioPlanningTabContent extends ConsumerStatefulWidget {
-  final AnalyticsData analyticsData;
   final String? selectedCurrency;
   final SpotlightTourController spotlightController;
 
   const ScenarioPlanningTabContent({
     super.key,
-    required this.analyticsData,
     this.selectedCurrency,
     required this.spotlightController,
   });

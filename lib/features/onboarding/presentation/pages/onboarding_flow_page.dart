@@ -292,8 +292,6 @@ class OnboardingFlowPage extends HookConsumerWidget {
                         : const SizedBox.shrink(),
                     currentPage.value == 2
                         ? _AiLogStep(
-                            onSuccess: (success) =>
-                                aiLogSuccess.value = success,
                             lastSuccess: aiLogSuccess.value,
                           )
                         : const SizedBox.shrink(),
@@ -642,9 +640,8 @@ List<ParsedExpense> _expandBreakdownItems(List<ParsedExpense> items) {
 }
 
 class _AiLogStep extends HookConsumerWidget {
-  const _AiLogStep({required this.onSuccess, required this.lastSuccess});
+  const _AiLogStep({required this.lastSuccess});
 
-  final ValueChanged<AiLogSuccess> onSuccess;
   final AiLogSuccess? lastSuccess;
 
   @override

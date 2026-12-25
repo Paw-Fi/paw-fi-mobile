@@ -434,7 +434,7 @@ class PlusLockedSheet extends HookConsumerWidget {
                         TextButton(
                           key: const ValueKey('plus-intro-all-plans'),
                           onPressed: () => context.push(
-                              '/plan-selection?mode=resubscribe&plan=plus&interval=yearly'),
+                              '/plan-selection?mode=resubscribe&plan=plus'),
                           style: TextButton.styleFrom(
                               foregroundColor: foreground,
                               disabledForegroundColor:

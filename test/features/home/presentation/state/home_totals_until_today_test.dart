@@ -456,7 +456,6 @@ void main() {
                         LazyDashboardWhereTheMoneyWentCard(
                           config: config,
                           colorScheme: Theme.of(context).colorScheme,
-                          userNow: now,
                         ),
                         LazyDashboardRecentTransactionsCard(
                           colorScheme: Theme.of(context).colorScheme,

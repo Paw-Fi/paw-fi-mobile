@@ -298,12 +298,10 @@ String formatDateForInterval(DateTime date, String intervalType) {
 /// Groups expenses for bar chart with both totals and dates for sorting
 class BarChartPeriodData {
   final Map<String, double> periodTotals;
-  final Map<String, DateTime> periodDates;
   final List<String> sortedPeriods;
 
   BarChartPeriodData({
     required this.periodTotals,
-    required this.periodDates,
     required this.sortedPeriods,
   });
 }

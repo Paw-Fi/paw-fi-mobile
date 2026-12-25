@@ -320,8 +320,7 @@ void main() {
             GoRoute(
                 path: '/',
                 builder: (_, __) => const PlanSelectionPage(
-                    preferredPlanId: 'plus',
-                    preferredBillingInterval: 'yearly'))
+                    preferredPlanId: 'plus'))
           ],
         );
         await tester.pumpWidget(ProviderScope(

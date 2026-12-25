@@ -7,7 +7,6 @@ class PerformanceMonitor {
     _activeOperations[operationName] = _OperationTracker(
       name: operationName,
       details: details,
-      startTime: DateTime.now(),
     );
   }
 
@@ -25,13 +24,8 @@ class PerformanceMonitor {
 class _OperationTracker {
   final String name;
   final String? details;
-  final DateTime startTime;
 
-  _OperationTracker({
-    required this.name,
-    this.details,
-    required this.startTime,
-  });
+  _OperationTracker({required this.name, this.details});
 }
 
 /// Extension to add performance tracking to async operations

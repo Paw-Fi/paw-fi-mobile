@@ -14,7 +14,6 @@ import 'package:moneko/shared/widgets/transaction_form_section.dart';
 class EditRowSheet extends ConsumerStatefulWidget {
   final ImportParsedRow row;
   final Future<void> Function(ImportParsedRow)? onSave;
-  final GlobalKey<EditRowSheetState>? sheetKey;
   final bool showTypeToggle;
 
   /// Selected when the row has no currency; null selects none.
@@ -24,7 +23,6 @@ class EditRowSheet extends ConsumerStatefulWidget {
     super.key,
     required this.row,
     this.onSave,
-    this.sheetKey,
     this.showTypeToggle = true,
     this.defaultCurrency = 'USD',
   });

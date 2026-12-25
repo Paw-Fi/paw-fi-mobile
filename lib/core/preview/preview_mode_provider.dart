@@ -7,11 +7,9 @@ const kPreviewExitRouteKey = 'preview_exit_route';
 class PreviewModeState {
   const PreviewModeState({
     required this.isActive,
-    this.activatedAt,
   });
 
   final bool isActive;
-  final DateTime? activatedAt;
 
   static const inactive = PreviewModeState(isActive: false);
 }
@@ -20,19 +18,13 @@ class PreviewModeNotifier extends StateNotifier<PreviewModeState> {
   PreviewModeNotifier({bool initiallyActive = false})
       : super(
           initiallyActive
-              ? PreviewModeState(
-                  isActive: true,
-                  activatedAt: DateTime.now(),
-                )
+              ? const PreviewModeState(isActive: true)
               : PreviewModeState.inactive,
         );
 
   void enable() {
     if (state.isActive) return;
-    state = PreviewModeState(
-      isActive: true,
-      activatedAt: DateTime.now(),
-    );
+    state = const PreviewModeState(isActive: true);
   }
 
   void disable() {

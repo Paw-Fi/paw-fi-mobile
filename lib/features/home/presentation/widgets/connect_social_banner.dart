@@ -128,7 +128,6 @@ class _ConnectSocialBannerSnapshot {
     required this.messagingConnected,
     required this.walletCaptureEnabled,
     required this.emailImportEnabled,
-    required this.recurringCount,
   });
 
   final String scopeKey;
@@ -138,7 +137,6 @@ class _ConnectSocialBannerSnapshot {
   final bool messagingConnected;
   final bool walletCaptureEnabled;
   final bool emailImportEnabled;
-  final int recurringCount;
 }
 
 String _connectSocialBannerScopeKey({
@@ -266,7 +264,6 @@ class _ConnectSocialBannerState extends ConsumerState<ConnectSocialBanner> {
         messagingConnected: whatsappConnected || telegramConnected,
         walletCaptureEnabled: walletCaptureAsync.valueOrNull ?? false,
         emailImportEnabled: emailImportAsync.valueOrNull ?? false,
-        recurringCount: recurringState.data.valueOrNull?.length ?? 0,
       );
     }
 

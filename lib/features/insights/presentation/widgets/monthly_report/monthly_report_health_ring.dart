@@ -122,7 +122,6 @@ class _MonthlyReportHealthRingLegendRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _MonthlyReportIconChip(
-            colorScheme: colorScheme,
             accent: metric.color,
             icon: metric.icon,
           ),

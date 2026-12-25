@@ -13,14 +13,12 @@ class DatePeriodRingStatus {
     required this.progress,
     required this.color,
     this.percentage,
-    this.hasTransactions = false,
     this.isUnknown = false,
   });
 
   final double progress;
   final Color color;
   final int? percentage;
-  final bool hasTransactions;
 
   /// Progress is not known (still loading or the read failed): the ring stays
   /// empty and shows no percentage instead of a false 0 %.

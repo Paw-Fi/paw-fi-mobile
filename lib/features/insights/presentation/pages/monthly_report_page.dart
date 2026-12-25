@@ -3532,7 +3532,6 @@ class _MonthlyReportHeroCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _MonthlyReportEyebrow(
-                colorScheme: colorScheme,
                 label: label,
                 accent: accent,
                 icon: Icons.favorite_rounded,
@@ -3642,7 +3641,6 @@ class _MonthlyReportInsightCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _MonthlyReportEyebrow(
-                  colorScheme: colorScheme,
                   label: context.l10n.insight,
                   accent: accent,
                   icon: icon,
@@ -3756,7 +3754,6 @@ class _MonthlyReportDisclosureRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _MonthlyReportIconChip(
-                  colorScheme: colorScheme,
                   accent: accent,
                   icon: icon,
                   image: image,
@@ -4045,7 +4042,6 @@ class _MonthlyReportDetailHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _MonthlyReportEyebrow(
-                  colorScheme: colorScheme,
                   label: status,
                   accent: accent,
                   icon: Icons.insights_rounded,
@@ -4225,14 +4221,12 @@ class _MonthlyReportTappableSurface extends StatelessWidget {
 
 class _MonthlyReportEyebrow extends StatelessWidget {
   const _MonthlyReportEyebrow({
-    required this.colorScheme,
     required this.label,
     required this.accent,
     this.icon,
     this.image,
   });
 
-  final ColorScheme colorScheme;
   final String label;
   final Color accent;
   final IconData? icon;
@@ -4280,13 +4274,11 @@ class _MonthlyReportChevron extends StatelessWidget {
 
 class _MonthlyReportIconChip extends StatelessWidget {
   const _MonthlyReportIconChip({
-    required this.colorScheme,
     required this.accent,
     this.icon,
     this.image,
   });
 
-  final ColorScheme colorScheme;
   final Color accent;
   final IconData? icon;
   final Widget? image;

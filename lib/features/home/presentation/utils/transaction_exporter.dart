@@ -702,11 +702,9 @@ bool _isScheduledRecurring(ExpenseEntry expense) =>
 
 class _ReceiptBundle {
   const _ReceiptBundle({
-    required this.fileNamesByExpenseId,
     required this.files,
   });
 
-  final Map<String, String> fileNamesByExpenseId;
   final List<_ReceiptFile> files;
 }
 
@@ -816,7 +814,6 @@ bool _hasSupportedImageSignature(Uint8List bytes, String extension) {
 Future<_ReceiptBundle> _downloadReceiptImages(
   List<ExpenseEntry> expenses,
 ) async {
-  final fileNamesByExpenseId = <String, String>{};
   final files = <_ReceiptFile>[];
   final usedNames = <String>{};
 
@@ -840,12 +837,10 @@ Future<_ReceiptBundle> _downloadReceiptImages(
       usedNames: usedNames,
     );
 
-    fileNamesByExpenseId[expense.id] = 'receipts/$fileName';
     files.add(_ReceiptFile(fileName: fileName, bytes: bytes));
   }
 
   return _ReceiptBundle(
-    fileNamesByExpenseId: fileNamesByExpenseId,
     files: files,
   );
 }

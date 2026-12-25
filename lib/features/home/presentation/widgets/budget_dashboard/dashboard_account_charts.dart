@@ -9,14 +9,12 @@ class AccountChartData {
   final String name;
   final double expense;
   final double income;
-  final List<double> dailyExpenses;
 
   const AccountChartData({
     required this.id,
     required this.name,
     required this.expense,
     required this.income,
-    required this.dailyExpenses,
   });
 }
 
@@ -49,7 +47,6 @@ class AccountSpendListChart extends StatelessWidget {
           name: 'Account $i',
           expense: 100.0 * (i + 1),
           income: 0,
-          dailyExpenses: [],
         ),
       );
     }
@@ -169,7 +166,6 @@ class AccountIncomeExpenseChart extends StatelessWidget {
           name: 'Account $i',
           expense: 50.0 * (i + 1),
           income: 150.0 * (i + 1),
-          dailyExpenses: [],
         ),
       );
     }

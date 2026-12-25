@@ -146,7 +146,7 @@ GoRouter _createRouter({bool useProductionRedirect = false}) {
             children: [
               TextButton(
                 onPressed: () => context.push(
-                    '/plan-selection?mode=resubscribe&plan=plus&interval=yearly'),
+                    '/plan-selection?mode=resubscribe&plan=plus'),
                 child: const Text('See all plans'),
               ),
               TextButton(

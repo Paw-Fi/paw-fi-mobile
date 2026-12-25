@@ -30,7 +30,6 @@ class _MonthlyReportMetricCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _MonthlyReportEyebrow(
-                      colorScheme: colorScheme,
                       label: spec.label,
                       accent: spec.accent,
                       icon: spec.icon,

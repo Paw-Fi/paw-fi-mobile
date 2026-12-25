@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/app/router.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
@@ -10,11 +9,9 @@ import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
-import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
-import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/pages/transactions_page.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -31,7 +28,6 @@ import 'package:moneko/features/home/presentation/state/dashboard_user_context_p
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_config.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/widgets/where_the_money_went_widget.dart';
-import 'package:moneko/features/home/presentation/widgets/unified_transaction_sheet.dart';
 import 'package:moneko/features/households/presentation/widgets/financial_calendar_widget.dart';
 import 'package:moneko/features/home/presentation/widgets/recent_transactions_card.dart';
 import 'package:moneko/features/home/presentation/widgets/upcoming_transactions_card.dart';
@@ -46,7 +42,6 @@ import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/add_recurring_sheet.dart';
-import 'package:moneko/features/utils/currency.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 class LazyDashboardBudgetHeader extends ConsumerWidget {
@@ -93,29 +88,6 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
               );
               ref.read(mainShellTabIndexProvider.notifier).state = 2;
             },
-      onAddTap: () {
-        final contact = ref.read(dashboardUserContactProvider).valueOrNull;
-        final currency = ref.read(newEntryCurrencyProvider);
-        showUnifiedTransactionSheet(
-          context,
-          contact: contact,
-          newExpense: ParsedExpense(
-            amount: 0,
-            category: 'other',
-            currency: currency.code,
-            currencySymbol: resolveCurrencySymbol(currency.code),
-            currencyIsFallback: currency.isFallback,
-            date: effectiveToday(
-              preferredTimezone: ref.read(appPreferredTimezoneProvider),
-            ),
-            description: null,
-          ),
-        );
-      },
-      onTransferTap: () =>
-          ref.read(mainShellTabIndexProvider.notifier).state = 4,
-      onInsightsTap: () =>
-          ref.read(mainShellTabIndexProvider.notifier).state = 3,
       onRetry: () => _retryBudgetCompanion(
         ref,
         request,
@@ -768,12 +740,10 @@ class LazyDashboardWhereTheMoneyWentCard extends ConsumerWidget {
     super.key,
     required this.config,
     required this.colorScheme,
-    required this.userNow,
   });
 
   final DashboardWidgetConfig config;
   final ColorScheme colorScheme;
-  final DateTime userNow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
