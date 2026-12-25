@@ -125,4 +125,23 @@ void main() {
     expect(rows.single.description, 'Total Access');
     expect(rows.single.isValid, isFalse);
   });
+
+  test('a payment whose date cannot be read is shown, not left out as a footer',
+      () {
+    const table = ImportTable(
+      headers: ['Date', 'Description', 'Amount'],
+      rows: [
+        ['Jan 2026', 'Total Wine', '-12.50'],
+        ['Total', '', '-52.50'],
+        ['', 'Subtotal', '-52.50'],
+      ],
+    );
+    final rows = parseImportTableRows(
+      table,
+      autoMapFields(table.headers),
+      defaultCurrency: 'EUR',
+    );
+    expect(rows.single.description, 'Total Wine');
+    expect(rows.single.errors, ['invalid_date']);
+  });
 }

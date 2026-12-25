@@ -366,26 +366,20 @@ ImportParsedRow applyImportDefaults(
 
 bool _isSummaryFooterRow(ImportParsedRow row, int? dateColumn) {
   if (row.date != null) return false;
-  // A date the user has still to choose the order of is a date.
-  final cells = row.rawValues ?? const <String>[];
-  if (dateColumn != null &&
-      dateColumn < cells.length &&
-      parseDateValue(cells[dateColumn]) != null) {
-    return false;
-  }
 
   final totalLikePattern = RegExp(
     r'^(?:sub\s*total|subtotal|grand\s*total|total)\b',
     caseSensitive: false,
   );
+  bool isTotalLabel(String cell) =>
+      totalLikePattern.hasMatch(cell.trim().replaceAll(':', ''));
 
-  for (final rawValue in row.rawValues ?? const <String>[]) {
-    final normalized = rawValue.trim().replaceAll(':', '');
-    if (normalized.isEmpty) continue;
-    if (totalLikePattern.hasMatch(normalized)) {
-      return true;
-    }
-  }
-
-  return false;
+  final cells = row.rawValues ?? const <String>[];
+  final written = dateColumn != null && dateColumn < cells.length
+      ? cells[dateColumn].trim()
+      : '';
+  // Other text where the date belongs is a date: one the user has still to
+  // choose the order of, or one that cannot be read. The row is then shown as a
+  // payment, also from a shop named "Total Wine".
+  return written.isEmpty ? cells.any(isTotalLabel) : isTotalLabel(written);
 }
