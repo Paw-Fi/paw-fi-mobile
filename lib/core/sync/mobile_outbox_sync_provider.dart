@@ -46,8 +46,6 @@ import 'package:moneko/features/recurring/presentation/providers/recurring_provi
         recurringReminderRequestIdMaxLength,
         recurringTransactionsProvider;
 import 'package:moneko/features/import/data/import_recurring_plan.dart';
-import 'package:moneko/features/income/presentation/providers/income_providers.dart';
-import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_edit_intent.dart';
 import 'package:moneko/features/pockets/presentation/state/pocket_details_provider.dart';
@@ -1144,20 +1142,6 @@ Future<void> _dispatchMobileMutation(
                     .where((part) => part.trim().isNotEmpty)
                     .join(' · '),
           );
-        }
-        if (payload['functionName'] == 'save-income' &&
-            ref.exists(incomeSaveProvider)) {
-          ref
-              .read(incomeSaveProvider.notifier)
-              .reconcileQueuedIncome(
-                mutation.entityId,
-                reconciledEntry == null
-                    ? null
-                    : IncomeEntry.fromJson({
-                        ...savedPayload,
-                        ...reconciledEntry.toJson(),
-                      }),
-              );
         }
         if (queuedEntry != null &&
             queuedEntry.householdId?.trim().isNotEmpty != true) {
@@ -2361,12 +2345,6 @@ Future<void> _handleCancelledMobileMutation(
                     ?.any((row) => row.id == mutation.entityId) ==
                 true) {
           ref.read(series.notifier).removeRecurring(mutation.entityId);
-        }
-        if (payload['functionName'] == 'save-income' &&
-            ref.exists(incomeSaveProvider)) {
-          ref
-              .read(incomeSaveProvider.notifier)
-              .reconcileQueuedIncome(mutation.entityId, null);
         }
       }
     }

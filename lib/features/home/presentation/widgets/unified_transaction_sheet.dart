@@ -23,8 +23,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
-import 'package:moneko/features/income/domain/models/income_entry.dart';
-import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
@@ -4285,14 +4283,6 @@ class _UnifiedTransactionSheetV2State
       container
           .read(householdOptimisticSplitsProvider.notifier)
           .removeSplitByExpenseIdAcrossHouseholds(optimisticId);
-      container
-          .read(incomeSaveProvider.notifier)
-          .reconcileQueuedIncome(optimisticId, null);
-    }
-    if (expenseWithTime.isIncome) {
-      container
-          .read(incomeSaveProvider.notifier)
-          .publishQueuedIncome(IncomeEntry.fromJson(localEntry.toJson()));
     }
     addOptimisticTransactionWithContainer(
       container: container,

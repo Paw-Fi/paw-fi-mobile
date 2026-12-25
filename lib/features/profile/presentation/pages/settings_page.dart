@@ -53,7 +53,6 @@ import 'package:moneko/features/profile/presentation/providers/notification_repa
 import 'package:moneko/features/profile/presentation/widgets/notification_repair_dialogs.dart';
 import 'package:moneko/features/profile/presentation/widgets/financial_reset_tile.dart';
 // import 'package:moneko/features/profile/presentation/widgets/whatsapp_binding_card.dart'; // Removed unused import
-import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/subscription/plan_access.dart';
@@ -659,7 +658,6 @@ class SettingsPage extends HookConsumerWidget {
         if (authState.uid.isNotEmpty) {
           container.invalidate(userProfileProvider(authState.uid));
         }
-        container.invalidate(incomeListProvider);
         container.invalidate(subscriptionManagementProvider);
 
         try {
@@ -1805,7 +1803,6 @@ class SettingsPage extends HookConsumerWidget {
                                         .signOut,
                                   );
 
-                              ref.invalidate(incomeListProvider);
                               ref.invalidate(subscriptionManagementProvider);
                               ref.invalidate(userProfileProvider);
                             }

@@ -13,7 +13,6 @@ import 'package:moneko/features/home/presentation/state/dashboard_cache_store.da
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
-import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/insights/presentation/state/monthly_report_provider.dart';
@@ -187,7 +186,6 @@ class UserFinancialCacheCleanup {
       ref.invalidate(pendingExpenseProvider);
       ref.invalidate(householdOptimisticExpensesProvider);
       ref.invalidate(householdOptimisticSplitsProvider);
-      ref.invalidate(incomeSaveProvider);
     } finally {
       dashboardBypass.state = dashboardBypass.state > 0
           ? dashboardBypass.state - 1

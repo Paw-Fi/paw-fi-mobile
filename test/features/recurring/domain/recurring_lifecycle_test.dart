@@ -1,6 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:moneko/features/income/domain/models/income_entry.dart'
-    as income_entry;
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
@@ -141,8 +139,6 @@ void main() {
       expect((rule.frequency, rule.interval), ('daily', step));
       final terms = rule.effectiveTerms.single.rule;
       expect((terms.frequency, terms.interval), ('daily', step));
-      final income = income_entry.RecurrenceRule.fromJson(json);
-      expect((income.frequency, income.interval), ('daily', step));
 
       final projected = projectRecurringTransactionsAsExpenseEntries(
         recurringTransactions: [_series(rule: RecurrenceRule.fromJson(json))],
