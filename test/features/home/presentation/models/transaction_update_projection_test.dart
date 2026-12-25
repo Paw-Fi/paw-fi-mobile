@@ -39,6 +39,28 @@ void main() {
     }
   });
 
+  // The server reads these four as what a bank row is, never on an entry a
+  // person made (classifyUserCategoryOverride in update-expense).
+  for (final (category, bankClass) in [
+    ('transfers', 'transfer_out'),
+    ('debt payments', 'debt_payment'),
+    ('bank fees', 'bank_fee'),
+    ('fees & charges', 'bank_fee'),
+  ]) {
+    test('changed to $category, an entry counts as the server will', () {
+      final bankRow = applyTransactionUpdate(
+        expense.copyWith(bankAccountId: 'bank-account'),
+        {'category': category},
+      );
+      expect(bankRow.analyticsClass, bankClass);
+      expect(bankRow.spendingEffect, 0);
+
+      final manual = applyTransactionUpdate(expense, {'category': category});
+      expect(manual.analyticsClass, 'consumer_spend');
+      expect(manual.spendingEffect, 12);
+    });
+  }
+
   test('a refund keeps lowering spending in another category', () {
     final refund = ExpenseEntry(
       id: 'refund',

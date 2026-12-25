@@ -117,13 +117,17 @@ ExpenseEntry applyTransactionUpdate(
 String _analyticsClassForCategory(ExpenseEntry expense, Object? category) {
   final normalizedCategory = category?.toString().trim().toLowerCase() ?? '';
   final isIncome = (expense.type ?? 'expense').toLowerCase() == 'income';
-  // Only provider-sourced transfers use the bank classification contract.
-  if (normalizedCategory == 'transfers' &&
-      expense.bankAccountId?.trim().isNotEmpty == true) {
-    return isIncome ? 'transfer_in' : 'transfer_out';
+  // As on the server, only bank rows use the bank classification contract.
+  if (expense.bankAccountId?.trim().isNotEmpty == true) {
+    switch (normalizedCategory) {
+      case 'transfers':
+        return isIncome ? 'transfer_in' : 'transfer_out';
+      case 'debt payments':
+        return 'debt_payment';
+      case 'bank fees' || 'fees & charges':
+        return 'bank_fee';
+    }
   }
-  if (normalizedCategory == 'debt payments') return 'debt_payment';
-  if (normalizedCategory == 'bank fees') return 'bank_fee';
   // A refund keeps being a refund in another category, as on the server.
   if (expense.analyticsClass == 'refund_or_reversal') {
     return 'refund_or_reversal';
