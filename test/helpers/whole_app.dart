@@ -189,6 +189,15 @@ class WholeApp {
     }
   }
 
+  /// The stored session has run out, as after a night.
+  Future<void> expireSession() async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(
+      'sb-example-auth-token',
+      jsonEncode(sessionJson(appUserId, token: 'old', valid: Duration.zero)),
+    );
+  }
+
   void goOnline(bool isOnline) {
     _isOnline = isOnline;
     _online.add(isOnline);

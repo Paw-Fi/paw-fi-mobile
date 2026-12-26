@@ -90,9 +90,13 @@ final walletsByHouseholdIdProvider =
 final shortcutDestinationWalletsByHouseholdIdProvider =
     FutureProvider.family<List<WalletEntity>, String?>(
         (ref, householdId) async {
-  final authHeaders = ref.watch(walletAuthHeadersProvider);
-  final userId = ref.watch(authProvider.select((user) => user.uid));
-  if (authHeaders == null) return const <WalletEntity>[];
+  // Not the token itself: every read takes the current one, and a renewed one
+  // changes no wallet.
+  final isSignedIn =
+      ref.watch(walletAuthHeadersProvider.select((headers) => headers != null));
+  // Speaks up again when a renewal goes through that had failed before.
+  final userId = ref.watch(authProvider).uid;
+  if (!isSignedIn) return const <WalletEntity>[];
 
   final wallets = await ref
       .read(walletListReaderProvider)

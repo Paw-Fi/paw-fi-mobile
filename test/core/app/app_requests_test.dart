@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/wallets/presentation/pages/wallets_page.dart';
@@ -53,21 +54,41 @@ void main() {
   }
 
   testApp('opening the app again asks each question once', () async {
+    for (final isSessionOver in [false, true]) {
+      await app.close();
+      if (isSessionOver) await app.expireSession();
+      app.forget();
+      await app.open();
+      await app.pass(_start);
+      expect(app.asked, {
+        if (isSessionOver) 'token': 1,
+        'initialize_app_v2': 1,
+        'mobile_sync_pull_v1': 1,
+        ..._afterAWhile,
+        // Once for the wallets of all Spaces, which the widgets need at once.
+        'list-wallets': 2,
+        // The number on the tab and the list.
+        'recurring-read': 2,
+        'app_version_config': 1,
+        'get-subscription': 1,
+      });
+    }
+  });
+
+  testApp('wallets are asked for again once the session is renewed', () async {
     await app.close();
-    app.forget();
+    await app.expireSession();
+    app.server.isUnreachable = true;
     await app.open();
     await app.pass(_start);
-    expect(app.asked, {
-      'initialize_app_v2': 1,
-      'mobile_sync_pull_v1': 1,
-      ..._afterAWhile,
-      // Once for the wallets of all Spaces, which the widgets need at once.
-      'list-wallets': 2,
-      // The number on the tab and the list.
-      'recurring-read': 2,
-      'app_version_config': 1,
-      'get-subscription': 1,
-    });
+    app
+      ..server.isUnreachable = false
+      ..forget();
+    await app.pass(const Duration(seconds: 30));
+    expect(app.asked, containsPair('token', 1));
+    expect(app.asked, contains('list-wallets'));
+    final wallets = shortcutDestinationWalletsByHouseholdIdProvider(null);
+    expect(app.container.read(wallets).hasError, isFalse);
   });
 
   testApp(
