@@ -256,18 +256,24 @@ class _PocketsMonthCache {
     entry.inFlight = null;
   }
 
-  void set(_CacheKey key, PocketsState state, DateTime now) {
+  /// [answeredAt] is when the server gave [state], if that was not just now.
+  void set(
+    _CacheKey key,
+    PocketsState state,
+    DateTime now, {
+    DateTime? answeredAt,
+  }) {
     final entry = _entries.putIfAbsent(
       key,
       () => _PocketsMonthCacheEntry(
         state: state,
-        fetchedAt: now,
+        fetchedAt: answeredAt ?? now,
         lastAccessAt: now,
       ),
     );
 
     entry.state = state;
-    entry.fetchedAt = now;
+    entry.fetchedAt = answeredAt ?? now;
     entry.lastAccessAt = now;
     entry.inFlight = null;
 
@@ -4593,17 +4599,27 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               final cachedAt = resolvePersistedPocketsCachedAt(
                 persistedPayload,
               );
+              // From before a change it counts as old, also when the read that
+              // follows fails.
+              final answeredAt =
+                  cachedAt == null ||
+                      _pocketsMonthCache.isFromBeforeChange(
+                        authUser.uid,
+                        cachedAt,
+                      )
+                  ? DateTime.fromMillisecondsSinceEpoch(0)
+                  : cachedAt;
               final isFresh =
                   !pending.any &&
-                  cachedAt != null &&
-                  !_pocketsMonthCache.isFromBeforeChange(
-                    authUser.uid,
-                    cachedAt,
-                  ) &&
-                  now.difference(cachedAt) <=
+                  now.difference(answeredAt) <=
                       _pocketsCacheTtl(cacheKey, monthStart);
 
-              _pocketsMonthCache.set(cacheKey, persistedState, now);
+              _pocketsMonthCache.set(
+                cacheKey,
+                persistedState,
+                now,
+                answeredAt: answeredAt,
+              );
               if (!mounted) return;
               // A cold start (also offline) offers Pocket decisions as the
               // server last reported them; the next read confirms or hides.

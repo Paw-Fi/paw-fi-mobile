@@ -328,6 +328,28 @@ void main() {
     });
   });
 
+  test('a month saved before a change counts as old until the server has '
+      'answered', () {
+    withPockets('kept', followsFakeTime: true, (async, container) {
+      show(container, afterAStart);
+      settle(async);
+      server
+        ..budgets['kept personal 2026-11 EUR'] = 70000
+        ..isDown = true;
+      signalChange(container);
+      container.invalidate(pocketsProvider);
+      settle(async);
+      expect(container.read(pocketsProvider(month(11))).totalBudget, 1000);
+
+      // Made again later without another change, for example by a page.
+      server.isDown = false;
+      async.elapse(const Duration(seconds: 5));
+      container.invalidate(pocketsProvider);
+      settle(async);
+      expect(container.read(pocketsProvider(month(11))).totalBudget, 700);
+    });
+  });
+
   test('the month on screen does not wait for the ones that are not', () {
     withPockets('screen', (async, container) {
       container.read(pocketsForegroundMonthProvider.notifier).state = DateTime(
