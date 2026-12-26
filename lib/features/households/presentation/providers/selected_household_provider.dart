@@ -84,8 +84,12 @@ class SelectedHouseholdNotifier extends StateNotifier<SelectedHouseholdState> {
     );
   }
 
-  /// Initialize - loads selected household from storage
-  Future<void> initialize({List<Household>? preloadedHouseholds}) async {
+  /// Initialize - loads selected household from storage. Without a stored one
+  /// it takes [defaultId], else the first of the list.
+  Future<void> initialize({
+    List<Household>? preloadedHouseholds,
+    String? defaultId,
+  }) async {
     final preview = ref.read(previewModeProvider);
     if (_userId.isEmpty && !preview.isActive) {
       state = const SelectedHouseholdState();
@@ -138,8 +142,11 @@ class SelectedHouseholdNotifier extends StateNotifier<SelectedHouseholdState> {
         }
       }
 
-      // Still nothing? Default to the first household.
-      selectedHousehold ??= households.first;
+      // Still nothing? Take the default.
+      selectedHousehold ??= households.firstWhere(
+        (h) => h.id == defaultId,
+        orElse: () => households.first,
+      );
       final selectedId = selectedHousehold.id;
 
       // Update state

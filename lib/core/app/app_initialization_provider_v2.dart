@@ -504,9 +504,12 @@ class AppInitializationV2 extends _$AppInitializationV2 {
           // Always replace the selected object from the fresh canonical list.
           // Matching IDs alone are insufficient because cached metadata may
           // predate fields such as is_portfolio.
-          await ref
-              .read(selectedHouseholdProvider.notifier)
-              .initialize(preloadedHouseholds: households);
+          final byName = data['households'] as List<dynamic>?;
+          await ref.read(selectedHouseholdProvider.notifier).initialize(
+                preloadedHouseholds: households,
+                // A new phone opens the first Space by name.
+                defaultId: byName?.firstOrNull?['id'] as String?,
+              );
         }
       }
     } on TimeoutException {

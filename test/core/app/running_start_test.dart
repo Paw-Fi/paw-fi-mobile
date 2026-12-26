@@ -144,6 +144,8 @@ void main() {
       'home',
       'attic',
     ]);
+    // A new phone still opens the first Space by name.
+    expect(container.read(selectedHouseholdProvider).householdId, 'attic');
     expect(backend.requests.map((request) => request.url.pathSegments.last), [
       'initialize_app_v2',
     ]);

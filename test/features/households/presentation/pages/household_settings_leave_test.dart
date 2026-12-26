@@ -92,7 +92,10 @@ class _Selection extends SelectedHouseholdNotifier {
   final List<Household> Function() next;
 
   @override
-  Future<void> initialize({List<Household>? preloadedHouseholds}) async {
+  Future<void> initialize({
+    List<Household>? preloadedHouseholds,
+    String? defaultId,
+  }) async {
     events.add('selection');
     final households = next();
     state = households.isEmpty
