@@ -35,7 +35,7 @@ void main() {
     region: region,
   );
 
-  test('function calls run where the database is, other requests are not '
+  test('function calls run close to the database, other requests are not '
       'touched', () async {
     final supabase = SupabaseClient(
       'https://x.supabase.co',
@@ -55,7 +55,7 @@ void main() {
     await supabase.functions.invoke('save-expense', body: {'amount': 5});
     await supabase.from('accounts').select();
 
-    expect(sent, ['us-east-2', null]);
+    expect(sent, ['us-east-1', null]);
   });
 
   test('when Supabase answers in place of the function, the next calls name no '
@@ -72,17 +72,17 @@ void main() {
 
       // The failed call comes back as it is and is not sent a second time.
       expect((await http_.post(_function, body: '{}')).statusCode, status);
-      expect(sent, ['us-east-2'], reason: '$status');
+      expect(sent, ['us-east-1'], reason: '$status');
 
       fails = false;
       await http_.post(_function, body: '{}');
       now = now.add(const Duration(minutes: 9));
       await http_.post(_function, body: '{}');
-      expect(sent, ['us-east-2', null, null], reason: '$status');
+      expect(sent, ['us-east-1', null, null], reason: '$status');
 
       now = now.add(const Duration(minutes: 2));
       await http_.post(_function, body: '{}');
-      expect(sent.last, 'us-east-2', reason: '$status');
+      expect(sent.last, 'us-east-1', reason: '$status');
     }
   });
 
@@ -93,7 +93,7 @@ void main() {
       );
       await http_.post(_function, body: '{}');
     }
-    expect(sent.toSet(), {'us-east-2'});
+    expect(sent.toSet(), {'us-east-1'});
     expect(region.isNamed, isTrue);
   });
 
@@ -125,7 +125,7 @@ void main() {
       expect(region.isNamed, isFalse);
       http_.post(_function, body: '{}');
       async.flushMicrotasks();
-      expect(sent, ['us-east-2', null]);
+      expect(sent, ['us-east-1', null]);
 
       answer.complete(http.Response('late', 200, headers: _fromFunction));
       async.flushMicrotasks();

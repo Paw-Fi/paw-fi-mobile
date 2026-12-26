@@ -21,7 +21,7 @@ internal object NotificationCaptureDispatcher {
     private val sending = ConcurrentHashMap<String, CountDownLatch>()
     private val sessionLock = Any()
 
-    // Functions run where the database is (function_region.dart in the app).
+    // Functions run close to the database (function_region.dart in the app).
     // Supabase doesn't move a call that names its region when that region
     // fails, so after a sign of trouble calls name none for ten minutes. The
     // capture stays queued and is sent again with the same key.
@@ -158,7 +158,7 @@ internal object NotificationCaptureDispatcher {
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $token")
             connection.setRequestProperty("apikey", anonKey)
-            if (namesRegion) connection.setRequestProperty("x-region", "us-east-2")
+            if (namesRegion) connection.setRequestProperty("x-region", "us-east-1")
             connection.doOutput = true
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000

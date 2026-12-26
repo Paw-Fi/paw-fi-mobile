@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:http/http.dart' as http;
 
-/// Where the database is. An Edge Function asks the database many times but
-/// answers the phone once, so it runs there and not near the phone.
-const String functionRegion = 'us-east-2';
+/// Close to the database. An Edge Function asks the database many times but
+/// answers the phone once, so it runs there and not near the phone. The database
+/// itself is in us-east-2, which Supabase doesn't offer to calls that name a
+/// region (supabase.com/regions); us-east-1 is the nearest one it does.
+const String functionRegion = 'us-east-1';
 
 /// Whether function calls name [functionRegion]. Supabase doesn't move a call
 /// that names its region when that region fails. So after a sign of trouble

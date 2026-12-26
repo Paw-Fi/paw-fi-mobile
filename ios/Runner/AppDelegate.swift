@@ -3004,7 +3004,7 @@ private final class SharedKeychainStore {
   }
 }
 
-/// Runs the app's Edge Functions where the database is (`function_region.dart` in the app).
+/// Runs the app's Edge Functions close to the database (`function_region.dart` in the app).
 /// Supabase doesn't move a call that names its region when that region fails, so after a sign
 /// of trouble calls name none for ten minutes. A failed call is not sent again here: a waiting
 /// capture is, with the same key.
@@ -3019,7 +3019,7 @@ enum FunctionRegion {
       return try await session.data(for: request)
     }
     var request = request
-    request.setValue("us-east-2", forHTTPHeaderField: "x-region")
+    request.setValue("us-east-1", forHTTPHeaderField: "x-region")
     do {
       let (data, response) = try await session.data(for: request)
       // Without this header Supabase answered in place of the function. A rejected

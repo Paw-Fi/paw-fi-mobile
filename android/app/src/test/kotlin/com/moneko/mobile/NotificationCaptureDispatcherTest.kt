@@ -374,7 +374,7 @@ class NotificationCaptureDispatcherTest {
             ShadowSystemClock.advanceBy(Duration.ofMinutes(11))
             attempt("503 Error\r\nx-deno-execution-id: run-1")
         }
-        assertEquals(listOf("us-east-2", "us-east-2", "us-east-2", null, "us-east-2"), regions)
+        assertEquals(listOf("us-east-1", "us-east-1", "us-east-1", null, "us-east-1"), regions)
         assertEquals(1, config.getPendingCaptures().size)
     }
 

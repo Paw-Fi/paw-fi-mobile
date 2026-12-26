@@ -460,7 +460,7 @@ class RunnerTests: XCTestCase {
     for answer in [FunctionRegionStub.Answer.function(200), .function(422), .function(503), .gateway(401),
                    .gateway(429), .failure(.notConnectedToInternet)] {
       let sent = await regions(answer)
-      XCTAssertEqual(sent, ["us-east-2"])
+      XCTAssertEqual(sent, ["us-east-1"])
     }
     // Supabase answered in place of the function, or nobody did: sent once, and the next calls name no region.
     for answer in [FunctionRegionStub.Answer.gateway(503), .failure(.timedOut)] {
@@ -468,7 +468,7 @@ class RunnerTests: XCTestCase {
       let failed = await regions(answer)
       let next = await regions(.function(200), minutes: 9)
       let later = await regions(.function(200), minutes: 11)
-      XCTAssertEqual([failed, next, later], [["us-east-2"], [nil], ["us-east-2"]])
+      XCTAssertEqual([failed, next, later], [["us-east-1"], [nil], ["us-east-1"]])
     }
   }
 
