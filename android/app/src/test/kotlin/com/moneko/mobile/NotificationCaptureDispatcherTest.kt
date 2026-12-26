@@ -55,6 +55,29 @@ class NotificationCaptureDispatcherTest {
     }
 
     @Test
+    fun acknowledgedRefusalsRetireWithoutASaveAndExposeOnlyBoundedStages() {
+        for ((reason, stage) in listOf(
+            "missing_notification_attribution" to "missing_attribution",
+            "ambiguous_notification_currency" to "unresolved_currency",
+            "classification_conflict" to "unverified",
+            "not_posted" to "ignored",
+            "private-input" to "ignored",
+        )) {
+            val reply = JSONObject().put("success", true).put("ignored", true).put("reasonCode", reason)
+            assertEquals(stage, NotificationCaptureDispatcher.acknowledgementStage(reply))
+        }
+        assertEquals("duplicate", NotificationCaptureDispatcher.acknowledgementStage(
+            JSONObject().put("success", true).put("duplicate", true)))
+        val result = NotificationCaptureDispatcher.drain(config, "actor-1",
+            recoverAccessToken = ::recover, sendRequest = { _, _, _, _ ->
+                200 to """{"success":true,"ignored":true,"reasonCode":"classification_conflict"}"""
+            })
+        assertEquals(0, result["synced"])
+        assertEquals(0, result["remaining"])
+        assertEquals(0L, config.captureRevision)
+    }
+
+    @Test
     fun expiredSessionSavesWithoutActivityOrForegroundReplay() {
         val original = config.getPendingCaptures().single()["body"]
         val result = NotificationCaptureDispatcher.drain(config, "actor-1",

@@ -118,6 +118,39 @@
         }
       }
     },
+    "notificationCaptureMissingAttribution" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko couldn’t verify the payee or source. Check your transactions before adding this one manually."
+          }
+        }
+      }
+    },
+    "notificationCaptureUnresolvedCurrency" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko couldn’t confirm the currency. Check your transactions before adding this one manually."
+          }
+        }
+      }
+    },
+    "notificationCaptureUnverified" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko couldn’t verify the transaction details. Check your transactions before adding this one manually."
+          }
+        }
+      }
+    },
     "siriTransactionCurrencyPrompt" : {
       "extractionState" : "manual",
       "localizations" : {

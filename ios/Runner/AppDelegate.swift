@@ -34,7 +34,8 @@ enum NotificationShortcutCapturePayload {
     title: String?,
     subtitle: String?,
     message: String?,
-    sourceAppName: String?
+    sourceAppName: String?,
+    capturedAt: Date = Date()
   ) -> [String: Any]? {
     let normalizedTitle = normalized(title)
     let normalizedSubtitle = normalized(subtitle)
@@ -43,9 +44,12 @@ enum NotificationShortcutCapturePayload {
       return nil
     }
 
+    // Shortcuts exposes invocation time, not the original push timestamp.
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     var notification: [String: Any] = [
       "packageName": "ios.notification.shortcut",
-      "notificationPostTime": ISO8601DateFormatter().string(from: Date()),
+      "notificationPostTime": formatter.string(from: capturedAt),
     ]
     if let normalizedTitle {
       notification["title"] = normalizedTitle
@@ -87,12 +91,51 @@ enum NotificationShortcutCapturePayload {
 }
 
 @available(iOS 16.0, watchOS 9.0, *)
+enum WalletCaptureAcknowledgement {
+  case saved, duplicate, ignored, missingAttribution, unresolvedCurrency, unverified
+
+  // Only called after the transport has checked the success acknowledgement.
+  static func confirmed(_ json: [String: Any]) -> Self {
+    if json["duplicate"] as? Bool == true { return .duplicate }
+    guard json["ignored"] as? Bool == true else { return .saved }
+    switch json["reasonCode"] as? String {
+    case "missing_notification_attribution":
+      return .missingAttribution
+    case "ambiguous_notification_currency", "unsupported_currency":
+      return .unresolvedCurrency
+    case "classification_conflict", "unsupported_notification_evidence",
+         "unsupported_amount_precision", "missing_transaction_details",
+         "unclear_or_conflicting_direction", "unclear_movement_scope", "uncertain":
+      return .unverified
+    default:
+      return .ignored
+    }
+  }
+
+  var notificationDialog: String {
+    switch self {
+    case .saved:
+      return "Moneko captured the transaction from this notification."
+    case .duplicate:
+      return "That notification was already checked by Moneko."
+    case .ignored:
+      return "Moneko checked the notification and found no completed transaction to save."
+    case .missingAttribution:
+      return String(localized: "notificationCaptureMissingAttribution")
+    case .unresolvedCurrency:
+      return String(localized: "notificationCaptureUnresolvedCurrency")
+    case .unverified:
+      return String(localized: "notificationCaptureUnverified")
+    }
+  }
+}
+
 enum NotificationShortcutCaptureDispatcher {
   static func submit(
     enqueue: () -> Bool,
-    send: () async throws -> (isDuplicate: Bool, isIgnored: Bool),
+    send: () async throws -> WalletCaptureAcknowledgement,
     finish: () -> Void
-  ) async throws -> (isDuplicate: Bool, isIgnored: Bool) {
+  ) async throws -> WalletCaptureAcknowledgement {
     guard enqueue() else { throw SiriShortcutIntentError.offlineSaveFailed }
     do {
       let result = try await send()
@@ -1282,7 +1325,7 @@ private func submitWalletCaptureRequestBody(
   _ body: [String: Any],
   context: SiriShortcutAuthContext,
   endpoint: String = "save-wallet-transaction"
-) async throws -> (isDuplicate: Bool, isIgnored: Bool) {
+) async throws -> WalletCaptureAcknowledgement {
   try await WalletCaptureOnlineDispatcher.submit(
     context: context,
     refresh: { forceRefresh in
@@ -1302,7 +1345,7 @@ private func submitWalletCaptureRequestBodyOnce(
   _ body: [String: Any],
   context: SiriShortcutAuthContext,
   endpoint: String = "save-wallet-transaction"
-) async throws -> (isDuplicate: Bool, isIgnored: Bool) {
+) async throws -> WalletCaptureAcknowledgement {
   let allowedEndpoints = ["save-wallet-transaction", "classify-notification-capture", "save-expense", "save-income"]
   guard
     allowedEndpoints.contains(endpoint),
@@ -1383,7 +1426,7 @@ private func submitWalletCaptureRequestBodyOnce(
       action: "wallet-duplicate-confirmed",
       message: "Wallet capture server reported a duplicate request."
     )
-    return (true, false)
+    return .duplicate
   }
 
   if WalletCaptureRetryPolicy.isRetryable(statusCode: httpResponse.statusCode) {
@@ -1410,16 +1453,15 @@ private func submitWalletCaptureRequestBodyOnce(
     }
   }
 
-  if (json["duplicate"] as? Bool) == true {
+  let acknowledgement = WalletCaptureAcknowledgement.confirmed(json)
+  if acknowledgement == .duplicate {
     SiriShortcutDiagnostics.record(
       source: "shortcut",
       action: "wallet-duplicate-json",
       message: "Wallet capture JSON payload marked this request as a duplicate."
     )
-    return (true, false)
   }
-
-  return (false, (json["ignored"] as? Bool) == true)
+  return acknowledgement
 }
 
 /// Never tried first, then the one tried longest ago. A capture that keeps
@@ -1720,7 +1762,7 @@ private func performWalletPaymentIntegrationCapture(
     )
     shouldKeepIdempotencySlot = true
     await WalletCaptureSessionBridge.shared.notifySiriSave(userId: context.userId)
-    if result.isDuplicate {
+    if result == .duplicate {
       return "That wallet transaction was already captured in Moneko."
     }
   } catch let error as SiriShortcutIntentError where error.canQueueCapture {
@@ -2204,7 +2246,7 @@ private func performNotificationTransactionCapture(
     sourceAppName: sourceAppName
   )
   if !reserveWalletIdempotencySlot(idempotencyKey: idempotencyKey) {
-    return "That notification was already checked by Moneko."
+    return WalletCaptureAcknowledgement.duplicate.notificationDialog
   }
 
   var body: [String: Any] = [
@@ -2239,15 +2281,10 @@ private func performNotificationTransactionCapture(
       }
     )
     shouldKeepIdempotencySlot = true
-    if !result.isIgnored {
+    if result == .saved || result == .duplicate {
       await WalletCaptureSessionBridge.shared.notifySiriSave(userId: context.userId)
     }
-    if result.isDuplicate {
-      return "That notification was already checked by Moneko."
-    }
-    return result.isIgnored
-      ? "Moneko checked the notification and found no completed transaction to save."
-      : "Moneko captured the transaction from this notification."
+    return result.notificationDialog
   } catch let error as SiriShortcutIntentError where error.canQueueCapture {
     shouldKeepIdempotencySlot = true
     return "Saved this notification for Moneko to check when the app is next online."
@@ -2630,8 +2667,8 @@ enum WalletCaptureOnlineDispatcher {
   static func submit(
     context: SiriShortcutAuthContext,
     refresh: (Bool) async throws -> SiriShortcutAuthContext,
-    save: (SiriShortcutAuthContext) async throws -> (isDuplicate: Bool, isIgnored: Bool)
-  ) async throws -> (isDuplicate: Bool, isIgnored: Bool) {
+    save: (SiriShortcutAuthContext) async throws -> WalletCaptureAcknowledgement
+  ) async throws -> WalletCaptureAcknowledgement {
     try await withSession(context: context, refresh: refresh, operation: save)
   }
 

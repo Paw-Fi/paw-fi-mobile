@@ -223,18 +223,18 @@ class RunnerTests: XCTestCase {
       save: { context in
         XCTAssertEqual(context.accessToken, "fresh-token")
         events.append("save")
-        return (false, false)
+        return .saved
       }
     )
     XCTAssertEqual(events, ["refresh", "save"])
-    XCTAssertFalse(result.isDuplicate)
+    XCTAssertEqual(result, .saved)
   }
 
   func testFreshCaptureSavesWithoutRefresh() async throws {
     _ = try await WalletCaptureOnlineDispatcher.submit(
       context: captureContext(),
       refresh: { _ in XCTFail("Fresh token must not refresh"); return self.captureContext() },
-      save: { _ in (false, false) }
+      save: { _ in .saved }
     )
   }
 
@@ -274,7 +274,7 @@ class RunnerTests: XCTestCase {
       save: { _ in
         attempts += 1
         if attempts == 1 { throw SiriShortcutIntentError.missingSession }
-        return (false, false)
+        return .saved
       }
     )
     XCTAssertEqual(attempts, 2)
@@ -285,7 +285,7 @@ class RunnerTests: XCTestCase {
       _ = try await WalletCaptureOnlineDispatcher.submit(
         context: captureContext(expired: true),
         refresh: { _ in throw SiriShortcutIntentError.networkFailure },
-        save: { _ in XCTFail("Cannot save without current credentials"); return (false, false) }
+        save: { _ in XCTFail("Cannot save without current credentials"); return .saved }
       )
       XCTFail("Offline refresh must fail")
     } catch let error as SiriShortcutIntentError {
@@ -299,7 +299,7 @@ class RunnerTests: XCTestCase {
         _ = try await WalletCaptureOnlineDispatcher.submit(
           context: captureContext(expired: true),
           refresh: { _ in candidate },
-          save: { _ in XCTFail("Invalid refresh must not dispatch"); return (false, false) }
+          save: { _ in XCTFail("Invalid refresh must not dispatch"); return .saved }
         )
         XCTFail("Invalid refresh must fail")
       } catch let error as SiriShortcutIntentError {
@@ -507,7 +507,7 @@ class RunnerTests: XCTestCase {
             if capture.idempotencyKey == captures[0].idempotencyKey {
               throw resolveWalletCaptureIntentError(statusCode: 403, data: refusal)
             }
-            return (false, false)
+            return .saved
           })
       },
       finish: { finished.append($0) })
@@ -556,19 +556,64 @@ class RunnerTests: XCTestCase {
     var sent = false
     do {
       _ = try await NotificationShortcutCaptureDispatcher.submit(
-        enqueue: { false }, send: { sent = true; return (false, false) }, finish: {}
+        enqueue: { false }, send: { sent = true; return .saved }, finish: {}
       )
       XCTFail("Expected persistence failure")
     } catch {}
     XCTAssertFalse(sent)
   }
 
+  func testNotificationAcknowledgementsKeepIgnoredDetailsPrivateAndRetireOnce() async throws {
+    let replies: [(String, WalletCaptureAcknowledgement)] = [
+      ("missing_notification_attribution", .missingAttribution),
+      ("ambiguous_notification_currency", .unresolvedCurrency),
+      ("classification_conflict", .unverified),
+      ("unsupported_notification_evidence", .unverified),
+      ("not_posted", .ignored),
+      ("private-input", .ignored),
+    ]
+    for (reason, expected) in replies {
+      var finishes = 0
+      let result = try await NotificationShortcutCaptureDispatcher.submit(
+        enqueue: { true },
+        send: { .confirmed(["success": true, "ignored": true, "reasonCode": reason]) },
+        finish: { finishes += 1 }
+      )
+      XCTAssertEqual(result, expected)
+      XCTAssertEqual(finishes, 1)
+      XCTAssertFalse(result.notificationDialog.contains(reason))
+      XCTAssertFalse(result.notificationDialog.hasPrefix("notificationCapture"))
+    }
+    XCTAssertEqual(WalletCaptureAcknowledgement.confirmed(["duplicate": true]), .duplicate)
+    XCTAssertEqual(WalletCaptureAcknowledgement.confirmed(["data": ["id": "row"]]), .saved)
+    XCTAssertEqual(Set(replies.map { $0.1.notificationDialog }).count, 4)
+  }
+
+  func testSeparateNotificationReportsHaveDistinctKeysAndOptionalFields() throws {
+    let instant = Date(timeIntervalSince1970: 123.125)
+    func key(_ title: String?) -> String {
+      NotificationShortcutCapturePayload.makeIdempotencyKey(
+        userId: "actor", scopeKey: "wallet", title: title, subtitle: nil,
+        message: "44.91元", sourceAppName: "Example Pay", date: instant)
+    }
+    XCTAssertNotEqual(key("交易提醒"), key("你的亲情卡剩余156.22元"))
+    XCTAssertEqual(key(nil), key(" "))
+    let fields = try XCTUnwrap(NotificationShortcutCapturePayload.makeNotification(
+      title: nil, subtitle: "退款提醒", message: "0.41元", sourceAppName: nil,
+      capturedAt: instant))
+    XCTAssertEqual(fields["notificationPostTime"] as? String, "1970-01-01T00:02:03.125Z")
+    XCTAssertEqual(fields["subText"] as? String, "退款提醒")
+    XCTAssertEqual(fields["text"] as? String, "0.41元")
+    XCTAssertNil(fields["title"])
+    XCTAssertNil(fields["sourceAppLabel"])
+  }
+
   func testNotificationCaptureRemovesOnlyConfirmedOrTerminalRequests() async throws {
     var finished = false
     let result = try await NotificationShortcutCaptureDispatcher.submit(
-      enqueue: { true }, send: { (false, true) }, finish: { finished = true }
+      enqueue: { true }, send: { .ignored }, finish: { finished = true }
     )
-    XCTAssertTrue(result.isIgnored)
+    XCTAssertEqual(result, .ignored)
     XCTAssertTrue(finished)
     finished = false
     do {

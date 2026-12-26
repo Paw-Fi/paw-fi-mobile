@@ -32,6 +32,14 @@ void main() {
     expect(offer(merchant: null, description: 'weekly shop'), isTrue);
   });
 
+  test('a notification placeholder never teaches unrelated purchases', () {
+    for (final description in ['通知自动记账', 'Notification capture', '通知から自動記録']) {
+      expect(offer(merchant: null, description: description), isFalse);
+      expect(offer(merchant: 'Café', description: description), isTrue);
+      expect(offer(merchant: null, description: '$description – Café'), isTrue);
+    }
+  });
+
   test('the label is the merchant, otherwise the description', () {
     expect(
       rememberCategoryLabel(merchant: ' Blue Bottle ', description: 'latte'),

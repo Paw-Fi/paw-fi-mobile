@@ -82,7 +82,7 @@ internal object NotificationCaptureDispatcher {
                 val saved = confirmed && payload?.opt("ignored") != true
                 val revision = config.completePendingCapture(id, userId, saved)
                 if (revision == null) break
-                trace(id, if (saved) "saved" else if (confirmed) "ignored" else "rejected",
+                trace(id, if (confirmed && payload != null) acknowledgementStage(payload) else "rejected",
                     record, requestStartedAt, response.first)
                 if (saved) {
                     synced += 1
@@ -99,6 +99,20 @@ internal object NotificationCaptureDispatcher {
                 it["userId"] == userId && (recordId == null || it["id"] == recordId)
             },
         )
+    }
+
+    // Trace only fixed outcomes. Never log the supplied reason or notification.
+    internal fun acknowledgementStage(payload: JSONObject): String {
+        if (payload.opt("duplicate") == true) return "duplicate"
+        if (payload.opt("ignored") != true) return "saved"
+        return when (payload.optString("reasonCode")) {
+            "missing_notification_attribution" -> "missing_attribution"
+            "ambiguous_notification_currency", "unsupported_currency" -> "unresolved_currency"
+            "classification_conflict", "unsupported_notification_evidence",
+            "unsupported_amount_precision", "missing_transaction_details",
+            "unclear_or_conflicting_direction", "unclear_movement_scope", "uncertain" -> "unverified"
+            else -> "ignored"
+        }
     }
 
     private fun send(baseUrl: String, anonKey: String, token: String, body: JSONObject): Pair<Int, String> {

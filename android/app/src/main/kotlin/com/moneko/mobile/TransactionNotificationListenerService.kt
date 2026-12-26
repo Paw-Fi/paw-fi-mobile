@@ -51,7 +51,8 @@ class TransactionNotificationListenerService : NotificationListenerService() {
 
         // Always record the source app in recent-apps registry
         val appLabel = resolveAppLabel(packageName)
-        config.recordRecentApp(packageName, appLabel)
+        config.recordRecentApp(packageName, appLabel ?: packageName.substringAfterLast('.')
+            .replaceFirstChar { it.titlecase() })
 
         // Gate: global capture must be enabled
         if (!config.isEnabled) return
@@ -197,7 +198,7 @@ class TransactionNotificationListenerService : NotificationListenerService() {
     private fun buildCaptureRequestBody(
         config: NotificationCaptureConfig,
         packageName: String,
-        appLabel: String,
+        appLabel: String?,
         notificationKey: String?,
         notificationPostTimeMillis: Long,
         dedupKey: String,
@@ -225,7 +226,7 @@ class TransactionNotificationListenerService : NotificationListenerService() {
             put("clientCreatedAt", java.time.Instant.now().toString())
             put("notification", JSONObject().apply {
                 put("packageName", packageName)
-                put("sourceAppLabel", appLabel)
+                appLabel?.let { put("sourceAppLabel", it) }
                 put("isGroupSummary", isGroupSummary)
                 if (!notificationKey.isNullOrBlank()) {
                     put("notificationKey", notificationKey)
@@ -330,14 +331,13 @@ class TransactionNotificationListenerService : NotificationListenerService() {
 
     // ── Utility ──────────────────────────────────────────────────────────
 
-    private fun resolveAppLabel(packageName: String): String {
+    private fun resolveAppLabel(packageName: String): String? {
         return try {
             val pm = applicationContext.packageManager
             val appInfo = pm.getApplicationInfo(packageName, 0)
-            pm.getApplicationLabel(appInfo).toString()
+            pm.getApplicationLabel(appInfo).toString().takeUnless { it == packageName }
         } catch (_: PackageManager.NameNotFoundException) {
-            packageName.substringAfterLast('.')
-                .replaceFirstChar { it.titlecase() }
+            null
         }
     }
 }

@@ -13,6 +13,27 @@ const int _maxPromptLabelLength = 96;
 /// transaction, and the server never anchors a preference to it.
 const String walletCapturePlaceholderDescription = 'Wallet auto capture';
 
+// Exact system descriptions stored by notification capture, in the actor's
+// language at save time. They stay unchanged when the viewer changes language.
+// Keep aligned with notification-translations.json / notificationCapture.
+const _notificationCaptureDescriptions = {
+  'Notification capture',
+  'Benachrichtigungen erfassen',
+  'Registro desde notificaciones',
+  'Enregistrement via les notifications',
+  'Registrazione dalle notifiche',
+  '通知から自動記録',
+  '알림 자동 기록',
+  'Transacties uit meldingen vastleggen',
+  'نوٹیفکیشن سے خودکار اندراج',
+  'Учёт по уведомлениям',
+  'บันทึกจากการแจ้งเตือน',
+  'Облік за сповіщеннями',
+  '通知自动记账',
+  '通知自動記帳',
+  'Ghi giao dịch từ thông báo',
+};
+
 /// The text a learned preference is anchored to: the merchant, or the
 /// description when the transaction has no merchant.
 String? rememberCategoryLabel({
@@ -22,7 +43,10 @@ String? rememberCategoryLabel({
   final merchantText = merchant?.trim() ?? '';
   if (merchantText.isNotEmpty) return merchantText;
   final descriptionText = description?.trim() ?? '';
-  if (descriptionText == walletCapturePlaceholderDescription) return null;
+  if (descriptionText == walletCapturePlaceholderDescription ||
+      _notificationCaptureDescriptions.contains(descriptionText)) {
+    return null;
+  }
   return descriptionText.isEmpty ? null : descriptionText;
 }
 
