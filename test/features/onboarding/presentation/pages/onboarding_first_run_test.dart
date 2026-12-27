@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -197,7 +198,10 @@ void main() {
       final l10n = lookupAppLocalizations(locale);
       final english = lookupAppLocalizations(const Locale('en'));
       if (locale.languageCode != 'en') {
-        expect(l10n.onboardingIntentTitle, isNot(english.onboardingIntentTitle));
+        expect(
+          l10n.onboardingIntentTitle,
+          isNot(english.onboardingIntentTitle),
+        );
         expect(
           l10n.onboardingFeedbackStar(5),
           isNot(english.onboardingFeedbackStar(5)),
@@ -257,24 +261,56 @@ void main() {
         location: onboardingIntroLocation,
       );
       expect(find.text('No more money stress'), findsOneWidget);
-      expect(find.text('Log expenses your way'), findsOneWidget);
+      expect(
+        find.text('Log expenses your way', findRichText: true),
+        findsOneWidget,
+      );
 
       // Swiping past the last picture stays there; only the button leads on.
       for (var swipe = 0; swipe < 6; swipe++) {
         await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
         await tester.pumpAndSettle();
       }
-      expect(find.text('Never miss a transaction'), findsOneWidget);
       expect(
-        guestLocation(prefs, spaceLink: null),
-        onboardingIntroLocation,
+        find.text('Never miss a transaction', findRichText: true),
+        findsOneWidget,
       );
+      expect(guestLocation(prefs, spaceLink: null), onboardingIntroLocation);
 
       await _tap(tester, find.text('Next'));
       expect(find.text('What brings you to Moneko?'), findsOneWidget);
       // Going back from sign-in returns to the choice, not to the pictures.
       expect(guestLocation(prefs, spaceLink: null), onboardingIntentLocation);
     });
+
+    for (final (platform, picture, text) in [
+      (TargetPlatform.iOS, 'intro5.webp', 'Apple Pay'),
+      (TargetPlatform.android, 'intro5_android.webp', 'bank app'),
+    ]) {
+      testWidgets('ends with the $text picture and text on ${platform.name}', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = platform;
+        try {
+          await _pump(
+            tester,
+            user: AppUser.empty,
+            location: onboardingIntroLocation,
+          );
+          for (var slide = 0; slide < 4; slide++) {
+            await tester.tap(find.text('Next'));
+            await tester.pumpAndSettle();
+          }
+          expect(find.textContaining(text), findsOneWidget);
+          expect(
+            find.image(AssetImage('lib/assets/images/onboarding/$picture')),
+            findsOneWidget,
+          );
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
 
     testWidgets('fits a small phone, large type and right-to-left', (
       tester,
@@ -291,7 +327,10 @@ void main() {
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('Snap receipts. Done'), findsOneWidget);
+      expect(
+        find.text('Snap receipts. Done', findRichText: true),
+        findsOneWidget,
+      );
     });
   });
 
