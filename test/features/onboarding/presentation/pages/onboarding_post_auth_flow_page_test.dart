@@ -298,7 +298,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-          router.routeInformationProvider.value.uri.toString(), '/onboarding');
+          router.routeInformationProvider.value.uri.toString(),
+          '/onboarding?stage=intro');
       expect(find.text('See all plans'), findsNothing);
       expect(find.text('Plan selection'), findsNothing);
     });

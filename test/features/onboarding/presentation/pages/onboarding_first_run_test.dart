@@ -20,6 +20,7 @@ import 'package:moneko/features/onboarding/data/onboarding_feedback.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_first_run_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
+import 'package:moneko/features/onboarding/presentation/pages/onboarding_intro_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_post_auth_flow_actions.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_pre_auth_flow_page.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
@@ -94,6 +95,7 @@ Future<SharedPreferences> _pump(
       GoRoute(
         path: '/onboarding',
         builder: (_, state) => switch (state.uri.queryParameters['stage']) {
+          'intro' => const OnboardingIntroPage(),
           'pre' => const OnboardingPreAuthFlowPage(),
           'post' => const OnboardingFirstRunPage(),
           null => const OnboardingIntentPage(),
@@ -210,6 +212,15 @@ void main() {
             size: const Size(320, 640),
           );
 
+      await open(onboardingIntroLocation);
+      expect(find.text(l10n.onboardingIntroCarouselTitle), findsOneWidget);
+      for (var slide = 0; slide < 5; slide++) {
+        expect(find.text(l10n.onboardingIntentTitle), findsNothing);
+        await tester.tap(find.text(l10n.next));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(l10n.onboardingIntentTitle), findsOneWidget);
+
       await open('/onboarding');
       expect(find.text(l10n.onboardingIntentTitle), findsOneWidget);
 
@@ -234,6 +245,54 @@ void main() {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(url: 'http://localhost', anonKey: 'key');
+  });
+
+  group('the introduction', () {
+    testWidgets('leads to the first choice after its last picture', (
+      tester,
+    ) async {
+      final prefs = await _pump(
+        tester,
+        user: AppUser.empty,
+        location: onboardingIntroLocation,
+      );
+      expect(find.text('No more money stress'), findsOneWidget);
+      expect(find.text('Log expenses your way'), findsOneWidget);
+
+      // Swiping past the last picture stays there; only the button leads on.
+      for (var swipe = 0; swipe < 6; swipe++) {
+        await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Never miss a transaction'), findsOneWidget);
+      expect(
+        guestLocation(prefs, spaceLink: null),
+        onboardingIntroLocation,
+      );
+
+      await _tap(tester, find.text('Next'));
+      expect(find.text('What brings you to Moneko?'), findsOneWidget);
+      // Going back from sign-in returns to the choice, not to the pictures.
+      expect(guestLocation(prefs, spaceLink: null), onboardingIntentLocation);
+    });
+
+    testWidgets('fits a small phone, large type and right-to-left', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        user: AppUser.empty,
+        location: onboardingIntroLocation,
+        size: const Size(320, 568),
+        textScale: 2,
+        direction: TextDirection.rtl,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Snap receipts. Done'), findsOneWidget);
+    });
   });
 
   group('the first screen', () {

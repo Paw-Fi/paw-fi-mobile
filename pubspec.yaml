@@ -174,7 +174,6 @@ flutter:
     - lib/assets/mascots/ 
     - lib/assets/images/whatsapp/receipt.png
     - lib/assets/images/onboarding/
-    - lib/assets/images/onboarding/ready/
     - lib/assets/images/flags/
     - lib/assets/images/household/
     - lib/assets/images/category/

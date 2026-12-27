@@ -25,6 +25,7 @@ import 'package:moneko/features/onboarding/presentation/pages/account_check_page
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_flow_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_first_run_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
+import 'package:moneko/features/onboarding/presentation/pages/onboarding_intro_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_username_page.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/households/presentation/pages/household_settings_page.dart';
@@ -421,6 +422,9 @@ GoRouter router(RouterRef ref) {
           final stage = state.uri.queryParameters['stage'];
           final debugPost =
               kDebugMode && state.uri.queryParameters['debug'] == 'post';
+          if (stage == 'intro') {
+            return const OnboardingIntroPage();
+          }
           if (stage == 'pre') {
             return const OnboardingPreAuthFlowPage();
           }
@@ -597,6 +601,7 @@ GoRouter router(RouterRef ref) {
           final isGuestPage =
               isOnOnboardingPage &&
               (onboardingStage == null ||
+                  onboardingStage == 'intro' ||
                   onboardingStage == 'pre' ||
                   onboardingStage == 'save_budget');
           return isGuestPage || state.matchedLocation == '/avatar'

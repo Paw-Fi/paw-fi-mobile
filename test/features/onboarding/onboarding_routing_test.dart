@@ -113,6 +113,8 @@ void main() {
 
     test('a finished choice leads to creating the account', () async {
       final prefs = await _prefs();
+      expect(guestLocation(prefs, spaceLink: null), onboardingIntroLocation);
+      await markOnboardingIntroSeen(prefs);
       expect(guestLocation(prefs, spaceLink: null), onboardingIntentLocation);
       await OnboardingPreauthDraftStore(prefs).markPreauthCompleted();
       expect(

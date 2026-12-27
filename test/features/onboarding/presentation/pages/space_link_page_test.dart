@@ -377,7 +377,7 @@ void main() {
       expect(find.text(_l10n.householdInviteExpired), findsOneWidget);
       await _tap(tester, 'Continue to Moneko');
       expect(harness.link, isNull);
-      expect(harness.location, onboardingIntentLocation);
+      expect(harness.location, onboardingIntroLocation);
     });
   });
 }

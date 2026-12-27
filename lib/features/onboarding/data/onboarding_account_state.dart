@@ -123,6 +123,7 @@ final accountContentsReaderProvider =
     );
 
 const accountCheckLocation = '/account-check';
+const onboardingIntroLocation = '/onboarding?stage=intro';
 const onboardingIntentLocation = '/onboarding';
 const onboardingBudgetLocation = '/onboarding?stage=pre';
 const onboardingCreateAccountLocation = '/onboarding?stage=save_budget';
@@ -159,7 +160,7 @@ String signedInLocation(
 }
 
 /// Where a guest belongs: a Space link, then the setup they left unfinished,
-/// then the choice of what to do first.
+/// then the introduction, once per phone, and the choice of what to do first.
 String guestLocation(
   SharedPreferences prefs, {
   required PendingSpaceLink? spaceLink,
@@ -167,7 +168,16 @@ String guestLocation(
   if (spaceLink != null) return spaceLinkLocation;
   final store = OnboardingPreauthDraftStore(prefs);
   if (store.isPreauthCompleted()) return onboardingCreateAccountLocation;
-  return store.load().intent == OnboardingIntent.makeBudget
-      ? onboardingBudgetLocation
-      : onboardingIntentLocation;
+  if (store.load().intent == OnboardingIntent.makeBudget) {
+    return onboardingBudgetLocation;
+  }
+  return prefs.getBool(_introSeenKey) ?? false
+      ? onboardingIntentLocation
+      : onboardingIntroLocation;
 }
+
+const _introSeenKey = 'onboarding_intro_seen';
+
+/// Without this, going back from sign-in would start the introduction again.
+Future<void> markOnboardingIntroSeen(SharedPreferences prefs) =>
+    prefs.setBool(_introSeenKey, true);
