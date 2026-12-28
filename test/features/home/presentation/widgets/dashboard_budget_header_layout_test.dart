@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -76,7 +78,13 @@ Future<void> _pump(
 }
 
 void main() {
-  setUpAll(() => initializeDateFormatting());
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    await initializeDateFormatting();
+    final font = FontLoader('Nunito')
+      ..addFont(rootBundle.load('lib/assets/fonts/Nunito.ttf'));
+    await font.load();
+  });
 
   testWidgets('spent and budget cards sit below the chart with chevrons', (
     tester,
@@ -296,15 +304,25 @@ void main() {
     (0.0, 'USD', true),
     (99.0, 'USD', true),
     (999.0, 'USD', true),
+    (1000.12, 'USD', true),
     (5722.0, 'USD', true),
     (9999.0, 'USD', true),
     (9999.99, 'USD', true),
     (10000.0, 'USD', false),
+    (10000.12, 'USD', false),
     (99999.0, 'USD', false),
     (100000.0, 'USD', false),
     (1000000.0, 'USD', false),
     (100000000.0, 'USD', false),
+    (100.12, 'CAD', true),
+    (999.999, 'CAD', false),
+    (1000.12, 'CAD', false),
+    (1000.0, 'IDR', false),
     (1000000000.0, 'IDR', false),
+    (99.12, 'CHF', true),
+    (100.12, 'CHF', false),
+    (9.12, 'MAD', true),
+    (10.12, 'MAD', false),
   ]) {
     testWidgets(
       '${sample.$1} ${sample.$2} keeps the month and amount together',
@@ -382,6 +400,90 @@ void main() {
     expect(amount.top, greaterThanOrEqualTo(gauge.bottom));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a short amount that renders too wide moves below the gauge', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      width: 280,
+      scale: 2,
+      locale: const Locale('ur'),
+      currency: 'PKR',
+      summary: const AsyncData(
+        BudgetCompanionSummary(spent: 0, budget: 9999.99),
+      ),
+    );
+    final amount = tester.getRect(
+      find.byKey(const ValueKey('budget-companion-primary-amount')),
+    );
+    final gauge = tester.getRect(find.byType(BudgetGaugeIndicator));
+    expect(amount.top, greaterThan(gauge.bottom));
+    expect(tester.takeException(), isNull);
+  });
+
+  // The Home filter also accepts stored currencies without a registered symbol.
+  for (final entry in [
+    ...currencyOptions.entries,
+    const MapEntry('BHD', 'BHD'),
+  ]) {
+    testWidgets('${entry.key} (${entry.value}) clears the gauge arc', (
+      tester,
+    ) async {
+      // Exercise each symbol at its compact digit limit, including cents.
+      final digits = 5 - entry.value.characters.length;
+      final remaining = math.pow(10, math.max(0, digits)).toDouble() - .01;
+      for (final (locale, scale) in [
+        (const Locale('en'), 1.0),
+        (const Locale('ur'), 2.0),
+      ]) {
+        await _pump(
+          tester,
+          width: 280,
+          scale: scale,
+          locale: locale,
+          currency: entry.key,
+          summary: AsyncData(
+            BudgetCompanionSummary(spent: 0, budget: remaining),
+          ),
+        );
+        final primary = find.byKey(
+          const ValueKey('budget-companion-primary-amount'),
+        );
+        final gauge = find.byType(BudgetGaugeIndicator);
+        final gaugeRect = tester.getRect(gauge);
+        final text = tester.widget<Text>(primary).data!;
+        expect(text, startsWith(entry.value));
+        expect(
+          text,
+          formatCurrency(
+            remaining,
+            entry.key,
+            context: tester.element(primary),
+          ),
+        );
+        if (tester.getTopLeft(primary).dy < gaugeRect.bottom) {
+          final paragraph = tester.renderObject<RenderParagraph>(primary);
+          final textBoxes = paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: text.length),
+          );
+          expect(textBoxes, isNotEmpty);
+          // The inner edges of the round caps are about 23 px from either end.
+          for (final box in textBoxes) {
+            expect(
+              paragraph.localToGlobal(box.toRect().topLeft).dx,
+              greaterThan(gaugeRect.left + 23),
+            );
+            expect(
+              paragraph.localToGlobal(box.toRect().topRight).dx,
+              lessThan(gaugeRect.right - 23),
+            );
+          }
+        }
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
 
   for (final sample in [
     (const Locale('en'), 'IDR'),

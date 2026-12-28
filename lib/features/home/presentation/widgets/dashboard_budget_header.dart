@@ -214,7 +214,9 @@ class _SummaryValues extends StatelessWidget {
     final hasBudget = summary.hasBudget;
     final isOverBudget = hasBudget && remaining! < 0;
     final layoutAmount = hasBudget ? remaining!.abs() : summary.spent.abs();
-    final isCompactAmount = _hasFourOrFewerIntegerDigits(layoutAmount);
+    final integerDigits = formatAmount(layoutAmount).split('.').first.length;
+    final symbolLength = resolveCurrencySymbol(currency).characters.length;
+    final fitsCompactLength = symbolLength + integerDigits <= 5;
     final primaryAmount = hasBudget
         ? formatCurrency(remaining!.abs(), currency, context: context)
         : amount;
@@ -262,12 +264,29 @@ class _SummaryValues extends StatelessWidget {
           _budgetGaugeArcGeometryStrokeWidth,
           captionHeight,
         );
-        final amountHeight = _measureText(
+        final amountStyle = _budgetAmountStyle(context);
+        final amountSize = _measureText(
           context,
           primaryAmount,
-          _budgetAmountStyle(context),
-          cardWidth,
-        ).height;
+          amountStyle,
+          double.infinity,
+          direction: TextDirection.ltr,
+        );
+        // The text straddles the arc endpoints, so leave room for their
+        // rounded strokes and a little clearance on both sides.
+        final amountRoom =
+            gaugeWidth - _budgetGaugeArcGeometryStrokeWidth - strokeWidth - 8;
+        final isCompactAmount =
+            fitsCompactLength && amountSize.width <= amountRoom;
+        final amountHeight = amountSize.width <= cardWidth
+            ? amountSize.height
+            : _measureText(
+                context,
+                primaryAmount,
+                amountStyle,
+                cardWidth,
+                direction: TextDirection.ltr,
+              ).height;
         final captionSpaceBelow = isCompactAmount ? amountHeight / 2 + 4 : 0.0;
         final captionTopCeiling = math.max(
           0.0,
@@ -419,9 +438,6 @@ class _SummaryValues extends StatelessWidget {
     );
   }
 }
-
-bool _hasFourOrFewerIntegerDigits(double amount) =>
-    amount.isFinite && amount.abs().truncate() < 10000;
 
 TextStyle _periodStyle(ThemeData theme) => theme.textTheme.bodyMedium!.copyWith(
   fontSize: 13,
