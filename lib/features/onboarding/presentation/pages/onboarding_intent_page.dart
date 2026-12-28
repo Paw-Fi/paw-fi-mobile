@@ -10,13 +10,13 @@ import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/notifications/notification_intent_parser.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
-import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/widgets/currency_selector_modal.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/data/onboarding_trial.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/moneko_guide.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_frame.dart';
 import 'package:moneko/shared/widgets/moneko_text_form_field.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
@@ -70,7 +70,27 @@ class OnboardingIntentPage extends HookConsumerWidget {
   }
 }
 
+/// Asks for a budget before the path itself. One that was already saved or set
+/// aside is not asked about again.
+Future<void> _startWithBudget(
+  BuildContext context,
+  WidgetRef ref,
+  OnboardingPreauthDraft draft,
+) async {
+  if (draft.planChoice == OnboardingPlanChoice.saved ||
+      draft.planChoice == OnboardingPlanChoice.later) {
+    return finishOnboardingChoice(
+      context,
+      ref,
+      draft.copyWith(wantsStarterPockets: false),
+    );
+  }
+  await ref.read(onboardingPreauthDraftStoreProvider).startBudget(draft);
+  if (context.mounted) context.go(onboardingBudgetLocation);
+}
+
 /// Ends the choice: a guest creates an account next, an account is prepared.
+/// Moneko first tells a guest why; one who turns back keeps the page.
 Future<void> finishOnboardingChoice(
   BuildContext context,
   WidgetRef ref,
@@ -78,6 +98,38 @@ Future<void> finishOnboardingChoice(
 ) async {
   final store = ref.read(onboardingPreauthDraftStoreProvider);
   final uid = ref.read(authProvider).uid;
+  if (uid.isEmpty) {
+    final l10n = context.l10n;
+    final (mood, message) = switch (draft.intent) {
+      OnboardingIntent.splitExpenses => (
+        MonekoMood.readySplit,
+        draft.hasPlan
+            ? l10n.onboardingGuideReadySplitBudget
+            : l10n.onboardingGuideReadySplit,
+      ),
+      OnboardingIntent.trackSpending
+          when draft.firstAction == OnboardingFirstAction.importTransactions =>
+        (
+          MonekoMood.readyImport,
+          draft.hasPlan
+              ? l10n.onboardingGuideReadyBudget
+              : l10n.onboardingGuideReadyImport,
+        ),
+      OnboardingIntent.trackSpending => (
+        MonekoMood.readyTrack,
+        draft.hasPlan
+            ? l10n.onboardingGuideReadyBudget
+            : l10n.onboardingGuideReadyTrack,
+      ),
+      _ => (MonekoMood.readyBudget, l10n.onboardingGuideReadyBudget),
+    };
+    final goesOn = await showMonekoReaction(
+      context,
+      mood: mood,
+      message: message,
+    );
+    if (!goesOn || !context.mounted) return;
+  }
   if (uid.isNotEmpty) {
     await OnboardingAccountState(
       ref.read(sharedPreferencesProvider),
@@ -112,29 +164,24 @@ class _IntentChoices extends ConsumerWidget {
     final store = ref.watch(onboardingPreauthDraftStoreProvider);
 
     Future<void> chooseBudget() async {
-      final draft = store.load();
-      await store.save(
-        draft
-            .withAnswer('intent', OnboardingIntent.makeBudget)
-            .copyWith(
-              intent: OnboardingIntent.makeBudget,
-              wantsStarterPockets: true,
-              planChoice: '',
-            ),
-      );
+      final draft = store
+          .load()
+          .withAnswer('intent', OnboardingIntent.makeBudget)
+          .copyWith(intent: OnboardingIntent.makeBudget);
+      if (draft.planChoice == OnboardingPlanChoice.saved) {
+        return finishOnboardingChoice(context, ref, draft);
+      }
+      await store.startBudget(draft);
       if (context.mounted) context.go(onboardingBudgetLocation);
     }
 
-    Future<void> chooseSplit() => finishOnboardingChoice(
+    Future<void> chooseSplit() => _startWithBudget(
       context,
       ref,
       store
           .load()
           .withAnswer('intent', OnboardingIntent.splitExpenses)
-          .copyWith(
-            intent: OnboardingIntent.splitExpenses,
-            wantsStarterPockets: false,
-          ),
+          .copyWith(intent: OnboardingIntent.splitExpenses),
     );
 
     Future<void> exploreDemo() async {
@@ -157,28 +204,20 @@ class _IntentChoices extends ConsumerWidget {
     }
 
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-cheering.png',
+      guide: MonekoGuide(
+        mood: MonekoMood.hello,
+        message: l10n.onboardingGuideHello,
+      ),
       title: l10n.onboardingIntentTitle,
-      body: l10n.onboardingIntentSubtitle,
-      trailing: isGuest
-          ? PlainAdaptiveButton(
-              onPressed: () => context.go('/login'),
-              child: Text(l10n.signIn),
-            )
-          : null,
       actions: [
         if (isGuest) ...[
           PlainAdaptiveButton(
             onPressed: () => unawaited(exploreDemo()),
             child: Text(l10n.onboardingExploreDemo),
           ),
-          Text(
-            l10n.onboardingExploreDemoHint,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: Theme.of(context).colorScheme.mutedForeground,
-            ),
+          PlainAdaptiveButton(
+            onPressed: () => context.go('/login'),
+            child: Text(l10n.onboardingIntroAlreadyHaveAccount),
           ),
         ] else
           PlainAdaptiveButton(
@@ -246,7 +285,7 @@ class _TrackChoices extends HookConsumerWidget {
     Future<void> choose(String action) async {
       if (currency.value.isEmpty && !await pickCurrency()) return;
       if (!context.mounted) return;
-      await finishOnboardingChoice(
+      await _startWithBudget(
         context,
         ref,
         store
@@ -256,15 +295,16 @@ class _TrackChoices extends HookConsumerWidget {
             .copyWith(
               intent: OnboardingIntent.trackSpending,
               firstAction: action,
-              wantsStarterPockets: false,
             ),
       );
     }
 
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-exploring.png',
+      guide: MonekoGuide(
+        mood: MonekoMood.track,
+        message: l10n.onboardingGuideTrack,
+      ),
       title: l10n.onboardingTrackTitle,
-      body: l10n.onboardingTrackSubtitle,
       onBack: onBack,
       children: [
         OnboardingChoiceTile(
@@ -321,7 +361,10 @@ class _JoinSpace extends HookConsumerWidget {
     }
 
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-invite.png',
+      guide: MonekoGuide(
+        mood: MonekoMood.join,
+        message: l10n.onboardingGuideJoin,
+      ),
       title: l10n.onboardingJoinTitle,
       body: l10n.onboardingJoinSubtitle,
       onBack: onBack,

@@ -20,6 +20,7 @@ import 'package:moneko/features/households/presentation/widgets/household_invite
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/data/onboarding_trial.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/moneko_guide.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_frame.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
@@ -140,12 +141,14 @@ class _GuestSignIn extends StatelessWidget {
     required this.title,
     required this.body,
     required this.onLeave,
+    this.guide,
     this.isReturning = false,
     this.children = const [],
   });
 
   final String title;
   final String body;
+  final MonekoGuide? guide;
   final Future<void> Function() onLeave;
 
   /// The user already has an account, so signing in comes first.
@@ -158,7 +161,8 @@ class _GuestSignIn extends StatelessWidget {
     void signIn() => context.go('/login');
     void register() => context.go('/register');
     return OnboardingPageFrame(
-      image: _inviteImage,
+      image: guide == null ? _inviteImage : null,
+      guide: guide,
       title: title,
       body: body,
       actions: [
@@ -240,6 +244,10 @@ class _GuestInvitation extends HookConsumerWidget {
         : null;
     final hasFailed = result.hasError || (response != null && preview == null);
     return _GuestSignIn(
+      guide: MonekoGuide(
+        mood: MonekoMood.invite,
+        message: l10n.onboardingGuideInvite,
+      ),
       title: l10n.spaceLinkGuestInviteTitle,
       body: l10n.spaceLinkGuestInviteBody,
       onLeave: onLeave,

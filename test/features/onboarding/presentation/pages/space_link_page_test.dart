@@ -292,7 +292,8 @@ void main() {
 
     testWidgets('sets up only an account confirmed empty', (tester) async {
       await harness.pump(tester);
-      expect(harness.location, onboardingPostLocation);
+      // The first page of the setup.
+      expect(harness.location, onboardingHeardAboutLocation);
     });
 
     testWidgets('never takes an unreadable account for a new one', (

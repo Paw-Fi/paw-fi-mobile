@@ -42,10 +42,14 @@ bool isBudgetDraftUnfinished(OnboardingPreauthDraftStore store) {
   return switch (draft.planChoice) {
     OnboardingPlanChoice.later => true,
     OnboardingPlanChoice.saved => false,
-    // A draft from before plans were confirmed was saved during its sync.
+    // Confirmed, but its save was cut off.
+    OnboardingPlanChoice.save => draft.hasPersonalPlan,
     _ =>
-      draft.intent == OnboardingIntent.makeBudget &&
-          !store.isSyncedForUser(store.uid),
+      draft.hasPersonalPlan &&
+          // An optional budget counts once it was made, not when it was offered.
+          (!draft.isBudgetPartOfPath || store.isPreauthCompleted()) &&
+          // Before plans were confirmed (version 7), the sync saved them.
+          !(draft.flowVersion < 7 && store.isSyncedForUser(store.uid)),
   };
 }
 
@@ -115,8 +119,19 @@ class HomeNextActionCard extends ConsumerWidget {
   ) async {
     switch (action) {
       case HomeNextAction.finishBudget:
+        // Whatever setup went on with, this is the user's own budget now.
+        final store = ref.read(onboardingPreauthDraftStoreProvider);
+        await store.save(
+          store.load().copyWith(
+            intent: OnboardingIntent.makeBudget,
+            wantsStarterPockets: true,
+          ),
+        );
+        if (!context.mounted) return;
         context.go(
-          ref.read(onboardingPreauthDraftStoreProvider).isPreauthCompleted()
+          // Only a save that was cut off goes on by itself. Any other plan is
+          // shown first, with the button that saves it.
+          store.isReadyToPrepare && store.load().isPlanToBeSaved
               ? onboardingPrepareLocation
               : onboardingBudgetLocation,
         );

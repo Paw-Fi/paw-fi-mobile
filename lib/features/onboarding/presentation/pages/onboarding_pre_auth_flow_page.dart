@@ -20,6 +20,7 @@ import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_question_steps.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/moneko_guide.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_frame.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/starter_plan_list.dart';
@@ -33,122 +34,80 @@ import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
-// The first two steps are the whole required path. The questions after them
-// are optional, refine the plan and return to it.
+// The plan comes last: its amount and its Pockets follow from the answers, so
+// it is only shown once every question has one.
 const _kStepCurrency = 0;
-const _kStepStarter = 1;
-const _kStepHousingSituation = 2;
-const _kStepBillSplit = 3;
-const _kStepSubscriptions = 4;
-const _kStepEatingOut = 5;
-const _kStepLifestyle = 6;
-const _kStepGoal = 7;
-const _kStepSavingsTarget = 8;
+const _kStepHousingSituation = 1;
+const _kStepBillSplit = 2;
+const _kStepSubscriptions = 3;
+const _kStepEatingOut = 4;
+const _kStepLifestyle = 5;
+const _kStepGoal = 6;
+const _kStepSavingsTarget = 7;
+const _kStepStarter = 8;
 const _kFirstQuestionStep = _kStepHousingSituation;
 const _kQuestionStepCount = 7;
-const _kTotalPreAuthSteps = 9;
-const _kMascotViewportHeight = 156.0;
-const _kMascotImageSize = 136.0;
 
-/// The picture above each step. Decorative, so screen readers skip it.
-const _kPreAuthMascots = <int, String>{
-  _kStepHousingSituation: 'lib/assets/mascots/moneko-box.png',
-  _kStepBillSplit: 'lib/assets/mascots/moneko-caring.png',
-  _kStepSubscriptions: 'lib/assets/mascots/moneko-idea.png',
-  _kStepEatingOut: 'lib/assets/mascots/moneko-boba.png',
-  _kStepLifestyle: 'lib/assets/mascots/moneko-exploring.png',
-  _kStepGoal: 'lib/assets/mascots/moneko-working.png',
-  _kStepSavingsTarget: 'lib/assets/mascots/moneko-saving.png',
-  _kStepCurrency: 'lib/assets/mascots/moneko-coin.png',
-  _kStepStarter: 'lib/assets/mascots/moneko-planning.png',
-};
-
-class _PreAuthMascot extends StatelessWidget {
-  const _PreAuthMascot({
-    required this.step,
-    required this.direction,
-  });
+/// What Moneko says about each step.
+class _StepGuide extends StatelessWidget {
+  const _StepGuide({required this.step, required this.intent});
 
   final int step;
-  final int direction;
+  final String intent;
 
   @override
   Widget build(BuildContext context) {
-    final mascot =
-        _kPreAuthMascots[step] ?? _kPreAuthMascots[_kStepHousingSituation]!;
-    final animationsDisabled = MediaQuery.of(context).disableAnimations;
-    final incomingOffset = Offset(0, direction > 0 ? 0.1 : -0.1);
-    final duration =
-        animationsDisabled ? Duration.zero : const Duration(milliseconds: 320);
-
-    return ExcludeSemantics(
-      child: SizedBox(
-        height: _kMascotViewportHeight,
-        child: AnimatedSwitcher(
-          duration: duration,
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            alignment: Alignment.center,
-            children: [
-              ...previousChildren,
-              if (currentChild != null) currentChild,
-            ],
-          ),
-          transitionBuilder: (child, animation) {
-            final curvedAnimation = animation.drive(
-              CurveTween(curve: Curves.easeOutCubic),
-            );
-            final position = curvedAnimation.drive(
-              Tween<Offset>(begin: incomingOffset, end: Offset.zero),
-            );
-            final scale = curvedAnimation.drive(
-              Tween<double>(begin: 0.94, end: 1.0),
-            );
-
-            return FadeTransition(
-              opacity: curvedAnimation,
-              child: SlideTransition(
-                position: position,
-                child: ScaleTransition(
-                  scale: scale,
-                  child: child,
-                ),
-              ),
-            );
-          },
-          child: Image.asset(
-            key: ValueKey(step),
-            mascot,
-            width: _kMascotImageSize,
-            height: _kMascotImageSize,
-            fit: BoxFit.contain,
-          ),
-        ),
+    final l10n = context.l10n;
+    final (mood, message) = switch (step) {
+      _kStepStarter => (MonekoMood.plan, l10n.onboardingGuidePlan),
+      _kStepHousingSituation => (MonekoMood.home, l10n.onboardingGuideHome),
+      _kStepBillSplit => (
+        MonekoMood.sharedBills,
+        l10n.onboardingGuideSharedBills,
+      ),
+      _kStepSubscriptions => (
+        MonekoMood.subscriptions,
+        l10n.onboardingGuideSubscriptions,
+      ),
+      _kStepEatingOut => (MonekoMood.eatingOut, l10n.onboardingGuideEatingOut),
+      _kStepLifestyle => (MonekoMood.lifestyle, l10n.onboardingGuideLifestyle),
+      _kStepGoal => (MonekoMood.goal, l10n.onboardingGuideGoal),
+      _kStepSavingsTarget => (MonekoMood.savings, l10n.onboardingGuideSavings),
+      _ => (
+        MonekoMood.budget,
+        switch (intent) {
+          OnboardingIntent.trackSpending => l10n.onboardingGuideTrackBudget,
+          OnboardingIntent.splitExpenses => l10n.onboardingGuideSplitBudget,
+          _ => l10n.onboardingGuideBudget,
+        },
+      ),
+    };
+    // Large type must leave room for the step itself.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.3,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: MonekoGuide(mood: mood, message: message),
       ),
     );
   }
 }
 
-/// Where a draft from an earlier version continues. Its answers still count;
-/// only the currency is needed to show the plan.
-int _migratePreauthStepIndex(OnboardingPreauthDraft draft) =>
-    draft.selectedCurrency.trim().isEmpty ? _kStepCurrency : _kStepStarter;
+/// The first question without an answer, or the plan once all have one.
+int _nextOpenStep(OnboardingPreauthDraft draft) {
+  final question = draft.openQuestion;
+  return question == null
+      ? _kStepStarter
+      : _kFirstQuestionStep + budgetQuestionIds.indexOf(question);
+}
+
+String _questionId(int step) => budgetQuestionIds[step - _kFirstQuestionStep];
 
 Set<int> _answeredSteps(OnboardingPreauthDraft draft) => {
-      for (final MapEntry(key: step, value: answer) in _kStepAnswers.entries)
-        if (draft.answers.containsKey(answer)) step,
-    };
-
-/// The answer each optional question stores.
-const _kStepAnswers = {
-  _kStepHousingSituation: 'housing',
-  _kStepBillSplit: 'bill_split',
-  _kStepSubscriptions: 'subscriptions',
-  _kStepEatingOut: 'eating_out',
-  _kStepLifestyle: 'lifestyle',
-  _kStepGoal: 'goal',
-  _kStepSavingsTarget: 'savings',
+  for (var step = _kFirstQuestionStep; step < _kStepStarter; step++)
+    if (draft.answers.containsKey(_questionId(step))) step,
 };
 
 class OnboardingPreAuthFlowPage extends HookConsumerWidget {
@@ -163,8 +122,12 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
     final draftState = useState(OnboardingPreauthDraft.initial());
     final answeredOptionSteps = useState<Set<int>>(<int>{});
     final isAutoAdvancing = useState(false);
-    final mascotDirection = useState(1);
-    const totalSteps = _kTotalPreAuthSteps;
+    final isMakingPlan = useState(false);
+    final making = useAnimationController(
+      duration: MonekoMakingPlan.duration,
+      // Otherwise it would only flash by without animations.
+      animationBehavior: AnimationBehavior.preserve,
+    );
 
     useEffect(() {
       final store = ref.read(onboardingPreauthDraftStoreProvider);
@@ -172,13 +135,14 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       if (draft.flowVersion < kOnboardingPreauthFlowVersion) {
         // Before version 5 the currency question came late and USD was only
         // its default.
-        final shouldResetCurrency = draft.flowVersion < 5 &&
+        final shouldResetCurrency =
+            draft.flowVersion < 5 &&
             draft.currentStep <= 5 &&
             draft.selectedCurrency.trim().toUpperCase() == 'USD';
         if (shouldResetCurrency) draft = draft.copyWith(selectedCurrency: '');
         draft = draft.copyWith(
           flowVersion: kOnboardingPreauthFlowVersion,
-          currentStep: _migratePreauthStepIndex(draft),
+          currentStep: _nextOpenStep(draft),
           wantsStarterPockets: true,
         );
         unawaited(store.save(draft));
@@ -186,15 +150,11 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       draftState.value = draft;
       final normalizedStep = draft.selectedCurrency.trim().isEmpty
           ? _kStepCurrency
-          : draft.currentStep.clamp(0, totalSteps - 1);
+          : draft.currentStep.clamp(0, _nextOpenStep(draft));
       currentPage.value = normalizedStep;
       answeredOptionSteps.value = _answeredSteps(draft);
       if (normalizedStep != draft.currentStep) {
-        unawaited(
-          store.save(
-            draft.copyWith(currentStep: normalizedStep),
-          ),
-        );
+        unawaited(store.save(draft.copyWith(currentStep: normalizedStep)));
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted || !pageController.hasClients) return;
@@ -203,6 +163,9 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       isLoaded.value = true;
       return null;
     }, const []);
+
+    // Read after the effect above, which loads the draft.
+    final isPartOfPath = draftState.value.isBudgetPartOfPath;
 
     Future<void> persistDraft(OnboardingPreauthDraft draft) async {
       if (!context.mounted) return;
@@ -238,13 +201,12 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       switch (currentPage.value) {
         case _kStepCurrency:
           context.go(onboardingIntentLocation);
-        case _kFirstQuestionStep:
-          unawaited(goToPage(_kStepStarter));
         default:
           unawaited(goToPage(currentPage.value - 1));
       }
     }
 
+    /// Shows the plan, or the first question it still needs.
     Future<void> showPlan() async {
       final preparedDraft = derivePreauthBudgetProfile(draftState.value);
       final recommendation = BudgetRecommender.recommend(
@@ -258,23 +220,47 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
           recommendedTemplateId: recommendation.recommendedTemplateId,
         ),
       );
-      await goToPage(_kStepStarter);
+      await goToPage(_nextOpenStep(draftState.value));
+    }
+
+    /// The last answer was given: Moneko makes the plan before it is shown.
+    Future<void> makePlan() async {
+      final step = _nextOpenStep(draftState.value);
+      try {
+        if (step == _kStepStarter) {
+          isMakingPlan.value = true;
+          // Someone who leaves meanwhile comes back to the plan.
+          await persistDraft(draftState.value.copyWith(currentStep: step));
+          await making.forward(from: 0);
+          if (!context.mounted) return;
+        }
+        await showPlan();
+      } finally {
+        if (context.mounted) isMakingPlan.value = false;
+      }
     }
 
     Future<void> next() async {
       switch (currentPage.value) {
-        case _kStepCurrency || _kStepSavingsTarget:
+        case _kStepCurrency:
           await showPlan();
+        case _kStepSavingsTarget:
+          await makePlan();
         case _kStepStarter:
           final isSignedIn = !ref.read(authProvider).isEmpty;
+          final draft = draftState.value;
           await finishOnboardingChoice(
             context,
             ref,
-            draftState.value.copyWith(
-              intent: OnboardingIntent.makeBudget,
+            draft.copyWith(
+              intent: isPartOfPath ? draft.intent : OnboardingIntent.makeBudget,
               wantsStarterPockets: true,
-              // A guest confirms after signing in, when saving is possible.
-              planChoice: isSignedIn ? OnboardingPlanChoice.save : '',
+              // A guest's plan is saved right after signing up, and a plan
+              // for a Space once that Space exists.
+              planChoice:
+                  isSignedIn && draft.intent != OnboardingIntent.splitExpenses
+                  ? OnboardingPlanChoice.save
+                  : '',
             ),
           );
         default:
@@ -283,17 +269,17 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
     }
 
     Future<void> trackInstead() => finishOnboardingChoice(
-          context,
-          ref,
-          draftState.value
-              .withAnswer('intent', OnboardingIntent.trackSpending)
-              .withAnswer('first_action', OnboardingFirstAction.addExpense)
-              .copyWith(
-                intent: OnboardingIntent.trackSpending,
-                firstAction: OnboardingFirstAction.addExpense,
-                wantsStarterPockets: false,
-              ),
-        );
+      context,
+      ref,
+      draftState.value
+          .withAnswer('intent', OnboardingIntent.trackSpending)
+          .withAnswer('first_action', OnboardingFirstAction.addExpense)
+          .copyWith(
+            intent: OnboardingIntent.trackSpending,
+            firstAction: OnboardingFirstAction.addExpense,
+            wantsStarterPockets: false,
+          ),
+    );
 
     Future<void> answerAndAdvance({
       required int stepIndex,
@@ -302,15 +288,15 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       VoidCallback? afterPersist,
     }) async {
       if (!context.mounted || isAutoAdvancing.value) return;
-      HapticFeedback.lightImpact();
-      markAnswered(stepIndex);
-      await persistDraft(
-        nextDraft.withAnswer(_kStepAnswers[stepIndex]!, selectedValue),
-      );
-      afterPersist?.call();
-      if (!context.mounted) return;
       isAutoAdvancing.value = true;
       try {
+        HapticFeedback.lightImpact();
+        markAnswered(stepIndex);
+        await persistDraft(
+          nextDraft.withAnswer(_questionId(stepIndex), selectedValue),
+        );
+        afterPersist?.call();
+        if (!context.mounted) return;
         await next();
       } finally {
         if (context.mounted) {
@@ -319,305 +305,361 @@ class OnboardingPreAuthFlowPage extends HookConsumerWidget {
       }
     }
 
-    final isQuestionStep = currentPage.value >= _kFirstQuestionStep;
+    final isQuestionStep =
+        currentPage.value != _kStepCurrency &&
+        currentPage.value != _kStepStarter;
+    final hasAllAnswers = _nextOpenStep(draftState.value) == _kStepStarter;
     final plan = derivePreauthBudgetProfile(draftState.value);
-    final hasBlockingRecommendation = currentPage.value == _kStepStarter &&
+    final hasBlockingRecommendation =
+        currentPage.value == _kStepStarter &&
         BudgetRecommender.recommend(context, plan).hasBlockingError;
 
     if (!isLoaded.value) {
       return StatusBarOverlayRegion(
-          child: AdaptiveScaffold(
-        body: OnboardingBackdrop(
-          child: Center(
-            child: CircularProgressIndicator(color: colorScheme.primary),
+        child: AdaptiveScaffold(
+          body: OnboardingBackdrop(
+            child: Center(
+              child: CircularProgressIndicator(color: colorScheme.primary),
+            ),
           ),
         ),
-      ));
+      );
     }
 
     return StatusBarOverlayRegion(
-        child: AdaptiveScaffold(
-      appBar: null,
-      body: OnboardingBackdrop(
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: goBack,
-                        tooltip: context.l10n.back,
-                        style: IconButton.styleFrom(
-                          backgroundColor: colorScheme.cardSurface,
+      child: AdaptiveScaffold(
+        appBar: null,
+        body: _MakingPlanOver(
+          making: isMakingPlan.value ? making : null,
+          child: OnboardingBackdrop(
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: goBack,
+                          tooltip: context.l10n.back,
+                          style: IconButton.styleFrom(
+                            backgroundColor: colorScheme.cardSurface,
+                          ),
+                          icon: Icon(
+                            Icons.arrow_back_rounded,
+                            size: 20,
+                            color: colorScheme.mutedForeground,
+                          ),
                         ),
-                        icon: Icon(
-                          Icons.arrow_back_rounded,
-                          size: 20,
-                          color: colorScheme.mutedForeground,
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: isQuestionStep
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value:
+                                        (currentPage.value -
+                                            _kFirstQuestionStep +
+                                            1) /
+                                        _kQuestionStepCount,
+                                    minHeight: 10,
+                                    backgroundColor: colorScheme.mutedForeground
+                                        .withValues(alpha: 0.25),
+                                    color: colorScheme.primary,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
                         ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: isQuestionStep
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(999),
-                                child: LinearProgressIndicator(
-                                  value: (currentPage.value -
-                                          _kFirstQuestionStep +
-                                          1) /
-                                      _kQuestionStepCount,
-                                  minHeight: 10,
-                                  backgroundColor: colorScheme.mutedForeground
-                                      .withValues(alpha: 0.25),
-                                  color: colorScheme.primary,
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: Column(
-                  children: [
-                    _PreAuthMascot(
-                      step: currentPage.value,
-                      direction: mascotDirection.value,
+                      ],
                     ),
-                    Expanded(
-                      child: PageView(
-                        controller: pageController,
-                        physics: const NeverScrollableScrollPhysics(),
-                        onPageChanged: (i) {
-                          mascotDirection.value =
-                              i >= currentPage.value ? 1 : -1;
-                          currentPage.value = i;
-                        },
-                        children: [
-                          _PreAuthCurrencyStep(
-                            selectedCurrency: draftState.value.selectedCurrency,
-                            monthlyAmount: draftState.value.hasTypedBudget
-                                ? draftState.value.monthlyBudget
-                                : 0,
-                            onChanged: (value) {
-                              unawaited(
-                                persistDraft(
-                                  draftState.value.withCurrency(value),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _StepGuide(
+                          step: currentPage.value,
+                          intent: draftState.value.intent,
+                        ),
+                        Expanded(
+                          child: PageView(
+                            controller: pageController,
+                            physics: const NeverScrollableScrollPhysics(),
+                            onPageChanged: (i) => currentPage.value = i,
+                            children: [
+                              _PreAuthCurrencyStep(
+                                selectedCurrency:
+                                    draftState.value.selectedCurrency,
+                                monthlyAmount: draftState.value.hasTypedBudget
+                                    ? draftState.value.monthlyBudget
+                                    : 0,
+                                onChanged: (value) {
+                                  unawaited(
+                                    persistDraft(
+                                      draftState.value.withCurrency(value),
+                                    ),
+                                  );
+                                },
+                                onAmountChanged: (value) => unawaited(
+                                  persistDraft(
+                                    draftState.value
+                                        .withAnswer(
+                                          'monthly_spending_limit',
+                                          budgetAnswerAmount(value),
+                                        )
+                                        .copyWith(monthlyBudget: value ?? 0),
+                                  ),
                                 ),
-                              );
-                            },
-                            onAmountChanged: (value) => unawaited(
-                              persistDraft(
-                                draftState.value
-                                    .withAnswer(
-                                      'monthly_spending_limit',
-                                      budgetAnswerAmount(value),
-                                    )
-                                    .copyWith(monthlyBudget: value ?? 0),
+                              ),
+                              _PreAuthLivingSituationStep(
+                                selectedLiving: draftState.value.housingType,
+                                hasAnswered: answeredOptionSteps.value.contains(
+                                  _kStepHousingSituation,
+                                ),
+                                onChanged: (living) {
+                                  final nextDraft = switch (living) {
+                                    'mortgage' => draftState.value.copyWith(
+                                      livingSituation: 'owning',
+                                      housingType: 'mortgage',
+                                    ),
+                                    'family_home' => draftState.value.copyWith(
+                                      livingSituation: 'family',
+                                      housingType: 'family_home',
+                                      householdProfile: 'family',
+                                    ),
+                                    'paid_off' => draftState.value.copyWith(
+                                      livingSituation: 'owning',
+                                      housingType: 'paid_off',
+                                    ),
+                                    _ => draftState.value.copyWith(
+                                      livingSituation: 'renting',
+                                      housingType: 'rent',
+                                    ),
+                                  };
+                                  unawaited(
+                                    answerAndAdvance(
+                                      stepIndex: _kStepHousingSituation,
+                                      nextDraft: nextDraft,
+                                      selectedValue: living,
+                                    ),
+                                  );
+                                },
+                              ),
+                              _PreAuthBillSplitStep(
+                                selectedFrequency:
+                                    draftState.value.billSplitFrequency,
+                                hasAnswered: answeredOptionSteps.value.contains(
+                                  _kStepBillSplit,
+                                ),
+                                onChanged: (value) {
+                                  final nextDraft = draftState.value.copyWith(
+                                    billSplitFrequency: value,
+                                    wantsSharedSpace: value != 'none',
+                                  );
+                                  unawaited(
+                                    answerAndAdvance(
+                                      stepIndex: _kStepBillSplit,
+                                      nextDraft: nextDraft,
+                                      selectedValue: value,
+                                    ),
+                                  );
+                                },
+                              ),
+                              _PreAuthSubscriptionsStep(
+                                selectedLevel:
+                                    draftState.value.subscriptionsLevel,
+                                hasAnswered: answeredOptionSteps.value.contains(
+                                  _kStepSubscriptions,
+                                ),
+                                onChanged: (value) {
+                                  final nextDraft = draftState.value.copyWith(
+                                    subscriptionsLevel: value,
+                                  );
+                                  unawaited(
+                                    answerAndAdvance(
+                                      stepIndex: _kStepSubscriptions,
+                                      nextDraft: nextDraft,
+                                      selectedValue: value,
+                                    ),
+                                  );
+                                },
+                              ),
+                              _PreAuthEatingOutStep(
+                                selectedFrequency:
+                                    draftState.value.eatingOutFrequency,
+                                hasAnswered: answeredOptionSteps.value.contains(
+                                  _kStepEatingOut,
+                                ),
+                                onChanged: (value) {
+                                  final nextDraft = draftState.value.copyWith(
+                                    eatingOutFrequency: value,
+                                  );
+                                  unawaited(
+                                    answerAndAdvance(
+                                      stepIndex: _kStepEatingOut,
+                                      nextDraft: nextDraft,
+                                      selectedValue: value,
+                                    ),
+                                  );
+                                },
+                              ),
+                              _PreAuthLifestyleStep(
+                                selectedLifestyle:
+                                    draftState.value.lifestyleFocus,
+                                hasAnswered: answeredOptionSteps.value.contains(
+                                  _kStepLifestyle,
+                                ),
+                                onLifestyleChanged: (value) {
+                                  final nextDraft = draftState.value.copyWith(
+                                    lifestyleFocus: value,
+                                  );
+                                  unawaited(
+                                    answerAndAdvance(
+                                      stepIndex: _kStepLifestyle,
+                                      nextDraft: nextDraft,
+                                      selectedValue: value,
+                                    ),
+                                  );
+                                },
+                              ),
+                              _PreAuthGoalStep(
+                                selectedGoal: draftState.value.primaryGoal,
+                                hasAnswered: answeredOptionSteps.value.contains(
+                                  _kStepGoal,
+                                ),
+                                onGoalChanged: (value) {
+                                  final nextDraft = draftState.value.copyWith(
+                                    primaryGoal: value,
+                                  );
+                                  unawaited(
+                                    answerAndAdvance(
+                                      stepIndex: _kStepGoal,
+                                      nextDraft: nextDraft,
+                                      selectedValue: value,
+                                    ),
+                                  );
+                                },
+                              ),
+                              _PreAuthSavingsTargetStep(
+                                selectedMode: draftState.value.savingsMode,
+                                hasAnswered: answeredOptionSteps.value.contains(
+                                  _kStepSavingsTarget,
+                                ),
+                                onChanged: (value) {
+                                  final nextDraft = draftState.value.copyWith(
+                                    savingsMode: value,
+                                    savingsAmount: 0,
+                                    savingsPercent: 0,
+                                  );
+                                  unawaited(
+                                    answerAndAdvance(
+                                      stepIndex: _kStepSavingsTarget,
+                                      nextDraft: nextDraft,
+                                      selectedValue: value,
+                                    ),
+                                  );
+                                },
+                              ),
+                              _PreAuthStarterStep(
+                                draft: draftState.value,
+                                onDraftChanged: (draft) =>
+                                    unawaited(persistDraft(draft)),
+                                onChangeAnswers: () =>
+                                    unawaited(goToPage(_kFirstQuestionStep)),
+                                onTrackInstead: isPartOfPath
+                                    ? null
+                                    : () => unawaited(trackInstead()),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (isQuestionStep) ...[
+                          // Only when changing the answers of a finished plan.
+                          if (hasAllAnswers && !isAutoAdvancing.value)
+                            PlainAdaptiveButton(
+                              onPressed: () => unawaited(showPlan()),
+                              child: Text(
+                                context.l10n.onboardingBudgetBackToPlan,
+                              ),
+                            ),
+                        ] else
+                          SizedBox(
+                            width: double.infinity,
+                            height:
+                                MediaQuery.textScalerOf(context).scale(16) > 20
+                                ? null
+                                : 52,
+                            child: PrimaryAdaptiveButton(
+                              onPressed:
+                                  draftState.value.selectedCurrency
+                                          .trim()
+                                          .isEmpty ||
+                                      hasBlockingRecommendation
+                                  ? null
+                                  : () => unawaited(next()),
+                              child: Text(
+                                currentPage.value == _kStepCurrency
+                                    ? hasAllAnswers
+                                          ? context.l10n.onboardingBudgetSeePlan
+                                          : context.l10n.continueAction
+                                    : ref.watch(authProvider).isEmpty ||
+                                          draftState.value.intent ==
+                                              OnboardingIntent.splitExpenses
+                                    ? context.l10n.continueAction
+                                    : context.l10n.onboardingConfirmPlanSave,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
-                          _PreAuthStarterStep(
-                            draft: draftState.value,
-                            onDraftChanged: (draft) =>
-                                unawaited(persistDraft(draft)),
-                            onImprove: () =>
-                                unawaited(goToPage(_kFirstQuestionStep)),
-                            onTrackInstead: () => unawaited(trackInstead()),
-                          ),
-                          _PreAuthLivingSituationStep(
-                            selectedLiving: draftState.value.housingType,
-                            hasAnswered: answeredOptionSteps.value
-                                .contains(_kStepHousingSituation),
-                            onChanged: (living) {
-                              final nextDraft = switch (living) {
-                                'mortgage' => draftState.value.copyWith(
-                                    livingSituation: 'owning',
-                                    housingType: 'mortgage',
-                                  ),
-                                'family_home' => draftState.value.copyWith(
-                                    livingSituation: 'family',
-                                    housingType: 'family_home',
-                                    householdProfile: 'family',
-                                  ),
-                                'paid_off' => draftState.value.copyWith(
-                                    livingSituation: 'owning',
-                                    housingType: 'paid_off',
-                                  ),
-                                _ => draftState.value.copyWith(
-                                    livingSituation: 'renting',
-                                    housingType: 'rent',
-                                  ),
-                              };
-                              unawaited(
-                                answerAndAdvance(
-                                  stepIndex: _kStepHousingSituation,
-                                  nextDraft: nextDraft,
-                                  selectedValue: living,
-                                ),
-                              );
-                            },
-                          ),
-                          _PreAuthBillSplitStep(
-                            selectedFrequency:
-                                draftState.value.billSplitFrequency,
-                            hasAnswered: answeredOptionSteps.value
-                                .contains(_kStepBillSplit),
-                            onChanged: (value) {
-                              final nextDraft = draftState.value.copyWith(
-                                billSplitFrequency: value,
-                                wantsSharedSpace: value != 'none',
-                              );
-                              unawaited(
-                                answerAndAdvance(
-                                  stepIndex: _kStepBillSplit,
-                                  nextDraft: nextDraft,
-                                  selectedValue: value,
-                                ),
-                              );
-                            },
-                          ),
-                          _PreAuthSubscriptionsStep(
-                            selectedLevel: draftState.value.subscriptionsLevel,
-                            hasAnswered: answeredOptionSteps.value
-                                .contains(_kStepSubscriptions),
-                            onChanged: (value) {
-                              final nextDraft = draftState.value.copyWith(
-                                subscriptionsLevel: value,
-                              );
-                              unawaited(
-                                answerAndAdvance(
-                                  stepIndex: _kStepSubscriptions,
-                                  nextDraft: nextDraft,
-                                  selectedValue: value,
-                                ),
-                              );
-                            },
-                          ),
-                          _PreAuthEatingOutStep(
-                            selectedFrequency:
-                                draftState.value.eatingOutFrequency,
-                            hasAnswered: answeredOptionSteps.value
-                                .contains(_kStepEatingOut),
-                            onChanged: (value) {
-                              final nextDraft = draftState.value.copyWith(
-                                eatingOutFrequency: value,
-                              );
-                              unawaited(
-                                answerAndAdvance(
-                                  stepIndex: _kStepEatingOut,
-                                  nextDraft: nextDraft,
-                                  selectedValue: value,
-                                ),
-                              );
-                            },
-                          ),
-                          _PreAuthLifestyleStep(
-                            selectedLifestyle: draftState.value.lifestyleFocus,
-                            hasAnswered: answeredOptionSteps.value
-                                .contains(_kStepLifestyle),
-                            onLifestyleChanged: (value) {
-                              final nextDraft = draftState.value.copyWith(
-                                lifestyleFocus: value,
-                              );
-                              unawaited(
-                                answerAndAdvance(
-                                  stepIndex: _kStepLifestyle,
-                                  nextDraft: nextDraft,
-                                  selectedValue: value,
-                                ),
-                              );
-                            },
-                          ),
-                          _PreAuthGoalStep(
-                            selectedGoal: draftState.value.primaryGoal,
-                            hasAnswered:
-                                answeredOptionSteps.value.contains(_kStepGoal),
-                            onGoalChanged: (value) {
-                              final nextDraft = draftState.value.copyWith(
-                                primaryGoal: value,
-                              );
-                              unawaited(
-                                answerAndAdvance(
-                                  stepIndex: _kStepGoal,
-                                  nextDraft: nextDraft,
-                                  selectedValue: value,
-                                ),
-                              );
-                            },
-                          ),
-                          _PreAuthSavingsTargetStep(
-                            selectedMode: draftState.value.savingsMode,
-                            hasAnswered: answeredOptionSteps.value
-                                .contains(_kStepSavingsTarget),
-                            onChanged: (value) {
-                              final nextDraft = draftState.value.copyWith(
-                                savingsMode: value,
-                                savingsAmount: 0,
-                                savingsPercent: 0,
-                              );
-                              unawaited(
-                                answerAndAdvance(
-                                  stepIndex: _kStepSavingsTarget,
-                                  nextDraft: nextDraft,
-                                  selectedValue: value,
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
+                        const SizedBox(height: 8),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (isQuestionStep)
-                      PlainAdaptiveButton(
-                        onPressed: () => unawaited(showPlan()),
-                        child: Text(context.l10n.onboardingBudgetBackToPlan),
-                      )
-                    else
-                      SizedBox(
-                        width: double.infinity,
-                        height: MediaQuery.textScalerOf(context).scale(16) > 20
-                            ? null
-                            : 52,
-                        child: PrimaryAdaptiveButton(
-                          onPressed: draftState.value.selectedCurrency
-                                      .trim()
-                                      .isEmpty ||
-                                  hasBlockingRecommendation
-                              ? null
-                              : () => unawaited(next()),
-                          child: Text(
-                            currentPage.value == _kStepCurrency
-                                ? context.l10n.onboardingBudgetSeePlan
-                                : ref.watch(authProvider).isEmpty
-                                    ? context.l10n.continueAction
-                                    : context.l10n.onboardingConfirmPlanSave,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
-    ));
+    );
+  }
+}
+
+/// Covers [child] while the plan is being made, and fades out over the plan.
+class _MakingPlanOver extends StatelessWidget {
+  const _MakingPlanOver({required this.making, required this.child});
+
+  /// Null when no plan is being made.
+  final Animation<double>? making;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final making = this.making;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 300),
+          child: making == null
+              ? const SizedBox.shrink()
+              : MonekoMakingPlan(progress: making),
+        ),
+      ],
+    );
   }
 }
 
@@ -625,11 +667,11 @@ OnboardingQuestionStep _sharedQuestionStep(int index) =>
     onboardingSharedQuestionSteps[index];
 
 List<(String label, String value)> _sharedQuestionOptions(
-        BuildContext context, int index) =>
-    _sharedQuestionStep(index)
-        .options
-        .map((option) => (option.getLabel(context), option.value))
-        .toList(growable: false);
+  BuildContext context,
+  int index,
+) => _sharedQuestionStep(index).options
+    .map((option) => (option.getLabel(context), option.value))
+    .toList(growable: false);
 
 class _PreAuthHelpFocusStep extends StatelessWidget {
   const _PreAuthHelpFocusStep({
@@ -875,18 +917,17 @@ class _PreAuthBudgetStep extends HookWidget {
           const SizedBox(height: 10),
           Text(
             context.l10n.onboardingPreAuthBudgetSubtitle,
-            style: TextStyle(
-              fontSize: 14,
-              color: colorScheme.mutedForeground,
-            ),
+            style: TextStyle(fontSize: 14, color: colorScheme.mutedForeground),
           ),
           const SizedBox(height: 24),
           GestureDetector(
             onTap: () async {
               final symbol = resolveCurrencySymbol('USD');
               final header = Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: colorScheme.brightness == Brightness.dark
                       ? Colors.white.withValues(alpha: 0.05)
@@ -1050,8 +1091,9 @@ class _PreAuthHousingStep extends HookWidget {
             if (housingType != 'not_sure')
               TextField(
                 controller: controller,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
                   labelText: context.l10n.monthlyHousingAmount,
@@ -1129,8 +1171,9 @@ class _PreAuthUtilitiesStep extends HookWidget {
             if (utilitiesKnown)
               TextField(
                 controller: controller,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
                   labelText: context.l10n.monthlyUtilitiesAmount,
@@ -1163,8 +1206,9 @@ class _PreAuthDebtStep extends HookWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final controller = useTextEditingController(
-      text:
-          debtMinimumPayments > 0 ? debtMinimumPayments.toStringAsFixed(0) : '',
+      text: debtMinimumPayments > 0
+          ? debtMinimumPayments.toStringAsFixed(0)
+          : '',
     );
 
     return Padding(
@@ -1186,8 +1230,10 @@ class _PreAuthDebtStep extends HookWidget {
             onTap: () async {
               final symbol = resolveCurrencySymbol('USD');
               final header = Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: colorScheme.brightness == Brightness.dark
                       ? Colors.white.withValues(alpha: 0.05)
@@ -1342,8 +1388,9 @@ class _PreAuthSavingsStep extends HookWidget {
             if (savingsMode == 'amount')
               TextField(
                 controller: amountController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
                   labelText: context.l10n.amount,
@@ -1359,8 +1406,9 @@ class _PreAuthSavingsStep extends HookWidget {
             if (savingsMode == 'percent')
               TextField(
                 controller: percentController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
                   labelText: context.l10n.onboardingQuestionSavingsPercent,
@@ -1625,15 +1673,17 @@ class _PreAuthStarterStep extends StatelessWidget {
   const _PreAuthStarterStep({
     required this.draft,
     required this.onDraftChanged,
-    required this.onImprove,
+    required this.onChangeAnswers,
     required this.onTrackInstead,
   });
 
   /// The user's answers, without anything derived from them.
   final OnboardingPreauthDraft draft;
   final ValueChanged<OnboardingPreauthDraft> onDraftChanged;
-  final VoidCallback onImprove;
-  final VoidCallback onTrackInstead;
+  final VoidCallback onChangeAnswers;
+
+  /// Null when the budget belongs to a path that was already chosen.
+  final VoidCallback? onTrackInstead;
 
   @override
   Widget build(BuildContext context) {
@@ -1647,20 +1697,12 @@ class _PreAuthStarterStep extends StatelessWidget {
     final isOneCategory = draft.starterCategory.isNotEmpty;
 
     Future<void> editAmount() async {
-      final amount = await showBudgetAmountDialog(
+      final edited = await editPlanAmount(
         context,
-        initialAmount: plan.totalBudget,
+        draft: draft,
+        currentAmount: plan.totalBudget,
       );
-      if (amount == null) return;
-      onDraftChanged(
-        isOneCategory
-            ? draft
-                .withAnswer('starter_category_limit', budgetAnswerAmount(amount))
-                .copyWith(starterCategoryAmount: amount)
-            : draft
-                .withAnswer('monthly_spending_limit', budgetAnswerAmount(amount))
-                .copyWith(monthlyBudget: amount),
-      );
+      if (edited != null) onDraftChanged(edited);
     }
 
     Future<void> pickCategory() async {
@@ -1686,11 +1728,11 @@ class _PreAuthStarterStep extends StatelessWidget {
     }
 
     void useFullPlan() => onDraftChanged(
-          draft
-              .withAnswer('starter_category', null)
-              .withAnswer('starter_category_limit', null)
-              .copyWith(starterCategory: '', starterCategoryAmount: 0),
-        );
+      draft
+          .withAnswer('starter_category', null)
+          .withAnswer('starter_category_limit', null)
+          .copyWith(starterCategory: '', starterCategoryAmount: 0),
+    );
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -1723,10 +1765,11 @@ class _PreAuthStarterStep extends StatelessWidget {
             onPressed: () => unawaited(editAmount()),
             child: Text(l10n.onboardingBudgetChangeAmount),
           ),
-          PlainAdaptiveButton(
-            onPressed: onTrackInstead,
-            child: Text(l10n.onboardingBudgetTrackInstead),
-          ),
+          if (onTrackInstead != null)
+            PlainAdaptiveButton(
+              onPressed: onTrackInstead,
+              child: Text(l10n.onboardingBudgetTrackInstead),
+            ),
           const SizedBox(height: 12),
         ] else ...[
           if (!isOneCategory)
@@ -1743,9 +1786,8 @@ class _PreAuthStarterStep extends StatelessWidget {
         if (!isOneCategory)
           OnboardingChoiceTile(
             icon: Icons.tune_rounded,
-            label: l10n.onboardingBudgetImprove,
-            hint: l10n.onboardingBudgetImproveHint,
-            onTap: onImprove,
+            label: l10n.onboardingBudgetChangeAnswers,
+            onTap: onChangeAnswers,
           ),
         OnboardingChoiceTile(
           icon: isOneCategory

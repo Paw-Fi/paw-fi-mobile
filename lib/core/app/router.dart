@@ -24,6 +24,7 @@ import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.d
 import 'package:moneko/features/onboarding/presentation/pages/account_check_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_flow_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_first_run_page.dart';
+import 'package:moneko/features/onboarding/presentation/pages/onboarding_heard_about_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intro_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_username_page.dart';
@@ -431,6 +432,9 @@ GoRouter router(RouterRef ref) {
           if (stage == 'save_budget') {
             return const OnboardingSaveBudgetPage();
           }
+          if (stage == 'heard_about') {
+            return const OnboardingHeardAboutPage();
+          }
           if (stage == 'prepare') {
             return const OnboardingAccountPreparingPage();
           }
@@ -560,6 +564,12 @@ GoRouter router(RouterRef ref) {
           if (home == spaceLinkLocation || home == accountCheckLocation) {
             return state.matchedLocation == home ? null : home;
           }
+          // Asked before anything else of the setup, and only once.
+          if (home == onboardingHeardAboutLocation) {
+            return isOnOnboardingPage && onboardingStage == 'heard_about'
+                ? null
+                : home;
+          }
           if (isOnAuthPage ||
               state.matchedLocation == spaceLinkLocation ||
               state.matchedLocation == accountCheckLocation) {
@@ -570,7 +580,9 @@ GoRouter router(RouterRef ref) {
             return switch (onboardingStage) {
               // A plan can be finished at any time, also from Home.
               'pre' => null,
-              'prepare' when draft.isPreauthCompleted() => null,
+              'prepare' when draft.isReadyToPrepare => null,
+              'prepare' when draft.isPreauthCompleted() =>
+                onboardingBudgetLocation,
               _ when account.isCompleted => dashboardLocation,
               null => null,
               'post' when home != onboardingPrepareLocation => null,

@@ -1,5 +1,8 @@
+import 'dart:ui' show instantiateImageCodec;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -19,11 +22,14 @@ import 'package:moneko/features/onboarding/data/logged_expense_sync.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_feedback.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
+import 'package:moneko/features/onboarding/domain/onboarding_budget_sync_service.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_first_run_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intro_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_post_auth_flow_actions.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_pre_auth_flow_page.dart';
+import 'package:moneko/features/onboarding/presentation/pages/onboarding_question_steps.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/moneko_guide.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
@@ -188,6 +194,39 @@ OnboardingPreauthDraft _draft(String intent, {String firstAction = ''}) =>
           selectedCurrency: 'EUR',
         );
 
+/// Opens at the plan, with every question answered.
+OnboardingPreauthDraft _answered(OnboardingPreauthDraft draft) =>
+    {
+      'housing': 'rent',
+      'bill_split': 'none',
+      'subscriptions': 'few',
+      'eating_out': 'sometimes',
+      'lifestyle': 'commuter',
+      'goal': 'balanced',
+      'savings': 'not_sure',
+    }.entries.fold(
+      draft.copyWith(
+        currentStep: 8,
+        housingType: 'rent',
+        lifestyleFocus: 'commuter',
+      ),
+      (draft, answer) => draft.withAnswer(answer.key, answer.value),
+    );
+
+/// Goes from the currency through every question to the plan.
+Future<void> _answerQuestions(WidgetTester tester) async {
+  final context = tester.element(find.byType(OnboardingPreAuthFlowPage));
+  final l10n = AppLocalizations.of(context)!;
+  await _tap(tester, find.text(l10n.continueAction));
+  for (final question in onboardingSharedQuestionSteps) {
+    expect(find.text(question.getTitle(context)), findsOneWidget);
+    expect(find.text(l10n.onboardingBudgetBackToPlan), findsNothing);
+    expect(find.text(l10n.onboardingBudgetPlanTitle), findsNothing);
+    await _tap(tester, find.text(question.options.first.getLabel(context)));
+  }
+  expect(find.text(l10n.onboardingBudgetPlanTitle), findsOneWidget);
+}
+
 void main() {
   // The test font draws every letter as a full square, so what fits here fits
   // on a real phone.
@@ -229,11 +268,38 @@ void main() {
       expect(find.text(l10n.onboardingIntentTitle), findsOneWidget);
 
       final budget = _draft(OnboardingIntent.makeBudget);
+      for (final message in [
+        l10n.onboardingGuideReadyTrack,
+        l10n.onboardingGuideReadyImport,
+        l10n.onboardingGuideReadySplit,
+        l10n.onboardingGuideReadyBudget,
+        l10n.onboardingGuideReadySplitBudget,
+      ]) {
+        showMonekoReaction(
+          tester.element(find.text(l10n.onboardingIntentTitle)),
+          mood: MonekoMood.readyTrack,
+          message: message,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsOneWidget);
+        await _tap(tester, find.text(l10n.onboardingGuideGo));
+        expect(find.text(message), findsNothing);
+      }
+
       await open(onboardingBudgetLocation, draft: budget);
+      expect(find.text(l10n.onboardingGuideBudget), findsOneWidget);
       expect(find.text(l10n.onboardingBudgetSetupTitle), findsOneWidget);
-      await _tap(tester, find.text(l10n.onboardingBudgetSeePlan));
-      expect(find.text(l10n.onboardingBudgetPlanTitle), findsOneWidget);
+      await _answerQuestions(tester);
       expect(find.text(l10n.onboardingConfirmPlanSave), findsOneWidget);
+
+      for (final (intent, message) in [
+        (OnboardingIntent.trackSpending, l10n.onboardingGuideTrackBudget),
+        (OnboardingIntent.splitExpenses, l10n.onboardingGuideSplitBudget),
+      ]) {
+        await open(onboardingBudgetLocation, draft: _draft(intent));
+        expect(find.text(message), findsOneWidget);
+        expect(find.text(l10n.skipForNow), findsNothing);
+      }
 
       await open(
         onboardingPostLocation,
@@ -353,7 +419,7 @@ void main() {
         'Share costs and see who owes what',
         'Join a Shared Space',
         'Open an invitation or a Space you already joined',
-        'Uses sample data, not yours',
+        'I already have an account',
       ]) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
@@ -363,19 +429,91 @@ void main() {
       expect(prefs.getString(kPreviewExitRouteKey), onboardingIntentLocation);
     });
 
-    testWidgets('leads a guest who splits expenses to an account', (
+    testWidgets('a guest who splits expenses sets a budget first', (
       tester,
     ) async {
-      await _pump(
+      final prefs = await _pump(
         tester,
         user: AppUser.empty,
         location: onboardingIntentLocation,
+        draft: _draft(''),
       );
+      final store = container.read(onboardingPreauthDraftStoreProvider);
       await _tap(tester, find.text('Split expenses with someone'));
+      expect(find.text('Set your monthly budget'), findsOneWidget);
+      expect(
+        find.textContaining('a budget for your Shared Space'),
+        findsOneWidget,
+      );
+      expect(find.text('Skip for now'), findsNothing);
+      expect(guestLocation(prefs, spaceLink: null), onboardingBudgetLocation);
+
+      await _answerQuestions(tester);
+      await _tap(tester, find.text('Continue'));
+      expect(
+        find.textContaining('Your shared budget looks great!'),
+        findsOneWidget,
+      );
+      // Turning back keeps the page and decides nothing.
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Continue'), findsOneWidget);
+      expect(store.isPreauthCompleted(), isFalse);
+
+      await _tap(tester, find.text('Continue'));
+      await _tap(tester, find.text("Let's go!"));
       expect(find.text('stage save_budget'), findsOneWidget);
-      final draft = container.read(onboardingPreauthDraftStoreProvider).load();
-      expect(draft.intent, OnboardingIntent.splitExpenses);
-      expect(draft.wantsStarterPockets, isFalse);
+      expect(store.load().intent, OnboardingIntent.splitExpenses);
+      expect(store.load().hasPlan, isTrue);
+    });
+
+    testWidgets('keeps the path when its budget is made', (tester) async {
+      for (final (intent, message) in [
+        (OnboardingIntent.splitExpenses, 'Your shared budget looks great!'),
+        (OnboardingIntent.trackSpending, 'Your plan looks great!'),
+      ]) {
+        await _pump(
+          tester,
+          user: AppUser.empty,
+          location: onboardingBudgetLocation,
+          draft: _draft(intent),
+        );
+        await _answerQuestions(tester);
+        expect(find.text('Skip for now'), findsNothing);
+        await _tap(tester, find.text('Continue'));
+        expect(find.textContaining(message), findsOneWidget);
+        await _tap(tester, find.text("Let's go!"));
+        final draft = container
+            .read(onboardingPreauthDraftStoreProvider)
+            .load();
+        expect(draft.intent, intent);
+        expect(draft.hasPlan, isTrue);
+        expect(draft.planChoice, isEmpty);
+        expect(draft.hasPersonalPlan, intent == OnboardingIntent.trackSpending);
+      }
+    });
+
+    testWidgets('tracking asks for a budget, once', (tester) async {
+      Future<void> chooseToTrack(String planChoice) async {
+        await _pump(
+          tester,
+          location: onboardingIntentLocation,
+          draft: _draft('').copyWith(planChoice: planChoice),
+        );
+        await _tap(tester, find.text('Track my spending'));
+        await _tap(tester, find.text('Add an expense'));
+      }
+
+      await chooseToTrack('');
+      expect(find.textContaining("let's set a budget"), findsOneWidget);
+      await _answerQuestions(tester);
+      await _tap(tester, find.text('Save my budget'));
+      expect(find.text('stage prepare'), findsOneWidget);
+      final store = container.read(onboardingPreauthDraftStoreProvider);
+      expect(store.load().planChoice, OnboardingPlanChoice.save);
+
+      await chooseToTrack(OnboardingPlanChoice.saved);
+      expect(find.text('stage prepare'), findsOneWidget);
     });
 
     testWidgets('joining opens a link and never creates a Space', (
@@ -421,6 +559,20 @@ void main() {
       );
     });
 
+    testWidgets('a signed-in user is not asked to create an account', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        location: onboardingIntentLocation,
+        draft: _draft(''),
+      );
+      await _tap(tester, find.text('Split expenses with someone'));
+      await _answerQuestions(tester);
+      await _tap(tester, find.text('Continue'));
+      expect(find.text('stage prepare'), findsOneWidget);
+    });
+
     testWidgets('a signed-in user may enter without choosing', (tester) async {
       final prefs = await _pump(tester);
       await _tap(tester, find.text('Do this later'));
@@ -445,8 +597,53 @@ void main() {
     });
   });
 
+  group('Moneko', () {
+    const message = 'Hello there, friend!';
+    Future<void> speak(WidgetTester tester, {bool isStill = false}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: isStill),
+              child: const Scaffold(
+                body: MonekoGuide(mood: MonekoMood.hello, message: message),
+              ),
+            ),
+          ),
+        );
+    String said(WidgetTester tester) =>
+        (tester.widget<Text>(find.text(message)).textSpan! as TextSpan).text!;
+
+    for (final mood in MonekoMood.values) {
+      test('is animated as ${mood.name}', () async {
+        final picture = await rootBundle.load(mood.image);
+        final codec = await instantiateImageCodec(picture.buffer.asUint8List());
+        expect(codec.frameCount, greaterThan(1));
+        expect(codec.repetitionCount, -1);
+      });
+    }
+
+    testWidgets('says the message letter by letter', (tester) async {
+      await speak(tester);
+      expect(said(tester), isEmpty);
+      final size = tester.getSize(find.text(message));
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(said(tester), isNotEmpty);
+      expect(said(tester), isNot(message));
+      expect(message, startsWith(said(tester)));
+      await tester.pumpAndSettle();
+      expect(said(tester), message);
+      // The bubble had its final size from the start.
+      expect(tester.getSize(find.text(message)), size);
+    });
+
+    testWidgets('says everything at once without animations', (tester) async {
+      await speak(tester, isStill: true);
+      expect(said(tester), message);
+    });
+  });
+
   group('making a budget', () {
-    testWidgets('needs only a currency and labels its amount an estimate', (
+    testWidgets('asks every question and builds the plan from the answers', (
       tester,
     ) async {
       await _pump(
@@ -455,16 +652,70 @@ void main() {
         location: onboardingBudgetLocation,
         draft: _draft(OnboardingIntent.makeBudget),
       );
-      await _tap(tester, find.text('See my plan'));
+      await _answerQuestions(tester);
       expect(find.text('Your starting plan'), findsOneWidget);
       expect(find.textContaining('This amount is an estimate'), findsOneWidget);
-      expect(find.text('€2,000'), findsOneWidget);
+      // A student with a mortgage: less than the usual 2,000.
+      expect(find.text('€1,250'), findsOneWidget);
       await _tap(tester, find.text('Continue'));
+      expect(find.textContaining('Your plan looks great!'), findsOneWidget);
+      await _tap(tester, find.text("Let's go!"));
       expect(find.text('stage save_budget'), findsOneWidget);
       final draft = container.read(onboardingPreauthDraftStoreProvider).load();
-      // A guest has not agreed to save anything yet.
+      // Decided once there is an account to save it to.
       expect(draft.planChoice, isEmpty);
-      expect(draft.finalAnswers, {'intent': 'make_budget', 'currency': 'EUR'});
+      expect(draft.finalAnswers, {
+        'intent': 'make_budget',
+        'currency': 'EUR',
+        'housing': 'mortgage',
+        'bill_split': 'often',
+        'subscriptions': 'many',
+        'eating_out': 'often',
+        'lifestyle': 'student',
+        'goal': 'balanced',
+        'savings': 'amount',
+      });
+    });
+
+    testWidgets('Moneko makes the plan before it is shown', (tester) async {
+      await _pump(
+        tester,
+        user: AppUser.empty,
+        location: onboardingBudgetLocation,
+        draft: _answered(
+          _draft(OnboardingIntent.makeBudget),
+        ).withAnswer('savings', null).copyWith(currentStep: 7),
+      );
+      final last = onboardingSharedQuestionSteps.last.options.first;
+      final context = tester.element(find.byType(OnboardingPreAuthFlowPage));
+      await tester.tap(find.text(last.getLabel(context)));
+      final semantics = tester.ensureSemantics();
+      final sentences = [
+        'Let me look at your answers...',
+        'Picking the right Pockets for you...',
+        'Now the amounts... almost done!',
+      ];
+      for (final (index, wait) in [500, 1500, 1500].indexed) {
+        await tester.pump();
+        await tester.pump(Duration(milliseconds: wait));
+        await tester.pump();
+        expect(find.text('Making your plan'), findsOneWidget);
+        // The other two only hold their place, unseen and unread.
+        for (final (other, sentence) in sentences.indexed) {
+          expect(
+            find.bySemanticsLabel(sentence),
+            other == index ? findsOneWidget : findsNothing,
+          );
+        }
+        expect(find.text('Your starting plan'), findsNothing);
+      }
+      semantics.dispose();
+      // Leaving the app now comes back to the plan.
+      final store = container.read(onboardingPreauthDraftStoreProvider);
+      expect(store.load().currentStep, 8);
+      await tester.pumpAndSettle();
+      expect(find.text('Making your plan'), findsNothing);
+      expect(find.text('Your starting plan'), findsOneWidget);
     });
 
     testWidgets('can start with one category', (tester) async {
@@ -472,7 +723,7 @@ void main() {
         tester,
         user: AppUser.empty,
         location: onboardingBudgetLocation,
-        draft: _draft(OnboardingIntent.makeBudget).copyWith(currentStep: 1),
+        draft: _answered(_draft(OnboardingIntent.makeBudget)),
       );
       await _tap(tester, find.text('Start with one category'));
       await _tap(tester, find.text('Groceries').last);
@@ -489,10 +740,9 @@ void main() {
         tester,
         user: AppUser.empty,
         location: onboardingBudgetLocation,
-        draft: _draft(OnboardingIntent.makeBudget)
+        draft: _answered(_draft(OnboardingIntent.makeBudget))
             .withAnswer('monthly_spending_limit', 500)
             .copyWith(
-              currentStep: 1,
               monthlyBudget: 500,
               housingType: 'rent',
               housingPayment: 900,
@@ -500,24 +750,59 @@ void main() {
       );
       expect(find.textContaining('higher than this amount'), findsOneWidget);
       await _tap(tester, find.text('Track my spending instead'));
+      await _tap(tester, find.text("Let's go!"));
       final draft = container.read(onboardingPreauthDraftStoreProvider).load();
       expect(draft.intent, OnboardingIntent.trackSpending);
       expect(draft.wantsStarterPockets, isFalse);
       expect(find.text('stage save_budget'), findsOneWidget);
     });
 
-    testWidgets('the questions are optional and can be left at any point', (
+    testWidgets('a plan without all its answers continues at the open one', (
       tester,
     ) async {
+      final complete = _answered(_draft(OnboardingIntent.makeBudget));
+      for (final (draft, title) in [
+        (complete.withAnswer('eating_out', null), 'How often do you eat out?'),
+        // The plan was step 1 while the questions were optional.
+        (
+          _draft(
+            OnboardingIntent.makeBudget,
+          ).copyWith(currentStep: 1, flowVersion: 7),
+          "What's your housing situation?",
+        ),
+      ]) {
+        await _pump(
+          tester,
+          user: AppUser.empty,
+          location: onboardingBudgetLocation,
+          draft: draft,
+        );
+        expect(find.text('Your starting plan'), findsNothing);
+        expect(find.text(title), findsOneWidget);
+        expect(find.text('Back to my plan'), findsNothing);
+      }
+    });
+
+    testWidgets('its answers can be changed from the plan', (tester) async {
       await _pump(
         tester,
         user: AppUser.empty,
         location: onboardingBudgetLocation,
-        draft: _draft(OnboardingIntent.makeBudget).copyWith(currentStep: 1),
+        draft: _answered(_draft(OnboardingIntent.makeBudget)),
       );
-      await _tap(tester, find.text('Answer a few questions'));
+      expect(find.text('€2,000'), findsOneWidget);
+      await _tap(tester, find.text('Change my answers'));
+      await _tap(
+        tester,
+        find.text(
+          onboardingSharedQuestionSteps.first.options.first.getLabel(
+            tester.element(find.byType(OnboardingPreAuthFlowPage)),
+          ),
+        ),
+      );
       await _tap(tester, find.text('Back to my plan'));
       expect(find.text('Your starting plan'), findsOneWidget);
+      expect(find.text('€2,100'), findsOneWidget);
     });
   });
 
@@ -675,6 +960,86 @@ void main() {
         expect(find.text('Create a Shared Space'), findsOneWidget);
       },
     );
+
+    group('a budget made to split expenses', () {
+      Future<List<String>> openSpace(
+        WidgetTester tester, {
+        bool hasPlan = true,
+        List<Object> failures = const [],
+      }) async {
+        final written = <String>[];
+        final waiting = [...failures];
+        await _pump(
+          tester,
+          draft: _draft(
+            OnboardingIntent.splitExpenses,
+          ).copyWith(wantsStarterPockets: hasPlan),
+          overrides: [
+            onboardingSharedSpacesProvider.overrideWithValue(
+              (_) async => [_space('s1', 'Casa Família')],
+            ),
+            onboardingOpenSpaceProvider.overrideWithValue((_, __) async {}),
+            onboardingSpaceBudgetWriterProvider.overrideWithValue((
+              _, {
+              required spaceId,
+              required currency,
+              required plan,
+            }) async {
+              if (waiting.isNotEmpty) throw waiting.removeAt(0);
+              written.add('$spaceId $currency ${plan.totalBudget}');
+              return StarterBudgetOutcome.created;
+            }),
+          ],
+        );
+        await _tap(tester, find.text('Casa Família'));
+        return written;
+      }
+
+      OnboardingPreauthDraft stored() =>
+          container.read(onboardingPreauthDraftStoreProvider).load();
+
+      testWidgets('is saved to that Space without asking', (tester) async {
+        final written = await openSpace(tester);
+        expect(written, ['s1 EUR 2000.0']);
+        expect(stored().planChoice, OnboardingPlanChoice.saved);
+        expect(find.text('Your Space is ready'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('can be sent again after a failure', (tester) async {
+        final written = await openSpace(
+          tester,
+          failures: [StateError('offline')],
+        );
+        expect(written, isEmpty);
+        expect(stored().planChoice, isEmpty);
+        expect(find.text('Your Space is ready'), findsNothing);
+
+        await _tap(tester, find.text('Try again'));
+        expect(written, ['s1 EUR 2000.0']);
+        expect(stored().planChoice, OnboardingPlanChoice.saved);
+        expect(find.text('Your Space is ready'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('can be left out after a failure', (tester) async {
+        final written = await openSpace(
+          tester,
+          failures: [StateError('offline')],
+        );
+        await _tap(tester, find.text('Not now'));
+        expect(written, isEmpty);
+        expect(stored().hasPlan, isFalse);
+        expect(find.text('Your Space is ready'), findsOneWidget);
+      });
+
+      testWidgets('is not saved when there is none', (tester) async {
+        await openSpace(tester, hasPlan: false);
+        expect(find.text('Your Space is ready'), findsOneWidget);
+      });
+    });
   });
 
   group('feedback', () {
@@ -698,16 +1063,17 @@ void main() {
         .copyWith(planChoice: OnboardingPlanChoice.saved);
     Finder star(int n) => find.byKey(ValueKey('onboarding-star-$n'));
 
-    testWidgets('starts without a rating and Skip records nothing', (
-      tester,
-    ) async {
+    testWidgets('starts without a rating and needs one', (tester) async {
       final prefs = await _pump(tester, draft: saved, overrides: overrides);
       expect(find.byIcon(Icons.star_rounded), findsNothing);
       expect(find.text('It took too long'), findsNothing);
+      expect(find.text('Skip'), findsNothing);
       await _tap(tester, find.text('Send feedback'));
       expect(sent, isEmpty);
-      await _tap(tester, find.text('Skip'));
-      expect(sent, isEmpty);
+      expect(_location, onboardingPostLocation);
+      await _tap(tester, star(5));
+      await _tap(tester, find.text('Send feedback'));
+      expect(sent.single.$2['rating'], 5);
       expect(_location, '/dashboard');
       expect(prefs.getBool('onboarding_completed:u1'), isTrue);
       // The budget's own result.
@@ -766,6 +1132,19 @@ void main() {
       expect(sent, hasLength(2));
       expect(sent[0].$1, sent[1].$1);
       expect(_location, '/dashboard');
+    });
+
+    testWidgets('a rating that cannot be sent keeps nobody out of the app', (
+      tester,
+    ) async {
+      isOnline = false;
+      final prefs = await _pump(tester, draft: saved, overrides: overrides);
+      await _tap(tester, star(5));
+      await _tap(tester, find.text('Send feedback'));
+      await _tap(tester, find.text('Skip'));
+      expect(sent, hasLength(1));
+      expect(_location, '/dashboard');
+      expect(prefs.getBool('onboarding_completed:u1'), isTrue);
     });
 
     testWidgets('offers the reason of the path the user took', (tester) async {

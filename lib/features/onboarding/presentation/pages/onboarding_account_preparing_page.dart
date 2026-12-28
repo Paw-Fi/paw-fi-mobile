@@ -12,6 +12,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/util/logger.dart';
 import 'package:moneko/core/utils/financial_period.dart';
@@ -30,8 +31,6 @@ import 'package:moneko/features/onboarding/domain/onboarding_account_sync_policy
 import 'package:moneko/features/onboarding/domain/onboarding_budget_sync_service.dart';
 import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
-import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_frame.dart';
-import 'package:moneko/features/onboarding/presentation/widgets/starter_plan_list.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
@@ -40,7 +39,6 @@ import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sh
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/animated_pulsing_icon.dart';
 import 'package:moneko/shared/widgets/preparation_loading_view.dart';
-import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/shimmering_text.dart';
 import 'package:moneko/shared/widgets/trial_welcome_dialog.dart';
@@ -133,20 +131,31 @@ class _ExistingAccountState {
     required this.hasBudgetEnvelopes,
     required this.hasHouseholdMembership,
     required this.hasSubscriptionData,
-  });
+    required this.hasWallet,
+  }) : isRead = true;
 
   const _ExistingAccountState.safeFallback()
       : hasExpenses = true,
         hasBudgetAmounts = true,
         hasBudgetEnvelopes = true,
         hasHouseholdMembership = true,
-        hasSubscriptionData = false;
+        hasSubscriptionData = false,
+        hasWallet = false,
+        isRead = false;
 
   final bool hasExpenses;
   final bool hasBudgetAmounts;
   final bool hasBudgetEnvelopes;
   final bool hasHouseholdMembership;
   final bool hasSubscriptionData;
+
+  /// One the user made; it counts as data like in the account check.
+  final bool hasWallet;
+
+  /// False when the account could not be read.
+  final bool isRead;
+
+  bool get isEmpty => isRead && !hasMeaningfulData && !hasWallet;
 
   bool get hasMeaningfulData => hasMeaningfulOnboardingData(
         hasExpenses: hasExpenses,
@@ -180,23 +189,15 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
     final completionCopy =
         useState<OnboardingSubscriptionCompletionCopy?>(null);
     final didStart = useState(false);
-    final isPrimaryActionEnabled = isDone.value || setupError.value != null;
     final isGrantingOnboardingTrial = useRef(false);
     final initialDraft = useMemoized(
       () => ref.read(onboardingPreauthDraftStoreProvider).load(),
     );
-    final isPlanConfirmed = useState(
-      initialDraft.planChoice == OnboardingPlanChoice.save,
-    );
-    // A plan is written only after the user confirmed it on this account.
-    final isAskingAboutPlan = useState(
-      autoStart &&
-          initialDraft.intent == OnboardingIntent.makeBudget &&
-          initialDraft.wantsStarterPockets &&
-          initialDraft.planChoice != OnboardingPlanChoice.save &&
-          initialDraft.planChoice != OnboardingPlanChoice.saved,
-    );
-    final hasKeptPockets = useState(false);
+    // A plan made before sign-up is saved without asking again.
+    final isNewPlan =
+        initialDraft.hasPersonalPlan && initialDraft.planChoice.isEmpty;
+    final savesPlan =
+        isNewPlan || initialDraft.planChoice == OnboardingPlanChoice.save;
 
     Future<void> applyCurrencyDefaults({
       required String fallbackUserId,
@@ -305,6 +306,13 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
               .eq('user_id', userId)
               .limit(1)
               .maybeSingle(),
+          supabase
+              .from('accounts')
+              .select('id')
+              .eq('user_id', userId)
+              .eq('is_system', false)
+              .limit(1)
+              .maybeSingle(),
         ]);
 
         return _ExistingAccountState(
@@ -313,6 +321,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
           hasBudgetEnvelopes: checks[2] != null,
           hasHouseholdMembership: checks[3] != null,
           hasSubscriptionData: checks[4] != null,
+          hasWallet: checks[5] != null,
         );
       } catch (_) {
         return const _ExistingAccountState.safeFallback();
@@ -601,7 +610,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
       }
 
       final store = ref.read(onboardingPreauthDraftStoreProvider);
-      final draft = store.load();
+      var draft = store.load();
       final prefs = ref.read(sharedPreferencesProvider);
       final now = DateTime.now();
       final budgetSyncScope =
@@ -619,11 +628,44 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
           ),
         ),
       );
+      void failToRetry(String error) {
+        setProgressState(
+          progressValue: 0.1,
+          label: l10n.onboardingPreparingProgressErrorRetry,
+          done: false,
+        );
+        setupError.value = error;
+        didStart.value = false;
+      }
+
       late final _ExistingAccountState existingState;
       late final bool hasRequiredSubscription;
       try {
         existingState = await loadExistingAccountState(user.uid);
         if (!context.mounted) return;
+        if (isNewPlan && draft.planChoice.isEmpty) {
+          if (!existingState.isRead) {
+            // Nothing is decided about an account that could not be read.
+            failToRetry('account_read_failed');
+            return;
+          }
+          final plan = BudgetRecommender.recommend(
+            context,
+            derivePreauthBudgetProfile(draft),
+          );
+          if (!existingState.isEmpty ||
+              plan.hasBlockingError ||
+              draft.selectedCurrency.isEmpty) {
+            // Only a new account's own plan is saved by itself. Any other is
+            // shown first, with the button that saves it.
+            context.go(onboardingBudgetLocation);
+            return;
+          }
+          // Stored first, so a save that is cut off is still made later.
+          draft = draft.copyWith(planChoice: OnboardingPlanChoice.save);
+          await store.save(draft);
+          if (!context.mounted) return;
+        }
         hasRequiredSubscription = await ensureOnboardingSubscription(
           userId: user.uid,
           existingState: existingState,
@@ -634,23 +676,15 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
       }
       if (!context.mounted) return;
       if (!hasRequiredSubscription) {
-        setProgressState(
-          progressValue: 0.1,
-          label: l10n.onboardingPreparingProgressErrorRetry,
-          done: false,
-        );
-        setupError.value = 'subscription_setup_failed';
-        didStart.value = false;
+        failToRetry('subscription_setup_failed');
         return;
       }
       final hasExistingData = existingState.hasMeaningfulData;
       final shouldRunOnboardingPrep = !wasAlreadySynced ||
           !hasExistingData ||
           draft.planChoice == OnboardingPlanChoice.save;
-      final shouldApplyStarterSync =
-          draft.intent == OnboardingIntent.makeBudget &&
-              draft.wantsStarterPockets &&
-              draft.planChoice == OnboardingPlanChoice.save;
+      // A plan for a Shared Space waits until that Space exists.
+      final shouldApplyStarterSync = draft.isPlanToBeSaved;
 
       setProgressState(
         label: l10n.onboardingPreparingProgressSavingPreferences,
@@ -794,6 +828,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
 
       final preparedDraft = derivePreauthBudgetProfile(draft);
       int? expectedPocketCount;
+      var hasKeptPockets = false;
 
       try {
         final recommendation =
@@ -830,10 +865,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
             totalBudget: recommendation.totalBudget,
             pockets: recommendation.pockets,
           );
-          if (context.mounted) {
-            hasKeptPockets.value =
-                outcome == StarterBudgetOutcome.keptExisting;
-          }
+          hasKeptPockets = outcome == StarterBudgetOutcome.keptExisting;
           if (!context.mounted) return;
 
           if (createdHouseholdId != null && createdHouseholdId.isNotEmpty) {
@@ -943,6 +975,13 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
         details: ref.read(subscriptionManagementProvider).knownDetails,
       );
       completionCopy.value = doneCopy;
+      if (shouldApplyStarterSync) {
+        if (hasKeptPockets) {
+          AppToast.info(context, l10n.onboardingBudgetKeptBody);
+        } else {
+          AppToast.success(context, l10n.onboardingBudgetSavedTitle);
+        }
+      }
 
       setProgressState(
         progressValue: 1.0,
@@ -952,30 +991,27 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
     }
 
     useEffect(() {
-      if (!autoStart || isAskingAboutPlan.value) {
-        return null;
-      }
-      unawaited(runSync());
+      if (autoStart) unawaited(runSync());
       return null;
-    }, [autoStart, isAskingAboutPlan.value]);
+    }, [autoStart]);
 
     void continueSetup() {
       if (!context.mounted) return;
-      if (isPlanConfirmed.value && setupError.value == null) {
+      if (savesPlan && setupError.value == null) {
         ref.read(mainShellTabIndexProvider.notifier).state = 2;
       }
       // An account that already uses the app goes on to its dashboard.
       context.go(onboardingPostLocation);
     }
 
-    // Only a saved budget and a restored subscription are worth a stop.
+    // Only a restored subscription is worth a stop.
+    final subscription =
+        ref.read(subscriptionManagementProvider).knownDetails?.subscription;
+    final hasNews = isDone.value &&
+        (subscription?.isSubscribed ?? false) &&
+        (subscription?.provider == 'app_store' ||
+            subscription?.appStoreInAppOwnershipType != null);
     useEffect(() {
-      final subscription =
-          ref.read(subscriptionManagementProvider).knownDetails?.subscription;
-      final hasNews = isPlanConfirmed.value ||
-          ((subscription?.isSubscribed ?? false) &&
-              (subscription?.provider == 'app_store' ||
-                  subscription?.appStoreInAppOwnershipType != null));
       if (!isDone.value || hasNews) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) => continueSetup());
       return null;
@@ -992,47 +1028,18 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
       }
     }
 
-    if (isAskingAboutPlan.value) {
-      Future<void> decide(String planChoice) async {
-        final store = ref.read(onboardingPreauthDraftStoreProvider);
-        await store.save(store.load().copyWith(planChoice: planChoice));
-        if (!context.mounted) return;
-        isPlanConfirmed.value = planChoice == OnboardingPlanChoice.save;
-        isAskingAboutPlan.value = false;
-      }
-
-      return _ConfirmPlan(
-        draft: initialDraft,
-        onSave: () => unawaited(decide(OnboardingPlanChoice.save)),
-        onEdit: () => context.go(onboardingBudgetLocation),
-        onLater: () => unawaited(decide(OnboardingPlanChoice.later)),
-      );
-    }
-
-    final isLoading = setupError.value == null && !isDone.value;
-    final hasBudgetResult = isDone.value && isPlanConfirmed.value;
+    final isPrimaryActionEnabled = hasNews || setupError.value != null;
+    final isLoading = !isPrimaryActionEnabled;
     final title = setupError.value != null
         ? context.l10n.onboardingPreparingTitleError
-        : hasBudgetResult
-            ? hasKeptPockets.value
-                ? context.l10n.onboardingBudgetKeptTitle
-                : context.l10n.onboardingBudgetSavedTitle
-            : isDone.value
-                ? completionCopy.value?.title ??
-                    context.l10n.onboardingPreparingTitleDone
-                : context.l10n.onboardingPreparingTitleLoading;
+        : completionCopy.value?.title ??
+            context.l10n.onboardingPreparingTitleDone;
     final body = setupError.value != null
         ? (setupError.value == 'budget_validation_failed'
             ? context.l10n.onboardingPreparingBodyErrorDashboard
             : context.l10n.onboardingPreparingBodyErrorRetry)
-        : hasBudgetResult
-            ? hasKeptPockets.value
-                ? context.l10n.onboardingBudgetKeptBody
-                : context.l10n.onboardingBudgetSavedBody
-            : isDone.value
-                ? completionCopy.value?.body ??
-                    context.l10n.onboardingPreparingBodyDone
-                : context.l10n.onboardingPreparingBodyLoading;
+        : completionCopy.value?.body ??
+            context.l10n.onboardingPreparingBodyDone;
 
     return StatusBarOverlayRegion(
       child: AdaptiveScaffold(
@@ -1148,63 +1155,6 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// The plan made before sign-in, shown once more on the account it would be
-/// saved to.
-class _ConfirmPlan extends StatelessWidget {
-  const _ConfirmPlan({
-    required this.draft,
-    required this.onSave,
-    required this.onEdit,
-    required this.onLater,
-  });
-
-  final OnboardingPreauthDraft draft;
-  final VoidCallback onSave;
-  final VoidCallback onEdit;
-  final VoidCallback onLater;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final plan = BudgetRecommender.recommend(
-      context,
-      derivePreauthBudgetProfile(draft),
-    );
-    return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-planning.png',
-      title: l10n.onboardingConfirmPlanTitle,
-      body: l10n.onboardingConfirmPlanBody,
-      actions: [
-        PrimaryAdaptiveButton(
-          onPressed: plan.hasBlockingError || draft.selectedCurrency.isEmpty
-              ? null
-              : onSave,
-          child: Text(l10n.onboardingConfirmPlanSave),
-        ),
-        const SizedBox(height: 10),
-        PrimaryAdaptiveButton.outlined(
-          onPressed: onEdit,
-          child: Text(l10n.onboardingConfirmPlanEdit),
-        ),
-        PlainAdaptiveButton(
-          onPressed: onLater,
-          child: Text(l10n.onboardingConfirmPlanLater),
-        ),
-      ],
-      children: [
-        StarterPlanList(
-          plan: plan,
-          currency: draft.selectedCurrency,
-          isEstimate: !draft.hasTypedPlanAmount,
-        ),
-        OnboardingInlineError(
-          message: plan.hasBlockingError ? l10n.onboardingBudgetTooLow : null,
-        ),
-      ],
     );
   }
 }

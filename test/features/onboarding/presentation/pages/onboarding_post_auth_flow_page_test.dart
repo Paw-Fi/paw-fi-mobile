@@ -233,6 +233,7 @@ void main() {
       (tester) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('onboarding_account_new:u1', true);
+    await prefs.setString('onboarding_heard_about:u1', 'sent');
     await prefs.setBool('onboarding_preauth_completed', true);
     await prefs.setBool('onboarding_preauth_synced:u1', true);
     await _pumpPage(tester, prefs: prefs, useProductionRedirect: true);
@@ -308,6 +309,7 @@ void main() {
         (tester) async {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('onboarding_account_new:u1', true);
+      await prefs.setString('onboarding_heard_about:u1', 'sent');
     await prefs.setBool('onboarding_preauth_completed', true);
       await prefs.setBool('onboarding_preauth_synced:u1', true);
       await _pumpPage(tester, prefs: prefs, useProductionRedirect: true);
@@ -328,6 +330,7 @@ void main() {
       (tester) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('onboarding_account_new:u1', true);
+    await prefs.setString('onboarding_heard_about:u1', 'sent');
     await prefs.setBool('onboarding_preauth_completed', true);
     await prefs.setBool('onboarding_preauth_synced:u1', true);
     await _pumpPage(tester, prefs: prefs, useProductionRedirect: true);

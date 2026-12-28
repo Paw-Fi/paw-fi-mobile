@@ -79,6 +79,7 @@ import 'package:moneko/core/navigation/widgets/trial_reminder_banner.dart';
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 import 'package:moneko/shared/widgets/reconcile_progress_bar.dart';
 import 'package:moneko/shared/widgets/trial_welcome_dialog.dart';
+import 'package:moneko/features/onboarding/data/onboarding_heard_about.dart';
 import 'package:moneko/features/profile/presentation/widgets/username_prompt_dialog.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/shared/widgets/notification_dot_indicator.dart';
@@ -1040,6 +1041,11 @@ class MainShell extends HookConsumerWidget {
       final key = trialWelcomePendingKey(auth.uid);
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          unawaited(
+            sendHeardAbout(ProviderScope.containerOf(context, listen: false)),
+          );
+        }
         unawaited(() async {
           if (!context.mounted) return;
           final pending = prefs.getBool(key) ?? false;

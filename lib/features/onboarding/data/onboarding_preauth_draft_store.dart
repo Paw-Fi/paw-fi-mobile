@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 
-const kOnboardingPreauthFlowVersion = 7;
+const kOnboardingPreauthFlowVersion = 8;
 
 /// What the user came to do. Stored, routed on and sent with feedback.
 abstract final class OnboardingIntent {
@@ -32,6 +32,17 @@ abstract final class OnboardingPlanChoice {
   /// Written to the account, or left out because it already had Pockets.
   static const saved = 'saved';
 }
+
+/// The answers every plan is made from, in the order they are asked.
+const budgetQuestionIds = [
+  'housing',
+  'bill_split',
+  'subscriptions',
+  'eating_out',
+  'lifestyle',
+  'goal',
+  'savings',
+];
 
 const _kPreauthDraftKey = 'onboarding_preauth_draft_v2';
 const _kPreauthCompletedKey = 'onboarding_preauth_completed';
@@ -144,6 +155,42 @@ class OnboardingPreauthDraft {
   /// One of [OnboardingPlanChoice]; empty until the user decides.
   final String planChoice;
 
+  /// These paths set a budget first, before their own first action.
+  bool get isBudgetPartOfPath =>
+      intent == OnboardingIntent.trackSpending ||
+      intent == OnboardingIntent.splitExpenses;
+
+  /// This draft holds a budget, and it was not left out.
+  bool get hasPlan =>
+      wantsStarterPockets &&
+      (intent == OnboardingIntent.makeBudget || isBudgetPartOfPath);
+
+  /// The budget questions are where this draft continues until it is finished.
+  bool get isMakingBudget =>
+      intent == OnboardingIntent.makeBudget || hasPlan;
+
+  /// The plan is for the user alone. One made to split expenses is for the
+  /// Shared Space and must never be saved as a personal budget.
+  bool get hasPersonalPlan =>
+      hasPlan && intent != OnboardingIntent.splitExpenses;
+
+  /// The user confirmed the plan, and it is not saved yet.
+  bool get isPlanToBeSaved =>
+      hasPersonalPlan && planChoice == OnboardingPlanChoice.save;
+
+  /// The first of [budgetQuestionIds] without an answer, or null.
+  String? get openQuestion => budgetQuestionIds
+      .where((question) => !answers.containsKey(question))
+      .firstOrNull;
+
+  /// The plan still needs answers before it can be confirmed. One from an
+  /// earlier version, which did not ask every question, can be like this.
+  bool get isPlanOpen =>
+      hasPlan &&
+      openQuestion != null &&
+      planChoice != OnboardingPlanChoice.save &&
+      planChoice != OnboardingPlanChoice.saved;
+
   bool get hasTypedBudget => answers.containsKey('monthly_spending_limit');
 
   /// The amount of the plan as it stands is the user's own, not an estimate.
@@ -154,13 +201,13 @@ class OnboardingPreauthDraft {
   /// The answers that led to the path the user finished, for feedback. What
   /// was entered for a plan they left behind is not one of them.
   Map<String, Object> get finalAnswers {
-    final isBudget = intent == OnboardingIntent.makeBudget;
+    final isBudget = isMakingBudget;
     return {
       if (intent.isNotEmpty) 'intent': intent,
       for (final MapEntry(:key, :value) in answers.entries)
         if (switch (key) {
           'intent' => false,
-          'currency' => intent != OnboardingIntent.splitExpenses,
+          'currency' => isBudget || intent != OnboardingIntent.splitExpenses,
           'first_action' => intent == OnboardingIntent.trackSpending,
           'monthly_spending_limit' => isBudget && starterCategory.isEmpty,
           'starter_category_limit' => isBudget && starterCategory.isNotEmpty,
@@ -527,7 +574,16 @@ class OnboardingPreauthDraftStore {
 
   bool isPreauthCompleted() => _prefs.getBool(_completedKey) ?? false;
 
+  /// Where a finished choice continues once someone is signed in.
+  bool get isReadyToPrepare => isPreauthCompleted() && !load().isPlanOpen;
+
   Future<void> markPreauthCompleted() => _prefs.setBool(_completedKey, true);
+
+  /// Starts making the budget of [draft], whatever was finished before.
+  Future<void> startBudget(OnboardingPreauthDraft draft) async {
+    await _prefs.remove(_completedKey);
+    await save(draft.copyWith(wantsStarterPockets: true, planChoice: ''));
+  }
 
   bool isSyncedForUser(String uid) =>
       _prefs.getBool('$_kPreauthSyncedPrefix$uid') ?? false;

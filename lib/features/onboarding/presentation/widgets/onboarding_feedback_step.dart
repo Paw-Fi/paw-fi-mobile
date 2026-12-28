@@ -19,7 +19,8 @@ import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 const onboardingFeedbackReasonMaxLength = 2000;
 
-/// The last first-run screen. Skipping it records nothing.
+/// The last first-run screen. It needs a rating; only one that could not be
+/// sent can be skipped, so nobody is kept out of the app.
 class OnboardingFeedbackStep extends HookConsumerWidget {
   const OnboardingFeedbackStep({super.key, required this.onDone});
 
@@ -105,10 +106,11 @@ class OnboardingFeedbackStep extends HookConsumerWidget {
             hasFailed.value ? l10n.retry : l10n.onboardingFeedbackSend,
           ),
         ),
-        PlainAdaptiveButton(
-          onPressed: isSending.value ? null : () => unawaited(onDone()),
-          child: Text(l10n.skip),
-        ),
+        if (hasFailed.value)
+          PlainAdaptiveButton(
+            onPressed: () => unawaited(onDone()),
+            child: Text(l10n.skip),
+          ),
       ],
       children: [
         OnboardingStarRating(rating: rating.value, onRated: rate),

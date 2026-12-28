@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/features/onboarding/data/onboarding_heard_about.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 
 const _completedPrefix = 'onboarding_completed:';
@@ -127,6 +128,7 @@ const onboardingIntroLocation = '/onboarding?stage=intro';
 const onboardingIntentLocation = '/onboarding';
 const onboardingBudgetLocation = '/onboarding?stage=pre';
 const onboardingCreateAccountLocation = '/onboarding?stage=save_budget';
+const onboardingHeardAboutLocation = '/onboarding?stage=heard_about';
 const onboardingPrepareLocation = '/onboarding?stage=prepare';
 const onboardingPostLocation = '/onboarding?stage=post';
 const dashboardLocation = '/dashboard';
@@ -148,13 +150,19 @@ String signedInLocation(
   }
   if (account.hasEntered) return dashboardLocation;
   if (!account.isConfirmedNew) return accountCheckLocation;
+  if (!OnboardingHeardAbout(prefs, uid).isAnswered) {
+    return onboardingHeardAboutLocation;
+  }
   final draft = OnboardingPreauthDraftStore(prefs, uid: uid);
-  if (draft.isPreauthCompleted() && !draft.isSyncedForUser(uid)) {
-    return onboardingPrepareLocation;
+  // A budget the user confirmed is still written when its save was cut off.
+  if (draft.isPreauthCompleted() &&
+      (!draft.isSyncedForUser(uid) || draft.load().isPlanToBeSaved)) {
+    return draft.isReadyToPrepare
+        ? onboardingPrepareLocation
+        : onboardingBudgetLocation;
   }
   // A guest who signed in halfway through the budget continues there.
-  return !draft.isPreauthCompleted() &&
-          draft.load().intent == OnboardingIntent.makeBudget
+  return !draft.isPreauthCompleted() && draft.load().isMakingBudget
       ? onboardingBudgetLocation
       : onboardingPostLocation;
 }
@@ -167,8 +175,8 @@ String guestLocation(
 }) {
   if (spaceLink != null) return spaceLinkLocation;
   final store = OnboardingPreauthDraftStore(prefs);
-  if (store.isPreauthCompleted()) return onboardingCreateAccountLocation;
-  if (store.load().intent == OnboardingIntent.makeBudget) {
+  if (store.isReadyToPrepare) return onboardingCreateAccountLocation;
+  if (store.load().isMakingBudget) {
     return onboardingBudgetLocation;
   }
   return prefs.getBool(_introSeenKey) ?? false

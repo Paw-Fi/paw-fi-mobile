@@ -11935,9 +11935,6 @@ class AppLocalizationsTh extends AppLocalizations {
   String get onboardingIntentTitle => 'คุณอยากใช้ Moneko ทำอะไร?';
 
   @override
-  String get onboardingIntentSubtitle => 'เลือกหนึ่งอย่างเพื่อเริ่มต้น อย่างอื่นยังใช้ได้เสมอ';
-
-  @override
   String get onboardingIntentBudget => 'ตั้งงบประมาณ';
 
   @override
@@ -11965,13 +11962,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get onboardingExploreDemo => 'ลองดูเดโม';
 
   @override
-  String get onboardingExploreDemoHint => 'ใช้ข้อมูลตัวอย่าง ไม่ใช่ข้อมูลของคุณ';
-
-  @override
   String get onboardingTrackTitle => 'คุณอยากเริ่มแบบไหน?';
-
-  @override
-  String get onboardingTrackSubtitle => 'อีกแบบหนึ่งจะทำเมื่อไหร่ก็ได้';
 
   @override
   String get onboardingTrackAddHint => 'พิมพ์ พูด หรือถ่ายรูป';
@@ -12079,10 +12070,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get onboardingBudgetPocketsNote => 'การแบ่งเงินในแต่ละพ็อกเก็ตเป็นเพียงคำแนะนำ คุณแก้ไขภายหลังได้';
 
   @override
-  String get onboardingBudgetImprove => 'ตอบคำถามสั้นๆ';
-
-  @override
-  String get onboardingBudgetImproveHint => 'ปรับแผนให้เข้ากับชีวิตคุณ ใช้เวลาไม่ถึงนาที';
+  String get onboardingBudgetChangeAnswers => 'เปลี่ยนคำตอบของฉัน';
 
   @override
   String get onboardingBudgetOneCategory => 'เริ่มจากหมวดหมู่เดียว';
@@ -12109,28 +12097,13 @@ class AppLocalizationsTh extends AppLocalizations {
   String get onboardingBudgetBackToPlan => 'กลับไปที่แผนของฉัน';
 
   @override
-  String get onboardingConfirmPlanTitle => 'บันทึกงบนี้ไหม?';
-
-  @override
-  String get onboardingConfirmPlanBody => 'จะยังไม่บันทึกอะไรจนกว่าคุณจะยืนยัน';
-
-  @override
   String get onboardingConfirmPlanSave => 'บันทึกงบของฉัน';
-
-  @override
-  String get onboardingConfirmPlanEdit => 'แก้ไข';
 
   @override
   String get onboardingConfirmPlanLater => 'ไว้ก่อน';
 
   @override
   String get onboardingBudgetSavedTitle => 'บันทึกงบของคุณแล้ว';
-
-  @override
-  String get onboardingBudgetSavedBody => 'คุณเปลี่ยนพ็อกเก็ตไหนก็ได้ทุกเมื่อที่ต้องการ';
-
-  @override
-  String get onboardingBudgetKeptTitle => 'พ็อกเก็ตของคุณไม่เปลี่ยนแปลง';
 
   @override
   String get onboardingBudgetKeptBody => 'คุณมีพ็อกเก็ตสำหรับเดือนนี้อยู่แล้ว เราจึงเก็บไว้ตามเดิม';
@@ -12152,9 +12125,6 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get onboardingAccountSplitBody => 'จากนั้นตั้งชื่อสเปซแล้วชวนใครสักคน';
-
-  @override
-  String get onboardingHeardAboutLink => 'บอกเราว่าคุณรู้จัก Moneko ได้อย่างไร';
 
   @override
   String get onboardingFirstExpenseTitle => 'เพิ่มรายจ่ายแรกของคุณ';
@@ -13076,4 +13046,85 @@ class AppLocalizationsTh extends AppLocalizations {
   String importSourceName(Object app) {
     return 'แหล่งที่มา: $app';
   }
+
+  @override
+  String get onboardingGuideHello => 'สวัสดี เราคือ Moneko! เลือกสิ่งที่อยากทำก่อนได้เลย ที่เหลือค่อยทำทีหลัง';
+
+  @override
+  String get onboardingGuideTrack => 'ความคิดดีเลย! เลือกสักอย่างเพื่อเริ่ม อีกอย่างทำเมื่อไหร่ก็ได้';
+
+  @override
+  String get onboardingGuideJoin => 'เย้ ช่วยกันแล้วง่ายกว่าเยอะ! มีลิงก์ไหม?';
+
+  @override
+  String get onboardingGuideBudget => 'ได้เลย มาทำงบกัน! เลือกสกุลเงินก่อน แล้วตอบคำถามสั้นๆ ไม่กี่ข้อ';
+
+  @override
+  String get onboardingGuidePlan => 'แท่นแท๊น! นี่คือแผนเริ่มต้นของคุณ เปลี่ยนได้ทุกเมื่อ';
+
+  @override
+  String get onboardingGuideHome => 'มาเริ่มจากเรื่องบ้านกันก่อน!';
+
+  @override
+  String get onboardingGuideSharedBills => 'หารบิลกับใครไหม? เราช่วยให้แฟร์ได้';
+
+  @override
+  String get onboardingGuideSubscriptions => 'หนัง เพลง แอป... เล็กๆ น้อยๆ รวมกันก็เยอะนะ!';
+
+  @override
+  String get onboardingGuideEatingOut => 'อร่อย! คำถามโปรดของเราเลย';
+
+  @override
+  String get onboardingGuideLifestyle => 'แต่ละคนไม่เหมือนกัน แบบไหนใกล้เคียงคุณที่สุด?';
+
+  @override
+  String get onboardingGuideGoal => 'เป้าหมายของเราคืออะไร? เราอยู่ข้างคุณ!';
+
+  @override
+  String get onboardingGuideSavings => 'ข้อสุดท้ายแล้ว! นิดเดียวก็มีความหมาย';
+
+  @override
+  String get onboardingGuideReadyBudget => 'แผนของคุณดีมาก! มาสร้างบัญชีก่อนเพื่อบันทึกไว้ แล้วเราจะช่วยเรื่องที่เหลือเอง';
+
+  @override
+  String get onboardingGuideReadyTrack => 'เข้าใจแล้ว คุณอยากรู้ว่าเงินไปไหน! มาสร้างบัญชีก่อน แล้วเราจะบันทึกรายจ่ายแรกด้วยกัน';
+
+  @override
+  String get onboardingGuideReadyImport => 'เข้าใจแล้ว คุณอยากนำรายการเข้ามา! มาสร้างบัญชีก่อน แล้วเราจะช่วยนำเข้าให้';
+
+  @override
+  String get onboardingGuideReadySplit => 'เข้าใจแล้ว คุณอยากหารค่าใช้จ่าย! มาสร้างบัญชีก่อน แล้วเราจะช่วยชวนคนของคุณเข้ามา';
+
+  @override
+  String get onboardingGuideGo => 'ไปกันเลย!';
+
+  @override
+  String get onboardingGuideInvite => 'มีคนรอคุณอยู่! มาสร้างบัญชีก่อน แล้วเราจะพาไปที่สเปซของคุณ';
+
+  @override
+  String get onboardingGuideTrackBudget => 'เลือกได้ดีมาก! มาตั้งงบกันก่อน จะได้เห็นเสมอว่าเหลือเท่าไร';
+
+  @override
+  String get onboardingGuideSplitBudget => 'แบ่งกันดีที่สุด! มาตั้งงบให้สเปซร่วมกันก่อน';
+
+  @override
+  String get onboardingGuideReadySplitBudget => 'งบร่วมของคุณดีมาก! มาสร้างบัญชีก่อน แล้วเราจะสร้างสเปซและใส่งบไว้ที่นั่น';
+
+  @override
+  String get onboardingGuideHeardAbout => 'ยินดีต้อนรับ! แตะเลือกหนึ่งข้อ แล้วเริ่มกันเลย';
+
+  @override
+  String get onboardingHeardAboutForgot => 'จำไม่ได้';
+
+  @override
+  String get onboardingMakingPlanTitle => 'กำลังสร้างแผนของคุณ';
+
+  @override
+  String get onboardingGuideMakingAnswers => 'ขอดูคำตอบของคุณก่อนนะ...';
+
+  @override
+  String get onboardingGuideMakingPockets => 'กำลังเลือกพ็อกเก็ตที่เหมาะกับคุณ...';
+
+  @override
+  String get onboardingGuideMakingAmounts => 'ต่อไปเป็นจำนวนเงิน... ใกล้เสร็จแล้ว!';
 }

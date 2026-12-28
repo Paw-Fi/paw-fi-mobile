@@ -7,6 +7,7 @@ import 'package:moneko/core/navigation/pending_space_link.dart';
 import 'package:moneko/features/home/presentation/widgets/next_action_card.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_feedback.dart';
+import 'package:moneko/features/onboarding/data/onboarding_heard_about.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 
@@ -17,6 +18,14 @@ Future<SharedPreferences> _prefs([Map<String, Object> values = const {}]) {
 
 const _invite = PendingSpaceLink.invite('token');
 const _space = PendingSpaceLink.space('space-1');
+
+extension on OnboardingPreauthDraft {
+  /// Every budget question has an answer.
+  OnboardingPreauthDraft get answered => budgetQuestionIds.fold(
+    this,
+    (draft, question) => draft.withAnswer(question, 'any'),
+  );
+}
 
 void main() {
   group('signed-in accounts', () {
@@ -59,14 +68,17 @@ void main() {
     });
 
     test('a new account continues where its setup stopped', () async {
-      final prefs = await _prefs({'onboarding_account_new:u1': true});
+      final prefs = await _prefs({
+        'onboarding_account_new:u1': true,
+        'onboarding_heard_about:u1': 'sent',
+      });
       expect(
         signedInLocation(prefs, 'u1', spaceLink: null),
         onboardingPostLocation,
       );
       final store = OnboardingPreauthDraftStore(prefs, uid: 'u1');
       await store.save(
-        store.load().copyWith(intent: OnboardingIntent.makeBudget),
+        store.load().answered.copyWith(intent: OnboardingIntent.makeBudget),
       );
       expect(
         signedInLocation(prefs, 'u1', spaceLink: null),
@@ -82,6 +94,76 @@ void main() {
         signedInLocation(prefs, 'u1', spaceLink: null),
         onboardingPostLocation,
       );
+    });
+
+    test('a new account first says where it heard about Moneko', () async {
+      final prefs = await _prefs({'onboarding_account_new:u1': true});
+      final store = OnboardingPreauthDraftStore(prefs, uid: 'u1');
+      await store.save(
+        store.load().answered.copyWith(intent: OnboardingIntent.makeBudget),
+      );
+      await store.markPreauthCompleted();
+      String location({PendingSpaceLink? spaceLink}) =>
+          signedInLocation(prefs, 'u1', spaceLink: spaceLink);
+      expect(location(), onboardingHeardAboutLocation);
+      // An invitation is not held up by it.
+      expect(location(spaceLink: _invite), spaceLinkLocation);
+      final heardAbout = OnboardingHeardAbout(prefs, 'u1');
+      await heardAbout.answer(HeardAboutSource.other, otherText: 'a podcast');
+      expect(location(), onboardingPrepareLocation);
+      expect(heardAbout.unsent, {
+        'id': isNotEmpty,
+        'source': 'other',
+        'source_label': 'other',
+        'other_text': 'a podcast',
+        'platform': isNotEmpty,
+      });
+      await heardAbout.markSent();
+      expect(heardAbout.unsent, isNull);
+      expect(location(), onboardingPrepareLocation);
+    });
+
+    test('a plan without all its answers is asked for them first', () async {
+      final prefs = await _prefs({
+        'onboarding_account_new:u1': true,
+        'onboarding_heard_about:u1': 'sent',
+        'onboarding_intro_seen': true,
+      });
+      final plan = OnboardingPreauthDraft.initial().answered.copyWith(
+        intent: OnboardingIntent.makeBudget,
+      );
+      for (final uid in ['', 'u1']) {
+        final store = OnboardingPreauthDraftStore(prefs, uid: uid);
+        await store.markPreauthCompleted();
+        String location() => uid.isEmpty
+            ? guestLocation(prefs, spaceLink: null)
+            : signedInLocation(prefs, uid, spaceLink: null);
+        await store.save(plan.withAnswer('goal', null));
+        expect(location(), onboardingBudgetLocation);
+        expect(store.isReadyToPrepare, isFalse);
+        await store.save(plan);
+        expect(
+          location(),
+          uid.isEmpty
+              ? onboardingCreateAccountLocation
+              : onboardingPrepareLocation,
+        );
+        // Already confirmed, possibly half saved: it is only sent again.
+        await store.save(
+          plan
+              .withAnswer('goal', null)
+              .copyWith(planChoice: OnboardingPlanChoice.save),
+        );
+        expect(store.isReadyToPrepare, isTrue);
+        // Tracking without a plan has nothing to ask.
+        await store.save(
+          OnboardingPreauthDraft.initial().copyWith(
+            intent: OnboardingIntent.trackSpending,
+            wantsStarterPockets: false,
+          ),
+        );
+        expect(store.isReadyToPrepare, isTrue);
+      }
     });
 
     test('one account never sees what another one did here', () async {
@@ -109,6 +191,71 @@ void main() {
       expect(guestLocation(prefs, spaceLink: _invite), spaceLinkLocation);
       expect(guestLocation(prefs, spaceLink: null), onboardingBudgetLocation);
       expect(store.load().selectedCurrency, 'EUR');
+    });
+
+    test(
+      'a budget of another path continues too, one left out does not',
+      () async {
+        final prefs = await _prefs();
+        await markOnboardingIntroSeen(prefs);
+        final store = OnboardingPreauthDraftStore(prefs);
+        for (final intent in [
+          OnboardingIntent.trackSpending,
+          OnboardingIntent.splitExpenses,
+        ]) {
+          final draft = store.load().copyWith(
+            intent: intent,
+            wantsStarterPockets: true,
+          );
+          await store.save(draft);
+          expect(
+            guestLocation(prefs, spaceLink: null),
+            onboardingBudgetLocation,
+          );
+          await store.save(draft.copyWith(wantsStarterPockets: false));
+          expect(
+            guestLocation(prefs, spaceLink: null),
+            onboardingIntentLocation,
+          );
+        }
+      },
+    );
+
+    test('a confirmed budget is saved after its save was cut off', () async {
+      final prefs = await _prefs();
+      await OnboardingAccountState(prefs, 'u1').markConfirmedNew();
+      await OnboardingHeardAbout(prefs, 'u1').markSent();
+      final store = OnboardingPreauthDraftStore(prefs, uid: 'u1');
+      final draft = store.load().copyWith(
+        intent: OnboardingIntent.trackSpending,
+        wantsStarterPockets: true,
+        planChoice: OnboardingPlanChoice.save,
+      );
+      await store.save(draft);
+      await store.markPreauthCompleted();
+      // An earlier choice was already prepared.
+      await store.markSyncedForUser('u1', draft);
+      String location() => signedInLocation(prefs, 'u1', spaceLink: null);
+      expect(location(), onboardingPrepareLocation);
+      for (final settled in [
+        draft.copyWith(planChoice: OnboardingPlanChoice.saved),
+        draft.copyWith(planChoice: OnboardingPlanChoice.later),
+        draft.copyWith(intent: OnboardingIntent.splitExpenses),
+      ]) {
+        await store.save(settled);
+        expect(location(), onboardingPostLocation);
+      }
+    });
+
+    test('a budget started again is not finished yet', () async {
+      final prefs = await _prefs();
+      final store = OnboardingPreauthDraftStore(prefs);
+      await store.markPreauthCompleted();
+      await store.startBudget(
+        store.load().copyWith(intent: OnboardingIntent.splitExpenses),
+      );
+      expect(store.isPreauthCompleted(), isFalse);
+      expect(guestLocation(prefs, spaceLink: null), onboardingBudgetLocation);
     });
 
     test('a finished choice leads to creating the account', () async {
@@ -318,13 +465,29 @@ void main() {
         budget
             .withAnswer('housing', 'rent')
             .withAnswer('first_action', 'add_expense')
-            .copyWith(intent: OnboardingIntent.trackSpending)
+            .copyWith(
+              intent: OnboardingIntent.trackSpending,
+              wantsStarterPockets: false,
+            )
             .finalAnswers,
         {
           'intent': 'track_spending',
           'currency': 'EUR',
           'first_action': 'add_expense',
         },
+      );
+    });
+
+    test('keeps the answers of an optional budget that was made', () {
+      expect(
+        budget
+            .withAnswer('housing', 'rent')
+            .copyWith(
+              intent: OnboardingIntent.splitExpenses,
+              wantsStarterPockets: true,
+            )
+            .finalAnswers,
+        containsPair('housing', 'rent'),
       );
     });
 
@@ -401,6 +564,51 @@ void main() {
         HomeNextAction.notifications,
       );
       expect(resolve(canOfferNotifications: false), isNull);
+    });
+
+    test('offers a waiting plan only when it is a personal one', () async {
+      final prefs = await _prefs();
+      final store = OnboardingPreauthDraftStore(prefs, uid: 'u1');
+      Future<bool> isOffered(String intent, {bool hasPlan = true}) async {
+        await store.save(
+          OnboardingPreauthDraft.initial().copyWith(
+            intent: intent,
+            wantsStarterPockets: hasPlan,
+          ),
+        );
+        return isBudgetDraftUnfinished(store);
+      }
+
+      expect(await isOffered(OnboardingIntent.makeBudget), isTrue);
+      // Only offered so far; nobody made it.
+      expect(await isOffered(OnboardingIntent.trackSpending), isFalse);
+      await store.markPreauthCompleted();
+      expect(await isOffered(OnboardingIntent.trackSpending), isTrue);
+      expect(
+        await isOffered(OnboardingIntent.trackSpending, hasPlan: false),
+        isFalse,
+      );
+      // Home would save it to Personal.
+      expect(await isOffered(OnboardingIntent.splitExpenses), isFalse);
+    });
+
+    test('offers a confirmed plan until it is saved', () async {
+      final prefs = await _prefs();
+      final store = OnboardingPreauthDraftStore(prefs, uid: 'u1');
+      final plan = OnboardingPreauthDraft.initial().answered.copyWith(
+        intent: OnboardingIntent.makeBudget,
+      );
+      // The account was prepared on this phone before.
+      await store.markSyncedForUser('u1', plan);
+      for (final (planChoice, isOffered) in [
+        ('', true),
+        (OnboardingPlanChoice.save, true),
+        (OnboardingPlanChoice.later, true),
+        (OnboardingPlanChoice.saved, false),
+      ]) {
+        await store.save(plan.copyWith(planChoice: planChoice));
+        expect(isBudgetDraftUnfinished(store), isOffered, reason: planChoice);
+      }
     });
 
     test('never talks about a personal budget inside a Space', () {

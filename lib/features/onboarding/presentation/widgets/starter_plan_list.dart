@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_amounts.dart';
 import 'package:moneko/features/pockets/presentation/constants/pocket_icon_constants.dart';
@@ -31,6 +32,27 @@ Future<double?> showBudgetAmountDialog(
   );
   if (result == null || !result.confirmed || result.text == null) return null;
   return parseManualPreauthBudgetAmount(result.text!);
+}
+
+/// Asks for the amount of [draft]'s plan, which now is [currentAmount]. Null
+/// when the user leaves it as it was.
+Future<OnboardingPreauthDraft?> editPlanAmount(
+  BuildContext context, {
+  required OnboardingPreauthDraft draft,
+  required double currentAmount,
+}) async {
+  final amount = await showBudgetAmountDialog(
+    context,
+    initialAmount: currentAmount,
+  );
+  if (amount == null) return null;
+  return draft.starterCategory.isNotEmpty
+      ? draft
+            .withAnswer('starter_category_limit', budgetAnswerAmount(amount))
+            .copyWith(starterCategoryAmount: amount)
+      : draft
+            .withAnswer('monthly_spending_limit', budgetAnswerAmount(amount))
+            .copyWith(monthlyBudget: amount);
 }
 
 String formatPlanAmount(BuildContext context, double amount, String currency) =>

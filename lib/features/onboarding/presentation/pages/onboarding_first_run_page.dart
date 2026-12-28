@@ -10,10 +10,12 @@ import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
+import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_log_motion.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/pages/create_space_page.dart';
@@ -27,11 +29,15 @@ import 'package:moneko/features/onboarding/data/logged_expense_sync.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/data/onboarding_trial.dart';
+import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
+import 'package:moneko/features/onboarding/domain/onboarding_budget_sync_service.dart';
+import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_intent_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_post_auth_flow_actions.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_feedback_step.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_page_frame.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/starter_plan_list.dart';
+import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
@@ -60,6 +66,43 @@ final onboardingSharedSpacesProvider =
         return spaces
             .where((space) => !space.isPortfolio)
             .toList(growable: false);
+      },
+    );
+
+/// Opens a Space, so that the app shows it after setup.
+final onboardingOpenSpaceProvider =
+    Provider<
+      Future<void> Function(ProviderContainer container, String spaceId)
+    >((_) => showSpace);
+
+/// Saves a plan as the budget of a Shared Space. Existing Pockets are kept.
+final onboardingSpaceBudgetWriterProvider =
+    Provider<
+      Future<StarterBudgetOutcome> Function(
+        WidgetRef ref, {
+        required String spaceId,
+        required String currency,
+        required OnboardingBudgetRecommendation plan,
+      })
+    >(
+      (_) => (ref, {required spaceId, required currency, required plan}) {
+        final startDay = ref.read(financialMonthStartDayProvider);
+        return OnboardingBudgetSyncService.createStarterBudget(
+          ref: ref,
+          scopeParams: PocketsScopeParams(
+            scope: PocketsScopeType.household,
+            householdId: spaceId,
+            periodMonth: financialCycleStartForDate(
+              DateTime.now(),
+              startDay: startDay,
+            ),
+            financialMonthStartDay: startDay,
+          ),
+          userId: ref.read(authProvider).uid,
+          selectedCurrency: currency,
+          totalBudget: plan.totalBudget,
+          pockets: plan.pockets,
+        );
       },
     );
 
@@ -104,7 +147,7 @@ class OnboardingFirstRunPage extends HookConsumerWidget {
 
     final Widget page;
     if (isActionDone.value || draft.intent == OnboardingIntent.makeBudget) {
-      // The plan was saved or set aside right after sign-in.
+      // The plan was saved right after sign-in.
       page = OnboardingFeedbackStep(
         key: const ValueKey('feedback'),
         onDone: enterApp,
@@ -476,6 +519,13 @@ class _SpaceAction extends HookConsumerWidget {
     final hasFailed = useState(false);
     final isBusy = useState(false);
     final opened = useState<Household?>(null);
+    final store = ref.watch(onboardingPreauthDraftStoreProvider);
+    final draft = store.load();
+    final hasPlan = useState(
+      draft.hasPlan &&
+          draft.planChoice.isEmpty &&
+          draft.selectedCurrency.isNotEmpty,
+    );
 
     Future<void> load({bool openNewest = false}) async {
       final container = ProviderScope.containerOf(context, listen: false);
@@ -535,7 +585,7 @@ class _SpaceAction extends HookConsumerWidget {
     }
 
     Future<void> open(Household space) async {
-      await showSpace(
+      await ref.read(onboardingOpenSpaceProvider)(
         ProviderScope.containerOf(context, listen: false),
         space.id,
       );
@@ -554,6 +604,9 @@ class _SpaceAction extends HookConsumerWidget {
 
     const image = 'lib/assets/mascots/moneko-splitting.png';
     final ready = opened.value;
+    if (ready != null && hasPlan.value) {
+      return _SpaceBudget(space: ready, onDone: () => hasPlan.value = false);
+    }
     if (ready != null) {
       return OnboardingPageFrame(
         image: image,
@@ -623,6 +676,88 @@ class _SpaceAction extends HookConsumerWidget {
                   : () => unawaited(run(() => open(space))),
             ),
         ],
+      ],
+    );
+  }
+}
+
+/// Saves the budget made before sign-up to its Space, now that this exists.
+/// Only a failed save asks for anything.
+class _SpaceBudget extends HookConsumerWidget {
+  const _SpaceBudget({required this.space, required this.onDone});
+
+  final Household space;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final store = ref.watch(onboardingPreauthDraftStoreProvider);
+    final error = useState<String?>(null);
+
+    Future<void> save() async {
+      error.value = null;
+      final draft = store.load();
+      try {
+        final outcome = await ref.read(onboardingSpaceBudgetWriterProvider)(
+          ref,
+          spaceId: space.id,
+          currency: draft.selectedCurrency.toUpperCase(),
+          plan: BudgetRecommender.recommend(
+            context,
+            derivePreauthBudgetProfile(draft),
+          ),
+        );
+        await store.save(
+          store.load().copyWith(planChoice: OnboardingPlanChoice.saved),
+        );
+        if (!context.mounted) return;
+        if (outcome == StarterBudgetOutcome.keptExisting) {
+          AppToast.info(context, l10n.onboardingBudgetKeptBody);
+        } else {
+          AppToast.success(context, l10n.onboardingBudgetSavedTitle);
+        }
+        onDone();
+      } catch (cause) {
+        if (context.mounted) {
+          error.value = ErrorHandler.getUserFriendlyMessage(cause);
+        }
+      }
+    }
+
+    // It was made for this Space only, so it is not offered on Home either.
+    Future<void> leave() async {
+      await store.save(store.load().copyWith(wantsStarterPockets: false));
+      if (context.mounted) onDone();
+    }
+
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) unawaited(save());
+      });
+      return null;
+    }, const []);
+
+    final hasFailed = error.value != null;
+    return OnboardingPageFrame(
+      image: 'lib/assets/mascots/moneko-planning.png',
+      title: hasFailed ? l10n.onboardingPreparingTitleError : l10n.saving,
+      body: hasFailed ? l10n.onboardingPreparingBodyErrorRetry : null,
+      actions: [
+        if (hasFailed) ...[
+          PrimaryAdaptiveButton(
+            onPressed: () => unawaited(save()),
+            child: Text(l10n.onboardingPreparingCtaTryAgain),
+          ),
+          PlainAdaptiveButton(
+            onPressed: () => unawaited(leave()),
+            child: Text(l10n.onboardingConfirmPlanLater),
+          ),
+        ],
+      ],
+      children: [
+        if (!hasFailed) const Center(child: CircularProgressIndicator()),
+        OnboardingInlineError(message: error.value),
       ],
     );
   }

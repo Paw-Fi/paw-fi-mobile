@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/onboarding/presentation/widgets/moneko_guide.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
-/// One first-run screen: a graphic, one heading, its content and the actions.
+/// One first-run screen: a graphic or Moneko speaking, one heading, its content
+/// and the actions.
 ///
 /// The graphic keeps one size per screen height, so it never moves while the
 /// content below it changes. The actions stay in reach below the scrolling
@@ -17,23 +19,25 @@ import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 class OnboardingPageFrame extends StatelessWidget {
   const OnboardingPageFrame({
     super.key,
-    required this.image,
+    this.image,
+    this.guide,
     required this.title,
     this.body,
     this.children = const [],
     this.actions = const [],
     this.onBack,
-    this.trailing,
-  });
+  }) : assert((image == null) != (guide == null));
 
   /// Asset path; decorative, because [title] says the same in words.
-  final String image;
+  final String? image;
+
+  /// Takes the place of [image].
+  final MonekoGuide? guide;
   final String title;
   final String? body;
   final List<Widget> children;
   final List<Widget> actions;
   final VoidCallback? onBack;
-  final Widget? trailing;
 
   static const _maxContentWidth = 520.0;
 
@@ -75,24 +79,18 @@ class OnboardingPageFrame extends StatelessWidget {
                           16,
                           4,
                         ),
-                        child: Row(
-                          children: [
-                            if (onBack != null)
-                              IconButton(
-                                onPressed: onBack,
-                                tooltip: context.l10n.back,
-                                icon: Icon(
-                                  Icons.arrow_back_rounded,
-                                  color: colorScheme.foreground,
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: onBack == null
+                              ? null
+                              : IconButton(
+                                  onPressed: onBack,
+                                  tooltip: context.l10n.back,
+                                  icon: Icon(
+                                    Icons.arrow_back_rounded,
+                                    color: colorScheme.foreground,
+                                  ),
                                 ),
-                              ),
-                            Expanded(
-                              child: Align(
-                                alignment: AlignmentDirectional.centerEnd,
-                                child: trailing,
-                              ),
-                            ),
-                          ],
                         ),
                       ),
                     ),
@@ -102,21 +100,24 @@ class OnboardingPageFrame extends StatelessWidget {
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                         children: [
-                          SizedBox(
-                            height: imageHeight,
-                            child: Center(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(24),
-                                child: Image.asset(
-                                  image,
-                                  height: imageHeight,
-                                  fit: BoxFit.contain,
-                                  excludeFromSemantics: true,
-                                  gaplessPlayback: true,
+                          if (guide case final guide?)
+                            guide
+                          else
+                            SizedBox(
+                              height: imageHeight,
+                              child: Center(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(24),
+                                  child: Image.asset(
+                                    image!,
+                                    height: imageHeight,
+                                    fit: BoxFit.contain,
+                                    excludeFromSemantics: true,
+                                    gaplessPlayback: true,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
                           const SizedBox(height: 16),
                           Semantics(
                             header: true,

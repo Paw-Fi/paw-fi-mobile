@@ -12,9 +12,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/analytics/onboarding_flow_analytics_service.dart';
 import 'package:moneko/features/onboarding/data/onboarding_account_state.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
-import 'package:moneko/features/onboarding/presentation/widgets/heard_about_sheet.dart';
 import 'package:moneko/features/onboarding/presentation/widgets/onboarding_backdrop.dart';
-import 'package:moneko/shared/widgets/plain_adaptive_button.dart';
 
 class OnboardingSaveBudgetPage extends HookConsumerWidget {
   const OnboardingSaveBudgetPage({super.key});
@@ -93,25 +91,19 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
     }, const []);
 
     final l10n = context.l10n;
-    final intent = ref.watch(onboardingPreauthDraftStoreProvider).load().intent;
-    final (image, title, body, backLocation) = switch (intent) {
+    final draft = ref.watch(onboardingPreauthDraftStoreProvider).load();
+    final (title, body) = switch (draft.intent) {
       OnboardingIntent.trackSpending => (
-          'lib/assets/mascots/moneko-analyzing.png',
           l10n.onboardingAccountTrackTitle,
           l10n.onboardingAccountTrackBody,
-          onboardingIntentLocation,
         ),
       OnboardingIntent.splitExpenses => (
-          'lib/assets/images/household/budget-together.png',
           l10n.onboardingAccountSplitTitle,
           l10n.onboardingAccountSplitBody,
-          onboardingIntentLocation,
         ),
       _ => (
-          'lib/assets/mascots/moneko-saving.png',
           l10n.onboardingAccountBudgetTitle,
           l10n.onboardingAccountBudgetBody,
-          onboardingBudgetLocation,
         ),
     };
 
@@ -120,7 +112,11 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: IconButton(
-            onPressed: () => context.go(backLocation),
+            onPressed: () => context.go(
+              draft.hasPlan
+                  ? onboardingBudgetLocation
+                  : onboardingIntentLocation,
+            ),
             tooltip: l10n.back,
             icon: Icon(
               Icons.arrow_back_rounded,
@@ -128,13 +124,6 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
             ),
           ),
         ),
-        Image.asset(
-          image,
-          height: 120,
-          fit: BoxFit.contain,
-          excludeFromSemantics: true,
-        ),
-        const SizedBox(height: 16),
         Semantics(
           header: true,
           child: Text(
@@ -235,11 +224,6 @@ class OnboardingSaveBudgetPage extends HookConsumerWidget {
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        PlainAdaptiveButton(
-          onPressed: () => unawaited(showHeardAboutSheet(context)),
-          child: Text(l10n.onboardingHeardAboutLink),
         ),
       ],
     );
