@@ -41,6 +41,7 @@ class PocketsGridSection extends HookConsumerWidget {
     required this.colorScheme,
     required this.isPersonalMode,
     required this.isActiveMonth,
+    this.canStartTour = true,
     required this.showSwipeHint,
     this.uncategorizedExpenses = const {},
     this.onDateSelected,
@@ -51,6 +52,9 @@ class PocketsGridSection extends HookConsumerWidget {
   final ColorScheme colorScheme;
   final bool isPersonalMode;
   final bool isActiveMonth;
+
+  /// False while the page may still open a sheet by itself.
+  final bool canStartTour;
   final bool showSwipeHint;
   final Map<String, List<Map<String, dynamic>>> uncategorizedExpenses;
   final ValueChanged<DateTime>? onDateSelected;
@@ -182,7 +186,7 @@ class PocketsGridSection extends HookConsumerWidget {
       () {
         if (isPreviewMode) return null;
         if (state.isLoading || state.error != null) return null;
-        if (!isActiveMonth) return null;
+        if (!isActiveMonth || !canStartTour) return null;
         // Only run the pockets header tour when the Pockets tab is the
         // active tab (index 2 in MainShell).
         if (currentTabIndex != 2) return null;
@@ -199,6 +203,7 @@ class PocketsGridSection extends HookConsumerWidget {
         state.isLoading,
         state.error,
         currentTabIndex,
+        canStartTour,
         pocketsBudgetTourController,
       ],
     );

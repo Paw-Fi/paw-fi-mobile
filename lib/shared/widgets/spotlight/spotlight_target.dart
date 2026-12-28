@@ -65,7 +65,7 @@ class _SpotlightTargetState extends State<SpotlightTarget> {
 
   @override
   void dispose() {
-    widget.controller.unregisterStep(widget.id);
+    widget.controller.unregisterStep(widget.id, _targetKey);
     super.dispose();
   }
 

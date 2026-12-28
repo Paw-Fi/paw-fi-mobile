@@ -65,7 +65,6 @@ class _RecurringTransactionsPageState
   late SpotlightTourController _recurringTourController;
   Locale? _recurringTourLocale;
   bool _didInitRecurringTour = false;
-  bool _didRequestRecurringTour = false;
 
   /// The page cursor already loaded for a view with no loaded items, so a
   /// failed request is not retried on every rebuild.
@@ -126,10 +125,8 @@ class _RecurringTransactionsPageState
 
   Future<void> _startRecurringTourIfNeeded(int currentTabIndex) async {
     if (!_didInitRecurringTour || currentTabIndex != 1) return;
-    if (_didRequestRecurringTour) return;
     if (supabase.auth.currentUser == null) return;
 
-    _didRequestRecurringTour = true;
     await _recurringTourController.start(context);
   }
 
@@ -1408,11 +1405,7 @@ class GroupedRecurringTransactions {
     final dueThisMonth = <RecurringSeriesSummary>[];
     final dueLater = <RecurringSeriesSummary>[];
 
-    final endOf7Days = DateTime(
-      userNow.year,
-      userNow.month,
-      userNow.day + 7,
-    );
+    final endOf7Days = DateTime(userNow.year, userNow.month, userNow.day + 7);
     final endOfThisMonth = DateTime(userNow.year, userNow.month + 1, 0);
 
     for (final summary in listCopy) {

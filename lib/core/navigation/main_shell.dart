@@ -40,6 +40,7 @@ import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_target.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_step.dart';
+import 'package:moneko/shared/widgets/spotlight/spotlight_tour_gate.dart';
 import 'package:moneko/features/home/presentation/state/widget_launch_provider.dart';
 import 'package:moneko/features/home/presentation/services/widget_sync_manager.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -1034,6 +1035,8 @@ class MainShell extends HookConsumerWidget {
       };
     }, const []);
 
+    // The account whose opening pop-ups are done. Spotlight tours wait for it.
+    final openingPopupsDoneFor = useState<String?>(null);
     useEffect(() {
       if (previewState.isActive || auth.uid.isEmpty) return null;
 
@@ -1048,17 +1051,23 @@ class MainShell extends HookConsumerWidget {
         }
         unawaited(() async {
           if (!context.mounted) return;
-          final pending = prefs.getBool(key) ?? false;
-          if (pending) {
-            unawaited(prefs.remove(key));
-            await TrialWelcomeDialog.show(context);
+          try {
+            final pending = prefs.getBool(key) ?? false;
+            if (pending) {
+              unawaited(prefs.remove(key));
+              await TrialWelcomeDialog.show(context);
+            }
+            if (!context.mounted) return;
+            await maybePromptForUsername(
+              context: context,
+              ref: ref,
+              userId: auth.uid,
+            );
+          } finally {
+            if (context.mounted && ref.read(authProvider).uid == auth.uid) {
+              openingPopupsDoneFor.value = auth.uid;
+            }
           }
-          if (!context.mounted) return;
-          await maybePromptForUsername(
-            context: context,
-            ref: ref,
-            userId: auth.uid,
-          );
         }());
       });
 
@@ -1153,6 +1162,11 @@ class MainShell extends HookConsumerWidget {
                                 ),
                               ),
                               const WidgetSyncManager(),
+                              SpotlightTourGate(
+                                isReady:
+                                    previewState.isActive ||
+                                    openingPopupsDoneFor.value == auth.uid,
+                              ),
                             ],
                           ),
                         ),
@@ -1618,8 +1632,12 @@ class _PreviewModeBannerState extends State<_PreviewModeBanner> {
                                 Expanded(child: title),
                                 IconButton(
                                   tooltip: _expanded
-                                      ? MaterialLocalizations.of(context).expandedIconTapHint
-                                      : MaterialLocalizations.of(context).collapsedIconTapHint,
+                                      ? MaterialLocalizations.of(
+                                          context,
+                                        ).expandedIconTapHint
+                                      : MaterialLocalizations.of(
+                                          context,
+                                        ).collapsedIconTapHint,
                                   icon: Icon(
                                     _expanded
                                         ? Icons.expand_less
@@ -1701,7 +1719,9 @@ class _PreviewModeBannerState extends State<_PreviewModeBanner> {
                 ),
                 const SizedBox(width: 4),
                 IconButton(
-                  tooltip: MaterialLocalizations.of(context).collapsedIconTapHint,
+                  tooltip: MaterialLocalizations.of(
+                    context,
+                  ).collapsedIconTapHint,
                   icon: Icon(
                     Icons.expand_more,
                     color: colorScheme.warning,

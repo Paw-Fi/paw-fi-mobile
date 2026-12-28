@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'spotlight_step.dart';
@@ -7,6 +9,10 @@ class SpotlightTourController {
   /// Tracks the globally active spotlight tour to prevent multiple
   /// overlapping overlays from being shown at the same time.
   static SpotlightTourController? _activeController;
+
+  /// Whether nothing covers the page. Set by `SpotlightTourGate`; tours wait for
+  /// it, and one that already started stays hidden while it is false.
+  static final ValueNotifier<bool> isClear = ValueNotifier(false);
 
   static const String _prefsPrefix = 'onboarding_tour_completed_';
 
@@ -33,12 +39,37 @@ class SpotlightTourController {
   }
 
   OverlayEntry? _overlayEntry;
+  bool _isStarting = false;
+
+  /// The page that asked last. It can be replaced while its tour waits.
+  BuildContext? _startContext;
 
   /// ValueNotifier to drive the current step index in the overlay.
   final ValueNotifier<int> currentStepNotifier = ValueNotifier(0);
 
-  /// Starts the tour if it hasn't been completed yet.
+  /// Starts the tour if it hasn't been completed yet, once nothing covers the
+  /// page. Does nothing if the user has left the tab by then: the page asks
+  /// again when it is back on screen.
   Future<void> start(BuildContext context) async {
+    if (_overlayEntry != null) return;
+    _startContext = context;
+    if (_isStarting) return;
+    _isStarting = true;
+    try {
+      await _startWhenClear();
+    } finally {
+      _isStarting = false;
+      _startContext = null;
+    }
+  }
+
+  /// The page to show the tour on, unless it is gone or its tab is hidden.
+  BuildContext? _visiblePage() {
+    final page = _startContext;
+    return page != null && page.mounted && Visibility.of(page) ? page : null;
+  }
+
+  Future<void> _startWhenClear() async {
     final prefs = await SharedPreferences.getInstance();
     final key = 'onboarding_tour_completed_$tourId';
     final hasCompleted = prefs.getBool(key) ?? false;
@@ -46,18 +77,33 @@ class SpotlightTourController {
     if (hasCompleted) {
       return;
     }
-    // Ensure we are ensuring the widget is mounted or context is valid if possible,
-    // though start() is usually called from valid context usage.
-    if (!context.mounted) return;
 
-    // Wait until all spotlight targets are actually laid out so that
-    // their GlobalKeys have a valid context and size before we
-    // compute highlight rectangles in the overlay.
-    final targetsReady = await _waitForTargetsToBeReady();
+    BuildContext? page;
+    do {
+      await _waitUntilClear();
+      if (_visiblePage() == null) return;
 
-    if (!context.mounted || !targetsReady) return;
+      // Wait until all spotlight targets are actually laid out so that
+      // their GlobalKeys have a valid context and size before we
+      // compute highlight rectangles in the overlay.
+      final targetsReady = await _waitForTargetsToBeReady();
+      page = _visiblePage();
+      if (page == null || !targetsReady) return;
+    } while (!isClear.value);
 
-    _showOverlay(context);
+    if (page.mounted) _showOverlay(page);
+  }
+
+  Future<void> _waitUntilClear() async {
+    if (isClear.value) return;
+    final cleared = Completer<void>();
+    void listener() {
+      if (isClear.value && !cleared.isCompleted) cleared.complete();
+    }
+
+    isClear.addListener(listener);
+    await cleared.future;
+    isClear.removeListener(listener);
   }
 
   /// Forces the tour to start ignoring the completion status (useful for debugging or manual triggers)
@@ -115,9 +161,17 @@ class SpotlightTourController {
     currentStepNotifier.value = 0;
 
     _overlayEntry = OverlayEntry(builder: (ctx) {
-      return SpotlightTourOverlay(
-        controller: this,
-        steps: steps,
+      return ValueListenableBuilder<bool>(
+        valueListenable: isClear,
+        builder: (context, isClear, _) => IgnorePointer(
+          ignoring: !isClear,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: isClear
+                ? SpotlightTourOverlay(controller: this, steps: steps)
+                : const SizedBox.shrink(),
+          ),
+        ),
       );
     });
 
@@ -179,7 +233,8 @@ class SpotlightTourController {
     });
   }
 
-  void unregisterStep(String id) {
-    _steps.removeWhere((s) => s.id == id);
+  /// Removes a step, unless a newer target already took it over.
+  void unregisterStep(String id, GlobalKey targetKey) {
+    _steps.removeWhere((s) => s.id == id && s.targetKey == targetKey);
   }
 }
