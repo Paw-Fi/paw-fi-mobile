@@ -48,6 +48,13 @@ class OnboardingAccountState {
       _prefs.setBool('$_firstActionPrefix$uid', isDone);
 }
 
+/// Someone already uses the app on this phone, so a guest here most likely signs
+/// in again. Deleting an account removes its keys and with them this.
+bool _isKnownPhone(SharedPreferences prefs) => prefs.getKeys().any(
+  (key) =>
+      key.startsWith(_completedPrefix) || key.startsWith(_openedSpacePrefix),
+);
+
 /// Settles what a guest prepared when an account this device knows signs in.
 /// Otherwise it would wait for the next new account, which is someone else.
 /// Unknown accounts take it over once they could be looked up.
@@ -123,6 +130,7 @@ final accountContentsReaderProvider =
       },
     );
 
+const loginLocation = '/login';
 const accountCheckLocation = '/account-check';
 const onboardingIntroLocation = '/onboarding?stage=intro';
 const onboardingIntentLocation = '/onboarding';
@@ -168,7 +176,8 @@ String signedInLocation(
 }
 
 /// Where a guest belongs: a Space link, then the setup they left unfinished,
-/// then the introduction, once per phone, and the choice of what to do first.
+/// then sign-in on a phone that is already used, also right after signing out.
+/// Anyone else gets the introduction, once, and the choice of what to do first.
 String guestLocation(
   SharedPreferences prefs, {
   required PendingSpaceLink? spaceLink,
@@ -179,6 +188,7 @@ String guestLocation(
   if (store.load().isMakingBudget) {
     return onboardingBudgetLocation;
   }
+  if (_isKnownPhone(prefs)) return loginLocation;
   return prefs.getBool(_introSeenKey) ?? false
       ? onboardingIntentLocation
       : onboardingIntroLocation;

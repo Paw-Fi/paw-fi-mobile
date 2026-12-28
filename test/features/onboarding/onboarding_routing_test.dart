@@ -258,6 +258,28 @@ void main() {
       expect(guestLocation(prefs, spaceLink: null), onboardingBudgetLocation);
     });
 
+    test('a phone that is already used asks to sign in', () async {
+      for (final enter in [
+        (OnboardingAccountState account) => account.markCompleted(),
+        (OnboardingAccountState account) => account.markOpenedSpace(),
+      ]) {
+        final prefs = await _prefs();
+        final account = OnboardingAccountState(prefs, 'u1');
+        // Signed up, but never got into the app.
+        await account.markConfirmedNew();
+        expect(guestLocation(prefs, spaceLink: null), onboardingIntroLocation);
+        await enter(account);
+        expect(guestLocation(prefs, spaceLink: null), loginLocation);
+        // An invitation, and a plan someone else started here, come first.
+        expect(guestLocation(prefs, spaceLink: _invite), spaceLinkLocation);
+        final store = OnboardingPreauthDraftStore(prefs);
+        await store.save(
+          store.load().copyWith(intent: OnboardingIntent.makeBudget),
+        );
+        expect(guestLocation(prefs, spaceLink: null), onboardingBudgetLocation);
+      }
+    });
+
     test('a finished choice leads to creating the account', () async {
       final prefs = await _prefs();
       expect(guestLocation(prefs, spaceLink: null), onboardingIntroLocation);
