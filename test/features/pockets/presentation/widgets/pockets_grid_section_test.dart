@@ -8,13 +8,17 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
+import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_header_card.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_grid_section.dart';
+import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
+import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -44,12 +48,85 @@ class _TestPockets extends PocketsNotifier {
     state = state.copyWith(error: message);
   }
 
+  final assignmentResults = <Completer<bool>>[];
+
+  void showUnassignedExpense(PocketEnvelope pocket) {
+    state = state.copyWith(
+      features: const PocketFeatures(
+        transactionAssignments: true,
+        membersCapable: true,
+      ),
+      editing: [pocket],
+      saved: [pocket],
+      uncategorized: const [
+        UncategorizedCategory(category: 'shopping', amount: 55.34),
+      ],
+      uncategorizedExpenses: const {
+        'shopping': [_unassignedExpense, _secondUnassignedExpense],
+      },
+    );
+  }
+
+  void refuseAddedExpenses() {
+    state = state.copyWith(assignments: const []);
+  }
+
+  @override
+  Future<bool> setTransactionPocketMembership({
+    required ExpenseEntry expense,
+    required Map<String, PocketAssignmentState> statesByPocketId,
+  }) async {
+    expect(
+      expense.id,
+      isIn([_unassignedExpense['id'], _secondUnassignedExpense['id']]),
+    );
+    expect(statesByPocketId, {'stable-pocket': PocketAssignmentState.include});
+    final result = Completer<bool>();
+    assignmentResults.add(result);
+    final accepted = await result.future;
+    if (accepted) {
+      state = withoutIncludedUnassignedExpenses(
+        state.copyWith(
+          assignments: [
+            ...state.assignments,
+            PocketAssignment(
+              expenseId: expense.id,
+              pocketId: 'stable-pocket',
+              state: PocketAssignmentState.include,
+              isPending: true,
+            ),
+          ],
+        ),
+      );
+    }
+    return accepted;
+  }
+
   @override
   Future<void> saveChanges({bool allowQueue = true}) async {
     state = state.copyWith(error: _rejection);
     throw const PostgrestException(message: _rejection, code: 'P0001');
   }
 }
+
+const _unassignedExpense = <String, dynamic>{
+  'id': '8b2d4f60-7a1c-4e3b-9f5d-2c1e0a9b8d33',
+  'category': 'shopping',
+  'currency': 'CAD',
+  'household_id': 'family',
+  'date': '2026-12-23',
+  'amount_cents': 4234,
+  'raw_text': 'Marketplace',
+};
+const _secondUnassignedExpense = <String, dynamic>{
+  'id': 'e6828046-d33f-4745-a134-15d8f6f0377a',
+  'category': 'shopping',
+  'currency': 'CAD',
+  'household_id': 'family',
+  'date': '2026-12-22',
+  'amount_cents': 1300,
+  'raw_text': 'Bookshop',
+};
 
 /// The production save, with only the server write replaced by an offline
 /// failure.
@@ -112,12 +189,16 @@ void main() {
       final l10n = lookupAppLocalizations(locale);
       expect(
         pocketsActionErrorMessage(
-            l10n, PocketsStateFailure(l10n.errorNoInternet)),
+          l10n,
+          PocketsStateFailure(l10n.errorNoInternet),
+        ),
         l10n.errorNoInternet,
       );
       expect(
         pocketsActionErrorMessage(
-            l10n, const PocketsStateFailure(pocketsOfflineUnavailableError)),
+          l10n,
+          const PocketsStateFailure(pocketsOfflineUnavailableError),
+        ),
         l10n.errorLoadingBudgets,
       );
     }
@@ -129,6 +210,7 @@ void main() {
     String layout = 'grid',
     double budget = 150,
     bool isActiveMonth = false,
+    Map<String, List<Map<String, dynamic>>> uncategorizedExpenses = const {},
   }) async {
     SharedPreferences.setMockInitialValues({
       'pockets_view_mode': layout,
@@ -159,9 +241,10 @@ void main() {
               child: PocketsGridSection(
                 scopeParams: scope,
                 colorScheme: theme.colorScheme,
-                isPersonalMode: true,
+                isPersonalMode: scope.scope != PocketsScopeType.household,
                 isActiveMonth: isActiveMonth,
                 showSwipeHint: false,
+                uncategorizedExpenses: uncategorizedExpenses,
               ),
             ),
           ),
@@ -188,6 +271,110 @@ void main() {
         lastUpdated: DateTime(2026, 12),
       ),
   ];
+
+  for (final dismissPickerWhileSaving in [false, true]) {
+    testWidgets(
+      dismissPickerWhileSaving
+          ? 'Unassigned marks an addition even if its picker was dismissed mid-save'
+          : 'Unassigned keeps its place through multiple additions and rollback',
+      (tester) async {
+        final familyScope = PocketsScopeParams(
+          scope: PocketsScopeType.household,
+          householdId: 'family',
+          currency: 'CAD',
+          periodMonth: DateTime(2026, 12),
+        );
+        final container = await pumpPockets(
+          tester,
+          familyScope,
+          layout: 'list',
+          uncategorizedExpenses: const {
+            'shopping': [_unassignedExpense, _secondUnassignedExpense],
+          },
+        );
+        final notifier =
+            container.read(pocketsProvider(familyScope).notifier)
+                as _TestPockets;
+        notifier.showUnassignedExpense(
+          samplePockets().first.copyWith(
+            currency: 'CAD',
+            rolloverGroupId: 'stable-pocket',
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+        final banner = find.text(
+          'You have transactions that are not covered by any pocket.',
+        );
+        await tester.ensureVisible(banner);
+        await tester.tap(banner);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('shopping'));
+        await tester.pumpAndSettle();
+        final add = find.byTooltip('Add to a Pocket');
+        expect(add, findsNWidgets(2));
+        await tester.ensureVisible(add.first);
+        await tester.tap(add.first);
+        await tester.pumpAndSettle();
+        final picker = find.byType(TransactionPocketPicker);
+        final done = find.descendant(
+          of: picker,
+          matching: find.widgetWithText(PrimaryAdaptiveButton, 'Done'),
+        );
+        expect(tester.widget<PrimaryAdaptiveButton>(done).onPressed, isNull);
+        final choice = find.descendant(of: picker, matching: find.text('food'));
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+
+        await tester.tap(done);
+        await tester.tap(done);
+        expect(notifier.assignmentResults, hasLength(1));
+        await tester.pump();
+        expect(find.text('Saving...'), findsOneWidget);
+        notifier.assignmentResults.single.complete(false);
+        await tester.pumpAndSettle();
+
+        expect(picker, findsOneWidget);
+        expect(find.text('Failed to update budget'), findsOneWidget);
+        await tester.tap(done);
+        expect(notifier.assignmentResults, hasLength(2));
+        if (dismissPickerWhileSaving) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(picker, findsNothing);
+          expect(find.text('Uncategorized spending'), findsOneWidget);
+        }
+        notifier.assignmentResults.last.complete(true);
+        await tester.pumpAndSettle();
+
+        expect(picker, findsNothing);
+        expect(find.text('Uncategorized spending'), findsOneWidget);
+        expect(find.text('Added to food'), findsOneWidget);
+        expect(find.text('Marketplace'), findsOneWidget);
+        expect(add, findsOneWidget);
+        await tester.ensureVisible(add);
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        await tester.tap(done);
+        expect(notifier.assignmentResults, hasLength(3));
+        notifier.assignmentResults.last.complete(true);
+        await tester.pumpAndSettle();
+        expect(find.text('Added to food'), findsNWidgets(2));
+        expect(find.text('Uncategorized spending'), findsOneWidget);
+        expect(add, findsNothing);
+
+        notifier.refuseAddedExpenses();
+        await tester.pumpAndSettle();
+        expect(add, findsNWidgets(2));
+        expect(find.text('Added to food'), findsNothing);
+        expect(find.byType(PocketsGridSection), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'a rejected budget save reports the error without escaping the editor',

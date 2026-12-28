@@ -190,6 +190,56 @@ void main() {
 
     const rates = {'EUR': 1.0, 'USD': 1.25};
 
+    test(
+      'a new offline expense with a Pocket counts in the monthly total once',
+      () {
+        final row = expense('optimistic_new', 1500);
+        PocketsState project(PocketsState state) => applyLocalV2PocketSpend(
+          state: state,
+          expenses: [row],
+          pendingAssignments: [include(row.id)],
+          pendingPolicies: [
+            PocketMembershipPolicy(
+              expenseId: row.id,
+              isExplicitOnly: true,
+              isPending: true,
+            ),
+          ],
+          rates: rates,
+        );
+        final updated = project(
+          stateWith([pocket()]).copyWith(aggregateTotalSpent: 25),
+        );
+        expect(updated.totalSpent, 40);
+        expect(updated.saved.single.spent, 40);
+        expect(project(updated).totalSpent, 40);
+      },
+    );
+
+    test(
+      'moving to a legacy Pocket removes the same spend from the old Pocket',
+      () {
+        final row = expense('stored-groceries', 2500);
+        final updated = applyLocalV2PocketSpend(
+          state: stateWith([
+            pocket(calculationMode: 'legacy'),
+            pocket(
+              id: 'env-travel',
+              lineage: 'lineage-travel',
+              spent: 0,
+              serverSpentCents: 0,
+              calculationMode: 'legacy',
+            ),
+          ]).copyWith(aggregateTotalSpent: 25),
+          expenses: [row],
+          pendingAssignments: [include(row.id, pocketId: 'lineage-travel')],
+          rates: rates,
+        );
+        expect(updated.saved.map((pocket) => pocket.spent), [0, 25]);
+        expect(updated.totalSpent, 25);
+      },
+    );
+
     test('a pending inclusion in another currency shows at once, converted '
         'into the Pocket currency, with remaining and aggregates', () {
       final updated = applyLocalV2PocketSpend(
@@ -308,6 +358,26 @@ void main() {
       );
     });
   });
+
+  test(
+    'a deleted transaction never comes back from a decision snapshot',
+    () async {
+      final database = MonekoDatabase.inMemory();
+      addTearDown(database.close);
+      final row = expense('deleted', 1000);
+      final rows = await loadPocketDecisionExpenses(
+        database,
+        pendingAssignments: [include(row.id)],
+        knownExpenseIds: const {},
+        householdId: null,
+        monthStart: month,
+        monthEnd: nextMonth,
+        spendSnapshots: {row.id: row},
+        tombstonedExpenseIds: {row.id},
+      );
+      expect(rows, isEmpty);
+    },
+  );
 
   group('loadPocketDecisionExpenses', () {
     late MonekoDatabase database;

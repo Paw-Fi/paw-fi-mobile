@@ -17,7 +17,7 @@ class UncategorizedBanner extends StatelessWidget {
     required this.uncategorizedExpenses,
     required this.availablePockets,
     required this.onAssignCategory,
-    this.onAddExpense,
+    this.assignmentScope,
   });
 
   final ColorScheme colorScheme;
@@ -26,7 +26,7 @@ class UncategorizedBanner extends StatelessWidget {
   final Map<String, List<Map<String, dynamic>>> uncategorizedExpenses;
   final List<PocketEnvelope> availablePockets;
   final Function(String, String) onAssignCategory;
-  final void Function(Map<String, dynamic> expense)? onAddExpense;
+  final PocketsScopeParams? assignmentScope;
 
   @override
   Widget build(BuildContext context) {
@@ -37,92 +37,91 @@ class UncategorizedBanner extends StatelessWidget {
     final totalDisplay = '$symbol$localized';
     final titleFontSize = MonekoTextScale.isAtLeast(context, 1.5) ? 18.0 : 14.0;
     return GestureDetector(
-        onTap: () => showUncategorizedSheet(
-              context,
-              colorScheme,
-              currency,
-              uncategorized,
-              availablePockets,
-              onAssignCategory,
-              uncategorizedExpenses: uncategorizedExpenses,
-              onAddExpense: onAddExpense,
-            ),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: colorScheme.pocketUncategorizedSurface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: colorScheme.pocketUncategorizedBorder,
-              width: 1,
-            ),
+      onTap: () => showUncategorizedSheet(
+        context,
+        colorScheme,
+        currency,
+        uncategorized,
+        availablePockets,
+        onAssignCategory,
+        uncategorizedExpenses: uncategorizedExpenses,
+        assignmentScope: assignmentScope,
+      ),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: colorScheme.pocketUncategorizedSurface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: colorScheme.pocketUncategorizedBorder,
+            width: 1,
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colorScheme.pocketUncategorizedIconBg,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.warning_amber_rounded,
-                  color: colorScheme.pocketUncategorizedAccent,
-                  size: 24,
-                ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colorScheme.pocketUncategorizedIconBg,
+                shape: BoxShape.circle,
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    RichText(
-                      text: TextSpan(
-                        style: TextStyle(
-                          fontSize: titleFontSize,
-                          color: colorScheme.mutedForeground,
-                          fontFamily: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
-                              ?.fontFamily,
-                        ),
-                        children: [
-                          TextSpan(
-                            text: totalDisplay,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: colorScheme.pocketUncategorizedAmount,
-                            ),
-                          ),
-                          const TextSpan(text: ' '),
-                          TextSpan(
-                            text: context.l10n.unallocatedSpendLabel,
-                            style: TextStyle(
-                              fontSize: titleFontSize,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.foreground,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      context.l10n.unallocatedBannerDescription,
+              child: Icon(
+                Icons.warning_amber_rounded,
+                color: colorScheme.pocketUncategorizedAccent,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RichText(
+                    text: TextSpan(
                       style: TextStyle(
-                        fontSize: 12,
-                        color:
-                            colorScheme.mutedForeground.withValues(alpha: 0.7),
+                        fontSize: titleFontSize,
+                        color: colorScheme.mutedForeground,
+                        fontFamily: Theme.of(
+                          context,
+                        ).textTheme.bodyMedium?.fontFamily,
                       ),
+                      children: [
+                        TextSpan(
+                          text: totalDisplay,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: colorScheme.pocketUncategorizedAmount,
+                          ),
+                        ),
+                        const TextSpan(text: ' '),
+                        TextSpan(
+                          text: context.l10n.unallocatedSpendLabel,
+                          style: TextStyle(
+                            fontSize: titleFontSize,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.foreground,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    context.l10n.unallocatedBannerDescription,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colorScheme.mutedForeground.withValues(alpha: 0.7),
+                    ),
+                  ),
+                ],
               ),
-              Icon(Icons.chevron_right, color: colorScheme.mutedForeground),
-            ],
-          ),
-        ));
+            ),
+            Icon(Icons.chevron_right, color: colorScheme.mutedForeground),
+          ],
+        ),
+      ),
+    );
   }
 }

@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
+import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/pockets/domain/pocket_membership.dart';
 
 /// Outbox contract for explicit Pocket membership decisions (Pockets V2).
@@ -111,6 +112,7 @@ Map<String, dynamic> buildPocketMembershipPayload({
   String? clientSaveKey,
   required List<Map<String, dynamic>> changes,
   required int localRevision,
+  ExpenseEntry? expense,
 }) {
   final slot = pocketPolicyOutboxId(userId: userId, expenseRef: expenseId);
   return {
@@ -119,9 +121,65 @@ Map<String, dynamic> buildPocketMembershipPayload({
     if (clientSaveKey != null && clientSaveKey.trim().isNotEmpty)
       'clientSaveKey': clientSaveKey.trim(),
     'changes': changes,
+    // The Pocket month can show an expense before it exists in the local
+    // transaction cache. Keep just the fields needed to project its spend.
+    if (expense != null)
+      'spendSnapshot': {
+        'id': expense.id,
+        'household_id': expense.householdId,
+        'date': expense.date.toIso8601String(),
+        'amount_cents': expense.amountCents,
+        'analytics_spending_multiplier': expense.effectiveSpendingMultiplier,
+        'currency': expense.currency,
+        'category': expense.category,
+      },
     'localRevision': localRevision,
     'requestMutationId': '$slot:$localRevision',
   };
+}
+
+Map<String, ExpenseEntry> pocketDecisionSpendSnapshots(
+  Iterable<LocalMutationOutboxData> mutations, {
+  required String userId,
+}) {
+  final snapshots = <String, ExpenseEntry>{};
+  for (final mutation in mutations) {
+    if (mutation.operation != pocketAssignmentOperation) continue;
+    final payload = _decode(mutation.payloadJson);
+    final expenseId = payload['expenseId'];
+    final snapshot = payload['spendSnapshot'];
+    if (payload['userId'] != userId ||
+        expenseId is! String ||
+        snapshot is! Map ||
+        snapshot['id'] != expenseId) {
+      continue;
+    }
+    snapshots[expenseId] = ExpenseEntry.fromJson(
+      Map<String, dynamic>.from(snapshot),
+    );
+  }
+  return snapshots;
+}
+
+Map<String, int> cancelledPocketDecisionRevisions(
+  Iterable<LocalMutationOutboxData> mutations, {
+  required String userId,
+}) {
+  final cancelled = <String, int>{};
+  for (final mutation in mutations) {
+    if (mutation.operation != pocketAssignmentOperation ||
+        mutation.status != localMutationStatusCancelled) {
+      continue;
+    }
+    final payload = _decode(mutation.payloadJson);
+    if (payload['userId'] != userId) continue;
+    if (payload['expenseId'] case final String id) {
+      if (payload['localRevision'] case final int revision) {
+        cancelled[id] = revision;
+      }
+    }
+  }
+  return cancelled;
 }
 
 /// Changes of a queued membership payload (batch or single legacy change).

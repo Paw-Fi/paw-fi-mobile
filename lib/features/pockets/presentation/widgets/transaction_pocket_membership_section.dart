@@ -6,6 +6,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
@@ -40,7 +41,7 @@ class TransactionPocketMembershipSection extends ConsumerWidget {
     final isAvailable = ref.watch(pocketAssignmentsAvailableHintProvider);
     final params = isAvailable ? _scopeParamsFor(ref, expense) : null;
     final state = params == null ? null : ref.watch(pocketsProvider(params));
-    final pockets = state == null || !_isEligible(expense)
+    final pockets = state == null || !canAssignTransactionToPocket(expense)
         ? const <PocketEnvelope>[]
         : assignablePocketsFor(state, expense);
     final isVisible =
@@ -116,21 +117,37 @@ class TransactionPocketPicker extends HookConsumerWidget {
     );
     final selected = useState<String?>(initial);
     final isSaving = useState(false);
+    final saveError = useState<String?>(null);
 
-    Future<void> trackAutomatically() async {
+    Future<void> submit(Future<bool> Function(PocketsNotifier) write) async {
       if (isSaving.value) return;
       isSaving.value = true;
+      saveError.value = null;
       try {
-        await ref
-            .read(pocketsProvider(params).notifier)
-            .restoreAutomaticPocketTracking(expense: expense);
-      } finally {
-        if (context.mounted) {
-          isSaving.value = false;
-          Navigator.of(context).maybePop();
+        final accepted = await write(
+          ref.read(pocketsProvider(params).notifier),
+        );
+        if (!accepted) {
+          if (context.mounted) {
+            saveError.value = context.l10n.failedToUpdateBudget;
+          }
+          return;
         }
+        if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.of(context).pop();
+        }
+      } catch (error) {
+        if (context.mounted) {
+          saveError.value = ErrorHandler.getUserFriendlyMessage(error);
+        }
+      } finally {
+        if (context.mounted) isSaving.value = false;
       }
     }
+
+    Future<void> trackAutomatically() => submit(
+      (notifier) => notifier.restoreAutomaticPocketTracking(expense: expense),
+    );
 
     Future<void> save() async {
       if (isSaving.value) return;
@@ -142,23 +159,17 @@ class TransactionPocketPicker extends HookConsumerWidget {
         Navigator.of(context).maybePop();
         return;
       }
-      isSaving.value = true;
-      try {
-        await ref
-            .read(pocketsProvider(params).notifier)
-            .setTransactionPocketMembership(
-              expense: expense,
-              statesByPocketId: changes,
-            );
-      } finally {
-        if (context.mounted) {
-          isSaving.value = false;
-          Navigator.of(context).maybePop();
-        }
-      }
+      await submit(
+        (notifier) => notifier.setTransactionPocketMembership(
+          expense: expense,
+          statesByPocketId: changes,
+        ),
+      );
     }
 
-    void choose(String id) => selected.value = id;
+    void choose(String id) {
+      if (!isSaving.value) selected.value = id;
+    }
 
     return SafeArea(
       top: false,
@@ -183,6 +194,7 @@ class TransactionPocketPicker extends HookConsumerWidget {
             ),
           ],
           children: [
+            if (pockets.isEmpty) Text(context.l10n.noPocketsAvailable),
             // An explicit-only expense can also be in no Pocket.
             if (isExplicitOnly)
               _PocketChoiceTile(
@@ -203,9 +215,15 @@ class TransactionPocketPicker extends HookConsumerWidget {
           ],
           footer: [
             const SizedBox(height: 12),
+            if (saveError.value case final message?)
+              Text(message, style: TextStyle(color: colorScheme.error)),
             PrimaryAdaptiveButton(
-              onPressed: isSaving.value ? null : () => unawaited(save()),
-              child: Text(context.l10n.done),
+              onPressed: isSaving.value || selected.value == null
+                  ? null
+                  : () => unawaited(save()),
+              child: Text(
+                isSaving.value ? context.l10n.saving : context.l10n.done,
+              ),
             ),
             if (isExplicitOnly) ...[
               const SizedBox(height: 4),
@@ -318,7 +336,7 @@ PocketMembership? transactionPocketMembership(
 
 /// Rows a Pocket decision can name: projected recurring rows and unsynced
 /// recurring occurrences get the row once they are stored.
-bool _isEligible(ExpenseEntry expense) =>
+bool canAssignTransactionToPocket(ExpenseEntry expense) =>
     expense.type != 'income' &&
     !expense.isRecurring &&
     expense.effectiveSpendingMultiplier != 0 &&

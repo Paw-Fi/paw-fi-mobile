@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'package:moneko/features/home/presentation/models/expense_entry.dart';
-import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
@@ -64,16 +62,18 @@ class PocketsGridSection extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(pocketsProvider(scopeParams));
     final notifier = ref.read(pocketsProvider(scopeParams).notifier);
-    final isPreviewMode =
-        ref.watch(previewModeProvider.select((state) => state.isActive));
+    final isPreviewMode = ref.watch(
+      previewModeProvider.select((state) => state.isActive),
+    );
     final lastShownError = useRef<String?>(null);
     final effectiveCurrency = scopeParams.currency?.trim().isNotEmpty == true
         ? scopeParams.currency!.trim()
         : state.currency.trim();
     final isMultiCurrencySelection =
         scopeParams.normalizedSelectedCurrencies != null;
-    final includeUpcomingRecurring =
-        ref.watch(includeUpcomingRecurringInPocketsProvider);
+    final includeUpcomingRecurring = ref.watch(
+      includeUpcomingRecurringInPocketsProvider,
+    );
 
     // Local state for Envelope Mode
     final envelopeMode = useState(true);
@@ -178,27 +178,30 @@ class PocketsGridSection extends HookConsumerWidget {
       [],
     );
 
-    useEffect(() {
-      if (isPreviewMode) return null;
-      if (state.isLoading || state.error != null) return null;
-      if (!isActiveMonth) return null;
-      // Only run the pockets header tour when the Pockets tab is the
-      // active tab (index 2 in MainShell).
-      if (currentTabIndex != 2) return null;
+    useEffect(
+      () {
+        if (isPreviewMode) return null;
+        if (state.isLoading || state.error != null) return null;
+        if (!isActiveMonth) return null;
+        // Only run the pockets header tour when the Pockets tab is the
+        // active tab (index 2 in MainShell).
+        if (currentTabIndex != 2) return null;
 
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) return;
-        pocketsBudgetTourController.start(context);
-      });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted) return;
+          pocketsBudgetTourController.start(context);
+        });
 
-      return null;
-    }, [
-      isPreviewMode,
-      state.isLoading,
-      state.error,
-      currentTabIndex,
-      pocketsBudgetTourController,
-    ]);
+        return null;
+      },
+      [
+        isPreviewMode,
+        state.isLoading,
+        state.error,
+        currentTabIndex,
+        pocketsBudgetTourController,
+      ],
+    );
 
     void markHelpAsSeen() {
       hasSeenEnvelopeModeHelp.value = true;
@@ -302,22 +305,25 @@ class PocketsGridSection extends HookConsumerWidget {
     final pocketsForDisplay = isLoading && sortedPockets.isEmpty
         ? _buildFakePockets(context, effectiveCurrency)
         : sortedPockets;
-    useEffect(() {
-      return () {
-        // A delayed long press can otherwise start against an index that
-        // the refreshed grid has already removed or assigned to another item.
-        for (final pointer in pendingPocketPointers) {
-          GestureBinding.instance.cancelPointer(pointer);
-        }
-        pendingPocketPointers.clear();
-      };
-    }, [
-      scopeParams,
-      envelopeMode.value,
-      viewMode.value,
-      isLoading,
-      for (final pocket in pocketsForDisplay) pocket.id,
-    ]);
+    useEffect(
+      () {
+        return () {
+          // A delayed long press can otherwise start against an index that
+          // the refreshed grid has already removed or assigned to another item.
+          for (final pointer in pendingPocketPointers) {
+            GestureBinding.instance.cancelPointer(pointer);
+          }
+          pendingPocketPointers.clear();
+        };
+      },
+      [
+        scopeParams,
+        envelopeMode.value,
+        viewMode.value,
+        isLoading,
+        for (final pocket in pocketsForDisplay) pocket.id,
+      ],
+    );
 
     Widget trackPocketPointer(Widget child) {
       return Listener(
@@ -332,15 +338,16 @@ class PocketsGridSection extends HookConsumerWidget {
     final rolloverSummaryPockets = isMultiCurrencySelection
         ? const <PocketEnvelope>[]
         : pocketsForDisplay
-            .where((pocket) => pocket.hasRolloverBreakdown)
-            .toList(growable: false);
+              .where((pocket) => pocket.hasRolloverBreakdown)
+              .toList(growable: false);
 
     final totalAllocated = pocketsForDisplay.fold<double>(
       0.0,
       (sum, e) => sum + e.getLimit(totalBudget),
     );
     final unallocatedBudget = totalBudget - totalAllocated;
-    final canAddPocket = !isLoading &&
+    final canAddPocket =
+        !isLoading &&
         totalBudget > 0 &&
         state.budgetId?.trim().isNotEmpty == true &&
         !isMultiCurrencySelection;
@@ -498,15 +505,9 @@ class PocketsGridSection extends HookConsumerWidget {
           throw PocketsStateFailure(savedNativeState.error!);
         }
 
-        await notifier.applyNativeBudgetProjection(
-          normalizedCurrency,
-          amount,
-        );
+        await notifier.applyNativeBudgetProjection(normalizedCurrency, amount);
         if (context.mounted) {
-          AppToast.success(
-            context,
-            context.l10n.budgetUpdatedSuccessfully,
-          );
+          AppToast.success(context, context.l10n.budgetUpdatedSuccessfully);
         }
       } catch (error) {
         if (context.mounted) {
@@ -547,14 +548,8 @@ class PocketsGridSection extends HookConsumerWidget {
                         uncategorized: uncategorized,
                         uncategorizedExpenses: uncategorizedExpenses,
                         availablePockets: pocketsForDisplay,
-                        onAddExpense: state.features.canAssignTransactions
-                            ? (row) => unawaited(
-                                  TransactionPocketPicker.show(
-                                    context,
-                                    expense: ExpenseEntry.fromJson(row),
-                                    params: scopeParams,
-                                  ),
-                                )
+                        assignmentScope: state.features.canAssignTransactions
+                            ? scopeParams
                             : null,
                         onAssignCategory: (pocketId, category) {
                           final accepted = notifier.assignCategoryToPocket(
@@ -590,32 +585,26 @@ class PocketsGridSection extends HookConsumerWidget {
             periodMonth: state.periodMonth,
             financialMonthStartDay: state.financialMonthStartDay,
             colorScheme: colorScheme,
-            onTotalChanged:
-                isMultiCurrencySelection ? null : notifier.updateTotalBudget,
+            onTotalChanged: isMultiCurrencySelection
+                ? null
+                : notifier.updateTotalBudget,
             onBudgetEditBlocked: isMultiCurrencySelection
-                ? () => AppToast.info(
-                      context,
-                      context.l10n.selectCurrencyFirst,
-                    )
+                ? () => AppToast.info(context, context.l10n.selectCurrencyFirst)
                 : null,
-            currencyBudgets:
-                isMultiCurrencySelection ? selectedCurrencyBudgets : const {},
-            onCurrencyBudgetChanged:
-                isMultiCurrencySelection ? updateNativeCurrencyBudget : null,
+            currencyBudgets: isMultiCurrencySelection
+                ? selectedCurrencyBudgets
+                : const {},
+            onCurrencyBudgetChanged: isMultiCurrencySelection
+                ? updateNativeCurrencyBudget
+                : null,
             savingCurrency: savingCurrencyBudget.value,
             onSave: () async {
               if (isMultiCurrencySelection) {
-                AppToast.info(
-                  context,
-                  context.l10n.selectCurrencyFirst,
-                );
+                AppToast.info(context, context.l10n.selectCurrencyFirst);
                 return;
               }
               if (ref.read(previewModeProvider).isActive) {
-                AppToast.info(
-                  context,
-                  context.l10n.previewMockUpdatesApplied,
-                );
+                AppToast.info(context, context.l10n.previewMockUpdatesApplied);
                 return;
               }
 
@@ -685,11 +674,12 @@ class PocketsGridSection extends HookConsumerWidget {
                       includeUpcomingRecurring,
                       (value) async {
                         ref
-                            .read(
-                              includeUpcomingRecurringInPocketsProvider
-                                  .notifier,
-                            )
-                            .state = value;
+                                .read(
+                                  includeUpcomingRecurringInPocketsProvider
+                                      .notifier,
+                                )
+                                .state =
+                            value;
                         final prefs = await SharedPreferences.getInstance();
                         await prefs.setBool(
                           includeUpcomingRecurringInPocketsPreferenceKey,
@@ -741,8 +731,10 @@ class PocketsGridSection extends HookConsumerWidget {
                 return FadeTransition(
                   opacity: animation,
                   child: ScaleTransition(
-                    scale:
-                        Tween<double>(begin: 0.98, end: 1.0).animate(animation),
+                    scale: Tween<double>(
+                      begin: 0.98,
+                      end: 1.0,
+                    ).animate(animation),
                     child: child,
                   ),
                 );
@@ -757,11 +749,11 @@ class PocketsGridSection extends HookConsumerWidget {
                       physics: const NeverScrollableScrollPhysics(),
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        childAspectRatio: 0.85,
-                        crossAxisSpacing: 16,
-                        mainAxisSpacing: 16,
-                      ),
+                            crossAxisCount: 2,
+                            childAspectRatio: 0.85,
+                            crossAxisSpacing: 16,
+                            mainAxisSpacing: 16,
+                          ),
                       itemCount: pocketsForDisplay.length + 1,
                       onReorder: (oldIndex, newIndex) {
                         // If moving the "Add" button (last item), cancel
@@ -836,11 +828,11 @@ class PocketsGridSection extends HookConsumerWidget {
                       physics: const NeverScrollableScrollPhysics(),
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 1,
-                        childAspectRatio: 4.0,
-                        crossAxisSpacing: 0,
-                        mainAxisSpacing: 8,
-                      ),
+                            crossAxisCount: 1,
+                            childAspectRatio: 4.0,
+                            crossAxisSpacing: 0,
+                            mainAxisSpacing: 8,
+                          ),
                       itemCount: pocketsForDisplay.length + 1,
                       onReorder: (oldIndex, newIndex) {
                         if (oldIndex == sortedPockets.length) return;
@@ -1178,8 +1170,9 @@ class _RolloverSummaryRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
-                  color:
-                      carryCents < 0 ? colorScheme.error : colorScheme.success,
+                  color: carryCents < 0
+                      ? colorScheme.error
+                      : colorScheme.success,
                 ),
               ),
               const SizedBox(width: 6),
@@ -1207,8 +1200,8 @@ class PocketsStateFailure implements Exception {
 /// works for English and would turn it into a general message.
 String pocketsActionErrorMessage(AppLocalizations l10n, Object error) =>
     error is PocketsStateFailure
-        ? pocketsLoadErrorMessage(l10n, error.message)
-        : ErrorHandler.getUserFriendlyMessage(error);
+    ? pocketsLoadErrorMessage(l10n, error.message)
+    : ErrorHandler.getUserFriendlyMessage(error);
 
 /// The message for a month that has no data to show.
 String pocketsLoadErrorMessage(AppLocalizations l10n, String error) =>
