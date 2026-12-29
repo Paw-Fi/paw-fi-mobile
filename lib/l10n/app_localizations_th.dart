@@ -12622,6 +12622,26 @@ class AppLocalizationsTh extends AppLocalizations {
   String get browseFeatureRequestDescription => 'แบ่งปันไอเดียเพื่อการปรับปรุงในอนาคต';
 
   @override
+  String yearReviewTitle(String year) {
+    return 'สรุปปี $year ของคุณ';
+  }
+
+  @override
+  String get yearReviewOpen => 'ดูปีของฉัน';
+
+  @override
+  String get yearReviewOpenAgain => 'ดูอีกครั้ง';
+
+  @override
+  String get yearReviewHide => 'ซ่อนการ์ดนี้';
+
+  @override
+  String get yearReviewMoved => 'ดูได้ทุกเมื่อที่ “สำรวจ”';
+
+  @override
+  String get yearReviewOpenInBrowser => 'เปิดในเบราว์เซอร์';
+
+  @override
   String get importReviewHeading => 'ตรวจสอบการนำเข้า';
 
   @override

@@ -60,6 +60,7 @@ import 'package:moneko/core/services/widget_service.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/navigation/navigation_ready_provider.dart';
 import 'package:moneko/core/navigation/pending_space_link.dart';
+import 'package:moneko/core/navigation/pending_year_review.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/sync/derived_cache_purge.dart';
@@ -82,6 +83,7 @@ import 'package:moneko/shared/widgets/reconcile_progress_bar.dart';
 import 'package:moneko/shared/widgets/trial_welcome_dialog.dart';
 import 'package:moneko/features/onboarding/data/onboarding_heard_about.dart';
 import 'package:moneko/features/profile/presentation/widgets/username_prompt_dialog.dart';
+import 'package:moneko/features/year_review/year_review_status.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/shared/widgets/notification_dot_indicator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
@@ -842,6 +844,9 @@ class MainShell extends HookConsumerWidget {
           }
 
           unawaited(ref.read(deviceRegistrationServiceProvider).initialize());
+          unawaited(
+            ref.read(yearReviewStatusProvider.notifier).refreshAfterPause(),
+          );
 
           isSyncing.value = true;
           syncKey.value = UniqueKey();
@@ -917,13 +922,16 @@ class MainShell extends HookConsumerWidget {
       return null;
     }
 
-    // A Space link opens real data, so it ends the demo. The router then
-    // decides where the link continues.
+    // A link to a Space or to the Year in Review opens real data, so it ends
+    // the demo. The router then decides where the link continues.
     final hasWaitingSpaceLink = ref.watch(
       pendingSpaceLinkProvider.select((link) => link != null),
     );
+    final hasWaitingLink =
+        ref.watch(pendingYearReviewProvider.select((link) => link != null)) ||
+        hasWaitingSpaceLink;
     useEffect(() {
-      if (!previewState.isActive || !hasWaitingSpaceLink) return null;
+      if (!previewState.isActive || !hasWaitingLink) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(() async {
           if (!context.mounted) return;
@@ -932,7 +940,16 @@ class MainShell extends HookConsumerWidget {
         }());
       });
       return null;
-    }, [previewState.isActive, hasWaitingSpaceLink]);
+    }, [previewState.isActive, hasWaitingLink]);
+
+    // It waits here for the sign-in, the setup and the app lock.
+    usePendingYearReview(
+      ref,
+      canOpen:
+          !previewState.isActive &&
+          auth.uid.isNotEmpty &&
+          !isAppLockPromptActive,
+    );
 
     // An invitation that arrived behind the app lock shows once it opens.
     useEffect(() {

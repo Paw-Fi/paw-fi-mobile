@@ -7,6 +7,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/constants/deep_links.dart';
 import 'package:moneko/core/app/router.dart';
 import 'package:moneko/core/navigation/pending_space_link.dart';
+import 'package:moneko/core/navigation/pending_year_review.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/notifications/notification_intent_parser.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
@@ -138,6 +139,13 @@ class DeepLinkService {
 
     if (DeepLinks.isImportReview(uri)) {
       _queueImportReview(uri);
+      return;
+    }
+
+    // MainShell opens it, once somebody is signed in and the app is unlocked.
+    final yearReview = DeepLinks.yearInReviewLocation(uri);
+    if (yearReview != null) {
+      await ref.read(pendingYearReviewProvider.notifier).open(yearReview);
       return;
     }
 

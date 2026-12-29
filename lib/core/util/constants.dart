@@ -33,4 +33,8 @@ abstract class Constants {
   // Checkout URLs
   static String get checkoutBaseUrl =>
       dotenv.env['PAYMENT_CHECKOUT_URL'] ?? 'moneko.io';
+
+  /// Moneko in the browser. The app shows its Year in Review in a web view.
+  static String get dashboardUrl =>
+      dotenv.env['DASHBOARD_URL'] ?? 'https://dashboard.moneko.io';
 }

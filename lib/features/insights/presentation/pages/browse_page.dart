@@ -34,6 +34,8 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/subscription/presentation/pages/plan_selection_page.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
+import 'package:moneko/features/year_review/year_review_page.dart';
+import 'package:moneko/features/year_review/year_review_status.dart';
 import 'package:moneko/core/subscription/plan_access.dart';
 import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
@@ -75,6 +77,13 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
     }
 
     switch (tool.destination) {
+      case _BrowseDestination.yearReview:
+        final review = ref.read(yearReviewStatusProvider);
+        if (review == null) return;
+        YearReviewPage.open(
+          context,
+          YearReviewPage.location(review.year, from: 'insights'),
+        );
       case _BrowseDestination.report:
         await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const MonthlyReportPage()),
@@ -303,11 +312,26 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
         !subscriptionAsync.hasValue ||
         hasPremiumFeatureAccess(subscriptionAsync.valueOrNull);
 
-    final tools = _browseTools(context, canUsePlusFeatures: canUsePlusFeatures)
-        .where(
-          (tool) => query.isEmpty || tool.title.toLowerCase().contains(query),
-        )
-        .toList(growable: false);
+    final yearReview = ref.watch(yearReviewStatusProvider);
+    final tools =
+        [
+              // It stays here, also once its card has left Home.
+              if (yearReview != null)
+                _BrowseTool(
+                  title: context.l10n.yearReviewTitle('${yearReview.year}'),
+                  description: context.l10n.yearReviewOpen,
+                  icon: Icons.celebration_rounded,
+                  accent: (scheme) => scheme.primaryContainer,
+                  destination: _BrowseDestination.yearReview,
+                  badge: yearReview.isOpened ? null : context.l10n.newBadge,
+                ),
+              ..._browseTools(context, canUsePlusFeatures: canUsePlusFeatures),
+            ]
+            .where(
+              (tool) =>
+                  query.isEmpty || tool.title.toLowerCase().contains(query),
+            )
+            .toList(growable: false);
 
     final groupedTools = <String, List<_BrowseTool>>{};
     for (final tool in tools) {
@@ -499,8 +523,9 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
 
 int _browseToolOrder(_BrowseTool tool) {
   return switch (tool.destination) {
-    _BrowseDestination.report => 0,
-    _BrowseDestination.scenario => 1,
+    _BrowseDestination.yearReview => 0,
+    _BrowseDestination.report => 1,
+    _BrowseDestination.scenario => 2,
     _BrowseDestination.accountOverview => 0,
     _BrowseDestination.membership => 1,
     _BrowseDestination.bankConnections => 2,
@@ -561,6 +586,7 @@ Color _browseCategoryAccent(ColorScheme colorScheme, String category) {
 }
 
 enum _BrowseDestination {
+  yearReview,
   report,
   scenario,
   membership,
@@ -594,6 +620,7 @@ class _BrowseTool {
     this.plusFeature,
     this.customIcon,
     this.isLocked = false,
+    this.badge,
   });
 
   final String title;
@@ -604,8 +631,10 @@ class _BrowseTool {
   final PlusFeature? plusFeature;
   final MessagingAppLogoType? customIcon;
   final bool isLocked;
+  final String? badge;
 
   String get category => switch (destination) {
+    _BrowseDestination.yearReview ||
     _BrowseDestination.report ||
     _BrowseDestination.scenario => 'Financial health',
     _BrowseDestination.membership ||
@@ -894,6 +923,28 @@ class _BrowseToolCardState extends State<_BrowseToolCard> {
                             Icons.lock_outline_rounded,
                             color: colorScheme.mutedForeground,
                             size: 17,
+                          ),
+                        if (widget.tool.badge case final badge?)
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                badge,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.2,
+                                  color: colorScheme.primaryForeground,
+                                ),
+                              ),
+                            ),
                           ),
                       ],
                     ),

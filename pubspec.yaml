@@ -176,6 +176,7 @@ flutter:
     - lib/assets/images/onboarding/
     - lib/assets/images/flags/
     - lib/assets/images/household/
+    - lib/assets/images/year-review/
     - lib/assets/images/category/
     - lib/assets/images/category/community-misc/
     - lib/assets/images/category/fun-social/

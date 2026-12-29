@@ -322,6 +322,30 @@ class DeepLinks {
     return uri.scheme == appScheme && uri.host == 'insights';
   }
 
+  /// Where a Year in Review link opens in the app, or null.
+  /// Handles both:
+  /// - Deep link: moneko://year-in-review/2026
+  /// - The link of the email: https://dashboard.moneko.io/year-in-review/2026
+  static String? yearInReviewLocation(Uri uri) {
+    // Without the empty part after a "/" at the end.
+    final parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+    final year = switch ((uri.scheme, uri.host, parts)) {
+      (appScheme, 'year-in-review', [final year]) => yearInReview(year),
+      ('https', 'dashboard.moneko.io', ['year-in-review', final year]) =>
+        yearInReview(year),
+      _ => null,
+    };
+    if (year == null) return null;
+    final from = uri.queryParameters['from'] == 'email' ? 'email' : 'link';
+    return '/year-in-review/$year?from=$from';
+  }
+
+  /// The year of a review, or null. The first one is the review of 2026.
+  static int? yearInReview(String? text) {
+    final year = int.tryParse(text ?? '');
+    return year != null && year >= 2026 && year <= 2200 ? year : null;
+  }
+
   static bool isPlaidCallback(Uri uri) {
     return uri.scheme == appScheme && uri.host == 'plaid';
   }

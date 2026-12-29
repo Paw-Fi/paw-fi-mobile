@@ -40,6 +40,7 @@ import 'package:moneko/features/import/presentation/pages/import_wizard_page.dar
 import 'package:moneko/features/import_review/presentation/pages/import_review_page.dart';
 import 'package:moneko/features/wallets/presentation/pages/bank_connections_page.dart';
 import 'package:moneko/features/profile/presentation/pages/email_import_settings_page.dart';
+import 'package:moneko/features/year_review/year_review_page.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_pre_auth_flow_page.dart';
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_account_preparing_page.dart';
@@ -47,6 +48,7 @@ import 'package:moneko/features/onboarding/presentation/pages/onboarding_save_bu
 import 'package:moneko/features/onboarding/presentation/pages/space_link_page.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/app_lock/presentation/pages/app_lock_page.dart';
+import 'package:moneko/core/constants/deep_links.dart';
 import 'package:moneko/core/util/constants.dart';
 
 import '../ui/pages/error_page.dart';
@@ -123,6 +125,23 @@ GoRoute dashboardTransactionsRoute() => GoRoute(
       initialEndDate: period.end,
     );
   },
+);
+
+GoRoute yearReviewRoute() => GoRoute(
+  path: '/year-in-review/:year',
+  redirect: (context, state) =>
+      DeepLinks.yearInReview(state.pathParameters['year']) == null
+      ? '/dashboard'
+      : null,
+  // A dialog: swiping from the edge belongs to the story.
+  pageBuilder: (context, state) => MaterialPage<void>(
+    key: state.pageKey,
+    fullscreenDialog: true,
+    child: YearReviewPage(
+      year: DeepLinks.yearInReview(state.pathParameters['year'])!,
+      source: state.uri.queryParameters['from'] ?? 'link',
+    ),
+  ),
 );
 
 @riverpod
@@ -256,6 +275,8 @@ GoRouter router(RouterRef ref) {
           ),
         ),
       ),
+
+      yearReviewRoute(),
 
       // Auth Routes
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),

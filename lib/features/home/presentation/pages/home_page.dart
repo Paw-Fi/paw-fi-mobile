@@ -38,6 +38,7 @@ import 'package:moneko/features/home/presentation/state/dashboard_snapshot_model
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
+import 'package:moneko/features/year_review/year_review_card.dart';
 import 'package:go_router/go_router.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
@@ -297,6 +298,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           ),
         ),
         if (householdScope.isHouseholdView) ...[
+          const SliverToBoxAdapter(child: YearReviewCard()),
           const SliverToBoxAdapter(child: HomeNextActionCard(isSpace: true)),
           const SliverPadding(
             padding: EdgeInsets.only(top: 20),
@@ -314,6 +316,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               child: LazyDashboardBudgetCompanionCard(),
             ),
           ),
+          const SliverToBoxAdapter(child: YearReviewCard()),
           // Personal mode - show customizable dashboard
           const SliverToBoxAdapter(
             child: HomeNextActionCard(fallback: ConnectSocialBanner()),

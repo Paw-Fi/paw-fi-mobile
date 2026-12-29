@@ -99,6 +99,12 @@ extension AppColorScheme on ColorScheme {
   Color get plusIntroButtonForeground => const Color(0xFF242424);
   Color get plusIntroAccent => const Color(0xFF7953FF);
 
+  // The Year in Review looks the same in both themes, like the page it opens.
+  Color get yearReviewCard => const Color(0xFF6547F5);
+  Color get yearReviewCardInk => const Color(0xFFFFFFFF);
+  Color get yearReviewButton => const Color(0xFFFFFFFF);
+  Color get yearReviewButtonInk => const Color(0xFF3A20B8);
+
   Color get planSelectionBackground => brightness == Brightness.dark
       ? const Color(0xFF101014)
       : const Color(0xFFF1F1F3);

@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/insights/presentation/pages/browse_page.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
+import 'package:moneko/features/year_review/year_review_status.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
 class _TestSubscriptionNotifier extends SubscriptionNotifier {
@@ -11,12 +12,23 @@ class _TestSubscriptionNotifier extends SubscriptionNotifier {
   Future<Subscription?> build() async => null;
 }
 
+class _TestYearReview extends YearReviewStatusNotifier {
+  _TestYearReview(this._status);
+  final YearReviewStatus? _status;
+
+  @override
+  YearReviewStatus? build() => _status;
+}
+
 void main() {
-  Widget buildTestApp(Widget child) {
+  Widget buildTestApp(Widget child, {YearReviewStatus? yearReview}) {
     return ProviderScope(
       overrides: [
         subscriptionNotifierProvider
             .overrideWith(() => _TestSubscriptionNotifier()),
+        yearReviewStatusProvider.overrideWith(
+          () => _TestYearReview(yearReview),
+        ),
       ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -89,5 +101,42 @@ void main() {
 
     expect(find.text('No tools match your search.'), findsNothing);
     expect(find.text('Account'), findsOneWidget);
+  });
+
+  testWidgets('BrowsePage keeps the review of the year, new until opened', (
+    tester,
+  ) async {
+    final title = find.text('Your 2026 in review');
+    for (final isOpened in [false, true]) {
+      await tester.pumpWidget(
+        buildTestApp(
+          const BrowsePage(),
+          yearReview: YearReviewStatus(
+            year: 2026,
+            isOpened: isOpened,
+            isOnHome: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'review');
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(BrowsePage)),
+      )!;
+      expect(title, findsOneWidget);
+      expect(
+        find.text(l10n.newBadge),
+        isOpened ? findsNothing : findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    // Without a review there is nothing to open.
+    await tester.pumpWidget(buildTestApp(const BrowsePage()));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'review');
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
   });
 }

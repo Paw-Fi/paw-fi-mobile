@@ -12,6 +12,7 @@
 	<array>
 		<string>applinks:moneko.io</string>
 		<string>applinks:www.moneko.io</string>
+		<string>applinks:dashboard.moneko.io</string>
 	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>

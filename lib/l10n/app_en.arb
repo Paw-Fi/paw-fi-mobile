@@ -4431,6 +4431,19 @@
   "browseChangelogDescription": "See what is new in Moneko.",
   "browseReportBugDescription": "Send the team a report about a problem.",
   "browseFeatureRequestDescription": "Share an idea for a future improvement.",
+  "yearReviewTitle": "Your {year} in review",
+  "@yearReviewTitle": {
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "yearReviewOpen": "View my year",
+  "yearReviewOpenAgain": "View again",
+  "yearReviewHide": "Hide this card",
+  "yearReviewMoved": "You’ll find it in Browse.",
+  "yearReviewOpenInBrowser": "Open in browser",
   "importReviewHeading": "Review Import",
   "importReviewIntro": "We found some items that need your attention. Please select the correct values to proceed.",
   "importReviewSkipping": "Skipping transaction",
