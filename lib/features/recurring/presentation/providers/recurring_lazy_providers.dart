@@ -82,7 +82,7 @@ class RecurringSeriesOptimisticEntry {
     required this.transaction,
     this.currentMonthConfirmedAmountDeltaCents,
     this.slotDate,
-    this.isCommitted = false,
+    this.committedAt,
   });
 
   final String mutationId;
@@ -93,14 +93,18 @@ class RecurringSeriesOptimisticEntry {
   final RecurringTransaction? transaction;
   final int? currentMonthConfirmedAmountDeltaCents;
 
-  /// The slot whose payment or edit changed the month total.
+  /// The slot that was paid, edited or skipped; null for the series itself.
   final DateTime? slotDate;
-  final bool isCommitted;
+
+  /// When the server had confirmed it.
+  final DateTime? committedAt;
+
+  bool get isCommitted => committedAt != null;
 
   RecurringSeriesOptimisticEntry copyWith({
     RecurringTransaction? transaction,
     int? currentMonthConfirmedAmountDeltaCents,
-    bool? isCommitted,
+    DateTime? committedAt,
   }) {
     return RecurringSeriesOptimisticEntry(
       mutationId: mutationId,
@@ -113,7 +117,7 @@ class RecurringSeriesOptimisticEntry {
           currentMonthConfirmedAmountDeltaCents ??
               this.currentMonthConfirmedAmountDeltaCents,
       slotDate: slotDate,
-      isCommitted: isCommitted ?? this.isCommitted,
+      committedAt: committedAt ?? this.committedAt,
     );
   }
 }
@@ -234,12 +238,12 @@ class RecurringSeriesOptimisticNotifier
         currentMonthConfirmedAmountDeltaCents:
             current.currentMonthConfirmedAmountDeltaCents,
         slotDate: current.slotDate,
-        isCommitted: true,
+        committedAt: DateTime.now(),
       );
     } else {
       next[handle.recurringId] = current!.copyWith(
         transaction: canonicalTransaction,
-        isCommitted: true,
+        committedAt: DateTime.now(),
       );
     }
     state = next;
@@ -263,7 +267,7 @@ class RecurringSeriesOptimisticNotifier
                 currentMonthConfirmedAmountDeltaCents:
                     entry.currentMonthConfirmedAmountDeltaCents,
                 slotDate: entry.slotDate,
-                isCommitted: entry.isCommitted,
+                committedAt: entry.committedAt,
               );
     final current = state[localId];
     if (current == null || localId == storedId) return;
@@ -288,11 +292,13 @@ class RecurringSeriesOptimisticNotifier
     final next = Map<String, RecurringSeriesOptimisticEntry>.from(state);
     var changed = false;
     for (final entry in state.values) {
-      if (!entry.isCommitted || !_affectsScope(entry, scope)) continue;
-      final isReconciled = entry.kind == RecurringSeriesMutationKind.remove
-          ? !serverIds.contains(entry.recurringId)
-          : serverIds.contains(entry.recurringId);
-      if (isReconciled) {
+      // A deleted series never comes back, but another list can still have it.
+      if (entry.kind == RecurringSeriesMutationKind.remove ||
+          !entry.isCommitted ||
+          !_affectsScope(entry, scope)) {
+        continue;
+      }
+      if (serverIds.contains(entry.recurringId)) {
         next.remove(entry.recurringId);
         changed = true;
       }
@@ -308,15 +314,20 @@ class RecurringSeriesOptimisticNotifier
             recurringSlotKey(entry.recurringId, date): delta,
       };
 
+  /// Changes confirmed before [readAt] are in [base] already.
   List<RecurringSeriesSummary> apply(
     RecurringReadScope scope,
-    List<RecurringSeriesSummary> base,
-  ) {
+    List<RecurringSeriesSummary> base, {
+    DateTime? readAt,
+  }) {
     final byId = <String, RecurringSeriesSummary>{
       for (final item in base) item.transaction.id: item,
     };
     for (final entry in state.values) {
       if (!_affectsScope(entry, scope)) continue;
+      if (readAt != null && entry.committedAt?.isBefore(readAt) == true) {
+        continue;
+      }
       final transaction = entry.transaction;
       final previous = transaction == null ? null : byId[transaction.id];
       if (entry.sourceHouseholdId == scope.householdId) {
@@ -350,6 +361,9 @@ class RecurringSeriesOptimisticNotifier
           currentMonthConfirmedAmountDeltaCents:
               (previous?.currentMonthConfirmedAmountDeltaCents ?? 0) +
                   (entry.currentMonthConfirmedAmountDeltaCents ?? 0),
+          // With the slot, its payment was dealt with.
+          beforeEdit:
+              entry.slotDate == null ? previous?.beforeEdit ?? previous : null,
         );
       }
     }
@@ -680,19 +694,26 @@ class RecurringSeriesPageQuery {
   const RecurringSeriesPageQuery({
     required this.scope,
     this.pageSize = 50,
-  });
+  }) : readsAll = false;
+
+  /// Every series of the scope at once, on as many pages as they take.
+  const RecurringSeriesPageQuery.all({required this.scope})
+      : pageSize = 100,
+        readsAll = true;
 
   final RecurringReadScope scope;
   final int pageSize;
+  final bool readsAll;
 
   @override
   bool operator ==(Object other) =>
       other is RecurringSeriesPageQuery &&
       scope == other.scope &&
-      pageSize == other.pageSize;
+      pageSize == other.pageSize &&
+      readsAll == other.readsAll;
 
   @override
-  int get hashCode => Object.hash(scope, pageSize);
+  int get hashCode => Object.hash(scope, pageSize, readsAll);
 }
 
 @immutable
@@ -755,22 +776,52 @@ class RecurringSeriesPageNotifier extends FamilyAsyncNotifier<
     ref.watch(recurringReadRefreshSignalProvider);
     ref.watch(recurringSeriesOptimisticProvider);
     final repository = await _repository;
-    final cached = await repository.readCachedSeriesPage(
-      scope: arg.scope,
-      limit: arg.pageSize,
+    final cached = await _readPages(
+      (cursor) => repository.readCachedSeriesPage(
+        scope: arg.scope,
+        cursor: cursor,
+        limit: arg.pageSize,
+      ),
     );
     if (cached != null) {
       _scheduleRefresh();
       return _withOptimisticOverlay(cached, repository);
     }
-    final page = await repository.fetchSeriesPage(
-      scope: arg.scope,
-      limit: arg.pageSize,
-    );
-    ref
-        .read(recurringSeriesOptimisticProvider.notifier)
-        .reconcile(arg.scope, page.items);
+    final page = await _fetchPages(repository);
+    _reconcile(page);
     return _withOptimisticOverlay(page, repository);
+  }
+
+  Future<RecurringSeriesPage> _fetchPages(
+    RecurringReadRepository repository,
+  ) async =>
+      (await _readPages(
+        (cursor) => repository.fetchSeriesPage(
+          scope: _query.scope,
+          cursor: cursor,
+          limit: _query.pageSize,
+        ),
+      ))!;
+
+  /// The first page, with the others in it if the query reads them all.
+  Future<RecurringSeriesPage?> _readPages(
+    Future<RecurringSeriesPage?> Function(RecurringSeriesCursor? cursor) read,
+  ) async {
+    var pages = await read(null);
+    while (_query.readsAll && pages != null && pages.nextCursor != null) {
+      final next = await read(pages.nextCursor);
+      if (next == null) break;
+      pages = RecurringSeriesPage(
+        items: {
+          for (final item in [...pages.items, ...next.items])
+            item.transaction.id: item,
+        }.values.toList(growable: false),
+        hasMore: next.hasMore,
+        nextCursor: next.nextCursor,
+        cachedAt: pages.cachedAt,
+      );
+    }
+    return pages;
   }
 
   Future<void> refresh() async {
@@ -779,13 +830,8 @@ class RecurringSeriesPageNotifier extends FamilyAsyncNotifier<
       state = AsyncData(previous.copyWith(isRefreshing: true));
     }
     try {
-      final page = await (await _repository).fetchSeriesPage(
-        scope: _query.scope,
-        limit: _query.pageSize,
-      );
-      ref
-          .read(recurringSeriesOptimisticProvider.notifier)
-          .reconcile(_query.scope, page.items);
+      final page = await _fetchPages(await _repository);
+      _reconcile(page);
       state = AsyncData(_withOptimisticOverlay(page, await _repository));
     } catch (error, stackTrace) {
       if (previous != null) {
@@ -837,6 +883,15 @@ class RecurringSeriesPageNotifier extends FamilyAsyncNotifier<
     }));
   }
 
+  /// A list read beside the normal one leaves the changes to that one, which
+  /// can be older, and goes by the time of its own answer.
+  void _reconcile(RecurringSeriesPage page) {
+    if (_query.readsAll) return;
+    ref
+        .read(recurringSeriesOptimisticProvider.notifier)
+        .reconcile(_query.scope, page.items);
+  }
+
   RecurringSeriesListState _withOptimisticOverlay(
     RecurringSeriesPage page,
     RecurringReadRepository repository,
@@ -845,7 +900,11 @@ class RecurringSeriesPageNotifier extends FamilyAsyncNotifier<
       items: withReopenedSummaries(
         ref
             .read(recurringSeriesOptimisticProvider.notifier)
-            .apply(_query.scope, page.items),
+            .apply(
+              _query.scope,
+              page.items,
+              readAt: _query.readsAll ? page.cachedAt : null,
+            ),
         repository.reopenedSlots(asOf: page.cachedAt),
         read: page.items.map((item) => item.transaction),
         countedHere: ref

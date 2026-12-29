@@ -145,11 +145,15 @@ void main() {
         'notification_id': 'row-1',
         'household_id': 'hh-1',
         'deep_link': 'moneko://recurring',
+        'currencies': 'EUR,USD',
       });
       expect(intent.action, NotificationIntentAction.openRecurringPage);
       expect(intent.eventType, 'recurring_reminder');
       expect(intent.notificationId, 'row-1');
       expect(intent.householdId, 'hh-1');
+      // Kept while the app waits for the sign-in.
+      expect(NotificationIntent.fromJson(intent.toJson()).currencies,
+          ['EUR', 'USD']);
     });
 
     test('retains nested occurrence dates and legacy deep-link dates', () {

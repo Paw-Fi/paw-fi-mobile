@@ -857,6 +857,14 @@ class NotificationDispatcher {
     }
     await _selectHouseholdIfNeeded(intent.householdId);
     _ref?.read(mainShellTabIndexProvider.notifier).state = 1;
+    // Changing the tab ends such a visit, so this comes last.
+    _ref?.read(recurringPushVisitProvider.notifier).state =
+        intent.currencies.isEmpty
+            ? null
+            : RecurringPushVisit(
+                householdId: intent.householdId,
+                currencies: intent.currencies,
+              );
   }
 
   Future<void> _openLogExpenseDrawer(NotificationIntent intent) async {

@@ -72,8 +72,31 @@ class _RecurringTransactionsPageState
 
   /// Force refresh (used by pull-to-refresh)
   Future<void> _refresh(RecurringSeriesPageQuery query) async {
-    await ref.read(recurringSeriesPageProvider(query).notifier).refresh();
+    final pushQuery = _pushQuery(
+      ref.read(recurringPushVisitProvider),
+      query.scope,
+    );
+    await Future.wait([
+      ref.read(recurringSeriesPageProvider(query).notifier).refresh(),
+      if (pushQuery != null)
+        ref.read(recurringSeriesPageProvider(pushQuery).notifier).refresh(),
+    ]);
   }
+
+  /// Every series in the currencies of the push that opened this list, or null
+  /// when none did.
+  RecurringSeriesPageQuery? _pushQuery(
+    RecurringPushVisit? visit,
+    RecurringReadScope scope,
+  ) => visit == null || visit.householdId != scope.householdId
+      ? null
+      : RecurringSeriesPageQuery.all(
+          scope: RecurringReadScope(
+            userId: scope.userId,
+            householdId: scope.householdId,
+            currencies: visit.currencies,
+          ),
+        );
 
   void _selectRecurringTab(int index) {
     if (index == ref.read(selectedRecurringTabProvider)) return;
@@ -177,7 +200,7 @@ class _RecurringTransactionsPageState
       currencies: effectiveCurrencies,
     );
     final seriesQuery = RecurringSeriesPageQuery(scope: readScope);
-    final AsyncValue<RecurringSeriesListState> recurringState = preview.isActive
+    final AsyncValue<RecurringSeriesListState> listState = preview.isActive
         ? AsyncData(
             RecurringSeriesListState(
               items: PreviewMockData.recurringTransactions
@@ -198,7 +221,43 @@ class _RecurringTransactionsPageState
         : user == null
         ? const AsyncLoading()
         : ref.watch(recurringSeriesPageProvider(seriesQuery));
-    final isRefreshing = recurringState.valueOrNull?.isRefreshing == true;
+    final pushQuery = _pushQuery(
+      ref.watch(recurringPushVisitProvider),
+      readScope,
+    );
+    final pushState = pushQuery == null || preview.isActive || user == null
+        ? null
+        : ref.watch(recurringSeriesPageProvider(pushQuery));
+    final isPushUnread = pushState != null && !pushState.hasValue;
+    final isListEmpty = listState.valueOrNull?.items.isEmpty;
+    // An empty list is not empty before the payments of the push are known.
+    final recurringState = isPushUnread && isListEmpty == true
+        ? pushState
+        : listState;
+    final lacksPushPayments =
+        isPushUnread && pushState.hasError && isListEmpty == false;
+    final isRefreshing =
+        recurringState.valueOrNull?.isRefreshing == true ||
+        pushState?.isLoading == true ||
+        pushState?.valueOrNull?.isRefreshing == true;
+    final listedIds = {
+      for (final item in listState.valueOrNull?.items ?? const [])
+        item.transaction.id,
+    };
+    final unlisted = <RecurringSeriesSummary>[
+      for (final item in pushState?.valueOrNull?.items ?? const [])
+        if (!listedIds.contains(item.transaction.id)) item,
+    ];
+    final due = {
+      for (final item in _grouped([
+        for (final item in unlisted) item.beforeEdit ?? item,
+      ], userNow).needsAttention)
+        item.transaction.id,
+    };
+    final pushPayments = [
+      for (final item in unlisted)
+        if (due.contains(item.transaction.id)) item,
+    ];
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -235,6 +294,13 @@ class _RecurringTransactionsPageState
                   ),
                 ),
                 AsyncRefreshStrip(isRefreshing: isRefreshing),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeInOut,
+                  child: lacksPushPayments
+                      ? _buildIncompleteHint(colorScheme, pushQuery!)
+                      : const SizedBox(width: double.infinity),
+                ),
                 Expanded(
                   child: PageView(
                     controller: _pageController,
@@ -250,6 +316,7 @@ class _RecurringTransactionsPageState
                           slivers: _buildClassificationSlivers(
                             classification,
                             recurringState,
+                            pushPayments,
                             colorScheme,
                             selectedCurrency,
                             selectedCurrencies,
@@ -264,6 +331,7 @@ class _RecurringTransactionsPageState
                               _waitsForNextPage(
                                 classification,
                                 recurringState.valueOrNull,
+                                pushPayments,
                                 selectedCurrency,
                                 selectedCurrencies,
                               ),
@@ -373,6 +441,7 @@ class _RecurringTransactionsPageState
   bool _waitsForNextPage(
     RecurringClassification classification,
     RecurringSeriesListState? state,
+    List<RecurringSeriesSummary> pushPayments,
     String? selectedCurrency,
     List<String>? selectedCurrencies,
   ) =>
@@ -385,11 +454,15 @@ class _RecurringTransactionsPageState
         state.items,
         selectedCurrency,
         selectedCurrencies,
-      ).isEmpty;
+      ).isEmpty &&
+      _classified(classification, pushPayments, null, null).isEmpty;
 
+  /// [pushPayments]: what a push asks to confirm and the selected currencies or
+  /// the loaded pages leave out.
   List<Widget> _buildClassificationSlivers(
     RecurringClassification classification,
     AsyncValue<RecurringSeriesListState> recurringState,
+    List<RecurringSeriesSummary> pushPayments,
     ColorScheme colorScheme,
     String? selectedCurrency,
     List<String>? selectedCurrencies,
@@ -426,6 +499,7 @@ class _RecurringTransactionsPageState
               ),
             )
             .toList(growable: false),
+        pushPayments: const [],
         colorScheme: colorScheme,
         classification: classification,
         householdId: householdId,
@@ -445,7 +519,8 @@ class _RecurringTransactionsPageState
           selectedCurrency,
           selectedCurrencies,
         );
-        if (filtered.isEmpty && state.hasMore) {
+        final fromPush = _classified(classification, pushPayments, null, null);
+        if (filtered.isEmpty && fromPush.isEmpty && state.hasMore) {
           final cursor = state.nextCursor;
           if (!state.isLoadingMore && !identical(_autoLoadedCursor, cursor)) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -461,6 +536,7 @@ class _RecurringTransactionsPageState
           if (_waitsForNextPage(
             classification,
             state,
+            pushPayments,
             selectedCurrency,
             selectedCurrencies,
           )) {
@@ -471,6 +547,7 @@ class _RecurringTransactionsPageState
 
         return _buildTabSlivers(
           summaries: filtered,
+          pushPayments: fromPush,
           colorScheme: colorScheme,
           classification: classification,
           householdId: householdId,
@@ -486,8 +563,36 @@ class _RecurringTransactionsPageState
     );
   }
 
+  GroupedRecurringTransactions _grouped(
+    List<RecurringSeriesSummary> summaries,
+    DateTime userNow,
+  ) {
+    final userId = ref.watch(authProvider.select((user) => user.uid));
+    return GroupedRecurringTransactions.fromList(
+      summaries,
+      userNow,
+      // Paid on this device: counts before the server has answered.
+      isPaidHere: (summary) =>
+          ref
+              .watch(
+                recurringOccurrenceMaterializedProvider(
+                  RecurringOccurrenceMaterializationQuery(
+                    userId: userId,
+                    householdId: summary.transaction.householdId,
+                    recurringId: summary.transaction.id,
+                    scheduledOccurrenceDate:
+                        summary.latestActionableOccurrenceDate!,
+                  ),
+                ),
+              )
+              .valueOrNull ==
+          true,
+    );
+  }
+
   List<Widget> _buildTabSlivers({
     required List<RecurringSeriesSummary> summaries,
+    required List<RecurringSeriesSummary> pushPayments,
     required ColorScheme colorScheme,
     required RecurringClassification classification,
     required String? householdId,
@@ -497,7 +602,7 @@ class _RecurringTransactionsPageState
     required DateTime userNow,
     required RecurringSeriesPageQuery seriesQuery,
   }) {
-    if (!isLoading && summaries.isEmpty) {
+    if (!isLoading && summaries.isEmpty && pushPayments.isEmpty) {
       return [
         SliverFillRemaining(
           hasScrollBody: false,
@@ -594,27 +699,7 @@ class _RecurringTransactionsPageState
       ];
     }
 
-    final userId = ref.watch(authProvider.select((user) => user.uid));
-    final groups = GroupedRecurringTransactions.fromList(
-      summaries,
-      userNow,
-      // Paid on this device: counts before the server has answered.
-      isPaidHere: (summary) =>
-          ref
-              .watch(
-                recurringOccurrenceMaterializedProvider(
-                  RecurringOccurrenceMaterializationQuery(
-                    userId: userId,
-                    householdId: summary.transaction.householdId,
-                    recurringId: summary.transaction.id,
-                    scheduledOccurrenceDate:
-                        summary.latestActionableOccurrenceDate!,
-                  ),
-                ),
-              )
-              .valueOrNull ==
-          true,
-    );
+    final groups = _grouped([...summaries, ...pushPayments], userNow);
 
     final slivers = <Widget>[summaryCardSliver];
 
@@ -669,7 +754,8 @@ class _RecurringTransactionsPageState
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: RecurringSeriesGroupSliver(
             summaries: groupTransactions,
-            showCurrencyFlag: hasMultipleSelectedCurrencies,
+            showCurrencyFlag:
+                hasMultipleSelectedCurrencies || pushPayments.isNotEmpty,
             onTransactionTap: _showTransactionDetails,
             onTransactionDelete: (transaction) =>
                 _deleteTransaction(transaction, householdId),
@@ -1113,6 +1199,30 @@ class _RecurringTransactionsPageState
       ),
     );
   }
+
+  /// Above a list without the payments of the push that opened it.
+  Widget _buildIncompleteHint(
+    ColorScheme colorScheme,
+    RecurringSeriesPageQuery pushQuery,
+  ) => Container(
+    width: double.infinity,
+    padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 4),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          context.l10n.errorLoadingData,
+          style: TextStyle(color: colorScheme.error, fontSize: 13),
+        ),
+        TextButton(
+          onPressed: () =>
+              ref.invalidate(recurringSeriesPageProvider(pushQuery)),
+          child: Text(context.l10n.retry),
+        ),
+      ],
+    ),
+  );
 
   Widget _buildErrorSliver(String error, RecurringSeriesPageQuery seriesQuery) {
     final colorScheme = Theme.of(context).colorScheme;

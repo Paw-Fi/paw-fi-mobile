@@ -223,6 +223,11 @@ void main() {
       tab: container.read(mainShellTabIndexProvider),
       showsAll: container.read(recurringPageCommandProvider) != null,
     );
+    (String?, String)? also() =>
+        switch (container.read(recurringPushVisitProvider)) {
+          final visit? => (visit.householdId, visit.currencies.join('+')),
+          null => null,
+        };
     void leave() {
       container.read(mainShellTabIndexProvider.notifier).state = 0;
       container.read(recurringPageCommandProvider.notifier).state = null;
@@ -232,6 +237,7 @@ void main() {
       ..._latePaymentsPush,
       'notification_id': 'row-4',
       'household_id': _id,
+      'currencies': 'EUR,USD',
     });
     const inSpace = (
       mode: ViewMode.household,
@@ -240,9 +246,11 @@ void main() {
       showsAll: true,
     );
     expect(shown(), inSpace);
+    expect(also(), (_id, 'EUR+USD'));
 
     // The same link without a push, as from the widget, changes no Space.
     leave();
+    expect(also(), isNull);
     await dispatcher().enqueueIntent(
       NotificationIntentParser().fromUri(Uri.parse('moneko://recurring'))!,
     );
@@ -253,9 +261,20 @@ void main() {
       tab: 1,
       showsAll: false,
     ));
+    expect(also(), isNull);
 
+    // While the list is open already.
+    await tap(tester, {
+      ..._latePaymentsPush,
+      'notification_id': 'row-5',
+      'currencies': 'JPY',
+    });
+    expect(also(), (null, 'JPY'));
+
+    // A push sent before they were named.
     leave();
     await tap(tester, _latePaymentsPush);
+    expect(also(), isNull);
     expect(shown(), (
       mode: ViewMode.personal,
       space: _id,

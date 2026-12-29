@@ -19,6 +19,7 @@ import 'package:moneko/features/home/presentation/state/currency_preference_serv
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/currency_selector_modal.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_page_command_provider.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 
@@ -125,9 +126,15 @@ void main() {
     expect(currencyCheckbox('USD'), findsNothing);
     expect(withinCurrency('CAD', find.text('Primary')), findsOneWidget);
 
+    // Opened by a push: from now on the lists show what is picked here.
+    final container = ProviderScope.containerOf(
+        tester.element(find.byType(CurrencySelectorScreen)));
+    container.read(recurringPushVisitProvider.notifier).state =
+        const RecurringPushVisit(householdId: 'family', currencies: ['JPY']);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(preferences.getSpaceSelection('viewer', 'family'), ['CAD', 'GBP']);
+    expect(container.read(recurringPushVisitProvider), isNull);
   });
 
   testWidgets('a currency with entries can be chosen although it is not offered',

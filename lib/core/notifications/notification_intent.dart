@@ -44,6 +44,8 @@ class NotificationIntent {
       parseNotificationOccurrenceDate(args['occurrence_date']);
   String? get reviewId => args['review_id'] as String?;
   String? get connectionId => args['connection_id'] as String?;
+  List<String> get currencies =>
+      (args['currencies'] as String?)?.split(',') ?? const <String>[];
   String? get inviteToken => args['invite_token'] as String?;
   String? get externalUrl => args['external_url'] as String?;
 

@@ -456,6 +456,7 @@ class RecurringReadRepository {
             ? previous?.latestActionableOccurrenceDate
             : null,
         actionableCount: sameRule ? previous?.actionableCount ?? 0 : 0,
+        beforeEdit: previous,
       );
     }
     final items = byId.values.toList(growable: false)

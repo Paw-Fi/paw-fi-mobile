@@ -17,6 +17,7 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/subscription/plan_access.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 
+import 'package:moneko/features/recurring/presentation/providers/recurring_page_command_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 
@@ -307,6 +308,7 @@ class _CurrencySelectorScreenState
       resolvedPrimary,
       ...normalizedSelected,
     ]);
+    ref.read(recurringPushVisitProvider.notifier).state = null;
     if (widget.filterActiveSpace) {
       await _saveSpaceSelection(resolvedPrimary, resolvedSelected);
       return;

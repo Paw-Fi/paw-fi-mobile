@@ -182,6 +182,8 @@ class NotificationIntentParser {
       if (_readIdFromAny(normalized, nested, 'notification_type') != null)
         'notification_type':
             _readIdFromAny(normalized, nested, 'notification_type'),
+      if (_readId(normalized, 'currencies') != null)
+        'currencies': _readId(normalized, 'currencies'),
       ..._pickBudgetNumbers(normalized),
     };
 

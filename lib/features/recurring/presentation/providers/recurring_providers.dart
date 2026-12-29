@@ -2763,6 +2763,7 @@ class RecurringTransactionsNotifier
           .upsert(
             mutationId: mutationMetadata.clientMutationId,
             transaction: updatedTransaction,
+            slotDate: dateToSkip,
           );
       occurrenceOptimisticHandle = ref
           .read(recurringOccurrenceOptimisticProvider.notifier)

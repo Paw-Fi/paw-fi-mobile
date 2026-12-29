@@ -64,6 +64,7 @@ class RecurringSeriesSummary {
     required this.latestActionableOccurrenceDate,
     this.actionableCount = 0,
     this.currentMonthConfirmedAmountDeltaCents = 0,
+    this.beforeEdit,
   });
 
   final RecurringTransaction transaction;
@@ -71,6 +72,10 @@ class RecurringSeriesSummary {
   final DateTime? latestActionableOccurrenceDate;
   final int actionableCount;
   final int currentMonthConfirmedAmountDeltaCents;
+
+  /// As the server has it, while an edit made on this device is not there yet.
+  /// Until then the edited one names no payment that is due.
+  final RecurringSeriesSummary? beforeEdit;
 
   bool get hasActionableOccurrence => latestActionableOccurrenceDate != null;
 
