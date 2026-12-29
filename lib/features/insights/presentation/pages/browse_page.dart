@@ -256,6 +256,9 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
       }
 
       if (status.isDenied || status.isPermanentlyDenied) {
+        await ref
+            .read(deviceRegistrationServiceProvider)
+            .rememberNotificationsRequested();
         await AppSettings.openAppSettings(
           type: AppSettingsType.notification,
           asAnotherTask: true,
@@ -268,9 +271,8 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
         if (!mounted) return;
         final result = await ref
             .read(deviceRegistrationServiceProvider)
-            .initialize(bypassPromptGate: Platform.isIOS);
-        if (Platform.isIOS &&
-            mounted &&
+            .initialize(bypassPromptGate: true);
+        if (mounted &&
             result != DeviceRegistrationResult.registered &&
             result != DeviceRegistrationResult.alreadyRegistered) {
           AppToast.error(context, context.l10n.failedToUpdateAppSetting);
@@ -279,7 +281,9 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
         final newStatus = await NotificationPermissionService.instance
             .request();
         if (newStatus.isGranted) {
-          await ref.read(deviceRegistrationServiceProvider).initialize();
+          await ref
+              .read(deviceRegistrationServiceProvider)
+              .initialize(bypassPromptGate: true);
         }
       }
     } catch (_) {

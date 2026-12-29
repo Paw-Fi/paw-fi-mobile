@@ -4449,5 +4449,7 @@
   "onboardingMakingPlanTitle": "Je plan wordt gemaakt",
   "onboardingGuideMakingAnswers": "Ik bekijk je antwoorden...",
   "onboardingGuideMakingPockets": "Ik kies de juiste pockets voor je...",
-  "onboardingGuideMakingAmounts": "Nu de bedragen... bijna klaar!"
+  "onboardingGuideMakingAmounts": "Nu de bedragen... bijna klaar!",
+  "loggingRemindersTitle": "Herinneringen om uitgaven toe te voegen",
+  "transactionsByOthersTitle": "Transacties van anderen"
 }

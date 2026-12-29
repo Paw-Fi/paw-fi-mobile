@@ -4519,5 +4519,7 @@
   "onboardingMakingPlanTitle": "กำลังสร้างแผนของคุณ",
   "onboardingGuideMakingAnswers": "ขอดูคำตอบของคุณก่อนนะ...",
   "onboardingGuideMakingPockets": "กำลังเลือกพ็อกเก็ตที่เหมาะกับคุณ...",
-  "onboardingGuideMakingAmounts": "ต่อไปเป็นจำนวนเงิน... ใกล้เสร็จแล้ว!"
+  "onboardingGuideMakingAmounts": "ต่อไปเป็นจำนวนเงิน... ใกล้เสร็จแล้ว!",
+  "loggingRemindersTitle": "การเตือนให้บันทึกรายจ่าย",
+  "transactionsByOthersTitle": "ธุรกรรมของสมาชิกคนอื่น"
 }

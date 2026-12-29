@@ -25,7 +25,10 @@ class ImportReviewLaunch {
   const ImportReviewLaunch({required this.reviewId, required this.token});
 
   final String reviewId;
-  final String token;
+
+  /// The secret of the email link; null when the owner comes from inside the
+  /// app.
+  final String? token;
 }
 
 class ImportReviewNotifier extends AutoDisposeAsyncNotifier<ImportReview> {

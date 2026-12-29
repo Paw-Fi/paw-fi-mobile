@@ -4593,5 +4593,7 @@
   "onboardingMakingPlanTitle": "Making your plan",
   "onboardingGuideMakingAnswers": "Let me look at your answers...",
   "onboardingGuideMakingPockets": "Picking the right Pockets for you...",
-  "onboardingGuideMakingAmounts": "Now the amounts... almost done!"
+  "onboardingGuideMakingAmounts": "Now the amounts... almost done!",
+  "loggingRemindersTitle": "Reminders to log spending",
+  "transactionsByOthersTitle": "Transactions by others"
 }

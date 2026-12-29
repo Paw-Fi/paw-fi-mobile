@@ -286,13 +286,18 @@ class _RecurringTransactionsPageState
     }
 
     ref.read(recurringPageCommandProvider.notifier).state = null;
+    final recurringId = command.recurringId;
+    if (recurringId == null) {
+      _selectRecurringTab(RecurringClassification.all.index);
+      return;
+    }
     final occurrenceDate = command.scheduledOccurrenceDate;
     if (occurrenceDate != null) {
       unawaited(
         showConfirmRecurringOccurrenceSheetById(
           context: context,
           userId: user.id,
-          recurringId: command.recurringId,
+          recurringId: recurringId,
           scheduledOccurrenceDate: occurrenceDate,
         ),
       );
@@ -301,7 +306,7 @@ class _RecurringTransactionsPageState
         showLazyRecurringSheetById(
           context,
           userId: user.id,
-          recurringId: command.recurringId,
+          recurringId: recurringId,
           recurringType: command.recurringType,
         ),
       );
@@ -589,8 +594,27 @@ class _RecurringTransactionsPageState
       ];
     }
 
-    // Group transactions
-    final groups = GroupedRecurringTransactions.fromList(summaries, userNow);
+    final userId = ref.watch(authProvider.select((user) => user.uid));
+    final groups = GroupedRecurringTransactions.fromList(
+      summaries,
+      userNow,
+      // Paid on this device: counts before the server has answered.
+      isPaidHere: (summary) =>
+          ref
+              .watch(
+                recurringOccurrenceMaterializedProvider(
+                  RecurringOccurrenceMaterializationQuery(
+                    userId: userId,
+                    householdId: summary.transaction.householdId,
+                    recurringId: summary.transaction.id,
+                    scheduledOccurrenceDate:
+                        summary.latestActionableOccurrenceDate!,
+                  ),
+                ),
+              )
+              .valueOrNull ==
+          true,
+    );
 
     final slivers = <Widget>[summaryCardSliver];
 
@@ -653,6 +677,11 @@ class _RecurringTransactionsPageState
         ),
       );
     }
+
+    addGroupSection(
+      title: context.l10n.needsAttention,
+      groupTransactions: groups.needsAttention,
+    );
 
     addGroupSection(
       title: context.l10n.dueIn7Days,
@@ -1376,11 +1405,14 @@ class _MonthlyFigure {
 }
 
 class GroupedRecurringTransactions {
+  /// With a payment that is due and neither confirmed nor skipped.
+  final List<RecurringSeriesSummary> needsAttention;
   final List<RecurringSeriesSummary> dueIn7Days;
   final List<RecurringSeriesSummary> dueThisMonth;
   final List<RecurringSeriesSummary> dueLater;
 
   GroupedRecurringTransactions({
+    required this.needsAttention,
     required this.dueIn7Days,
     required this.dueThisMonth,
     required this.dueLater,
@@ -1388,8 +1420,18 @@ class GroupedRecurringTransactions {
 
   factory GroupedRecurringTransactions.fromList(
     List<RecurringSeriesSummary> list,
-    DateTime userNow,
-  ) {
+    DateTime userNow, {
+    required bool Function(RecurringSeriesSummary summary) isPaidHere,
+  }) {
+    bool hasOpenPayment(RecurringSeriesSummary summary) {
+      final latest = summary.latestActionableOccurrenceDate;
+      if (latest == null || summary.actionableCount == 0) return false;
+      // Without an open one the server names the next, which can be paid early.
+      final tomorrow = DateTime(userNow.year, userNow.month, userNow.day + 1);
+      if (!latest.isBefore(tomorrow)) return false;
+      return summary.actionableCount > 1 || !isPaidHere(summary);
+    }
+
     DateTime nextDate(RecurringSeriesSummary summary) =>
         summary.nextOccurrenceDate ??
         summary.transaction.getNextOccurrence(userNow);
@@ -1401,6 +1443,7 @@ class GroupedRecurringTransactions {
         return nextA.compareTo(nextB);
       });
 
+    final needsAttention = <RecurringSeriesSummary>[];
     final dueIn7Days = <RecurringSeriesSummary>[];
     final dueThisMonth = <RecurringSeriesSummary>[];
     final dueLater = <RecurringSeriesSummary>[];
@@ -1411,6 +1454,10 @@ class GroupedRecurringTransactions {
     for (final summary in listCopy) {
       if (!summary.transaction.isActive) {
         dueLater.add(summary);
+        continue;
+      }
+      if (hasOpenPayment(summary)) {
+        needsAttention.add(summary);
         continue;
       }
       final nextOccurrence = nextDate(summary);
@@ -1432,6 +1479,7 @@ class GroupedRecurringTransactions {
     }
 
     return GroupedRecurringTransactions(
+      needsAttention: needsAttention,
       dueIn7Days: dueIn7Days,
       dueThisMonth: dueThisMonth,
       dueLater: dueLater,

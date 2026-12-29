@@ -67,7 +67,7 @@ class _HouseholdOnboardingPageState extends State<HouseholdOnboardingPage> {
                   OnboardingCard(
                     imagePath: 'lib/assets/images/household/Bell-Sync.png',
                     title: context.l10n.stayInSync,
-                    body: context.l10n.stayInSyncDesc,
+                    body: context.l10n.nextActionNotificationsHint,
                   ),
                 ],
               ),

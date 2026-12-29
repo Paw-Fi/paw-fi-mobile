@@ -4502,5 +4502,7 @@
   "onboardingMakingPlanTitle": "プランを作成しています",
   "onboardingGuideMakingAnswers": "回答を見ています…",
   "onboardingGuideMakingPockets": "ぴったりのポケットを選んでいます…",
-  "onboardingGuideMakingAmounts": "次は金額…もうすぐです！"
+  "onboardingGuideMakingAmounts": "次は金額…もうすぐです！",
+  "loggingRemindersTitle": "支出記録のリマインダー",
+  "transactionsByOthersTitle": "他のメンバーの取引"
 }

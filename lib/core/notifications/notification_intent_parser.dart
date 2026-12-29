@@ -12,6 +12,26 @@ class NotificationIntentParser {
           raw: raw ?? const {});
     }
 
+    final reviewId = DeepLinks.ownImportReviewId(uri);
+    if (reviewId != null) {
+      return NotificationIntent(
+        action: NotificationIntentAction.openImportReview,
+        args: <String, dynamic>{'review_id': reviewId},
+        raw: raw ?? const <String, dynamic>{},
+      );
+    }
+
+    if (DeepLinks.isBankConnectionsLink(uri)) {
+      final connectionId = _readId(uri.queryParameters, 'connection_id');
+      return NotificationIntent(
+        action: NotificationIntentAction.openBankConnections,
+        args: <String, dynamic>{
+          if (connectionId != null) 'connection_id': connectionId,
+        },
+        raw: raw ?? const <String, dynamic>{},
+      );
+    }
+
     if (DeepLinks.isPricingPage(uri)) {
       return NotificationIntent(
         action: NotificationIntentAction.openExternalPricingPage,
@@ -265,6 +285,17 @@ class NotificationIntentParser {
         );
       case 'recurring_reminder':
         final recurringUri = Uri.tryParse(deepLink ?? '');
+        // Several payments to confirm: the page lists them.
+        if (recurringUri != null &&
+            DeepLinks.isRecurringPageLink(recurringUri)) {
+          return NotificationIntent(
+            action: NotificationIntentAction.openRecurringPage,
+            eventType: eventType,
+            notificationId: notificationId,
+            args: args,
+            raw: normalized,
+          );
+        }
         final payloadRecurringId = args['recurring_id'] ?? args['expense_id'];
         final recurringLink = recurringUri != null &&
                 DeepLinks.isRecurringLink(recurringUri) &&

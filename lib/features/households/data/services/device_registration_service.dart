@@ -323,13 +323,16 @@ class DeviceRegistrationService {
         return DeviceRegistrationResult.unauthenticated;
       }
 
-      if (!bypassPromptGate) {
-        final prefs = await SharedPreferences.getInstance();
-        final prompted =
-            prefs.getBool('notifications_prompted:$userId') ?? false;
-        if (!prompted) {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool(_promptedKey(userId)) ?? false)) {
+        final hasRegisteredBefore =
+            prefs.getString('device_reg:$userId:token')?.isNotEmpty ?? false;
+        if (!bypassPromptGate && !hasRegisteredBefore) {
           return DeviceRegistrationResult.deferredUntilPrompted;
         }
+        // Turned on in the app instead of during onboarding. Unless that is
+        // remembered, the next app start stops here and taps lead nowhere.
+        await prefs.setBool(_promptedKey(userId), true);
       }
       if (!_isCurrentAttempt(userId, generation)) {
         return DeviceRegistrationResult.unauthenticated;
@@ -731,6 +734,17 @@ class DeviceRegistrationService {
 
   Future<DeviceRegistrationResult> repairDeviceRegistration() {
     return initialize(force: true, bypassPromptGate: true);
+  }
+
+  static String _promptedKey(String userId) => 'notifications_prompted:$userId';
+
+  /// The person asked for notifications but still has to allow them in the
+  /// system settings: this device registers when they come back.
+  Future<void> rememberNotificationsRequested() async {
+    final userId = _gateway.currentUserId;
+    if (userId == null || userId.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_promptedKey(userId), true);
   }
 
   /// Handle foreground messages (app is open)

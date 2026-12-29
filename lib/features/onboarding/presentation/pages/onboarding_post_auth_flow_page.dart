@@ -1300,7 +1300,7 @@ class _NotificationsStep extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 20, 10, 0),
             child: Text(
-              context.l10n.onboardingPostAuthNotificationsTitle,
+              context.l10n.upcomingBills,
               textAlign: TextAlign.start,
               style: TextStyle(
                 fontSize: 28,
@@ -1355,7 +1355,7 @@ class _NotificationsStep extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        context.l10n.onboardingPostAuthNotificationExampleTitle,
+                        context.l10n.rent,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: colorScheme.foreground,
@@ -1363,9 +1363,7 @@ class _NotificationsStep extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        context
-                            .l10n
-                            .onboardingPostAuthNotificationExampleSubtitle,
+                        context.l10n.dueTomorrowStatus,
                         style: TextStyle(color: colorScheme.mutedForeground),
                       ),
                     ],

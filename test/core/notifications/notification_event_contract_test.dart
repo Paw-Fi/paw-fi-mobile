@@ -29,6 +29,10 @@ void main() {
         householdNotificationSupportedEvents, contains('recurring_reminder'));
     expect(
         householdNotificationSupportedEvents, contains('log_expense_reminder'));
+    expect(householdNotificationSupportedEvents,
+        contains('bank_sign_in_required'));
+    expect(householdNotificationSupportedEvents,
+        contains('email_import_review_expiring'));
   });
 
   test('all listed events have a default action mapping', () {

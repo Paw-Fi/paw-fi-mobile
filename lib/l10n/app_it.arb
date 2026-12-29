@@ -4449,5 +4449,7 @@
   "onboardingMakingPlanTitle": "Creo il tuo piano",
   "onboardingGuideMakingAnswers": "Guardo le tue risposte...",
   "onboardingGuideMakingPockets": "Scelgo le buste giuste per te...",
-  "onboardingGuideMakingAmounts": "Ora gli importi... quasi fatto!"
+  "onboardingGuideMakingAmounts": "Ora gli importi... quasi fatto!",
+  "loggingRemindersTitle": "Promemoria per registrare le spese",
+  "transactionsByOthersTitle": "Transazioni degli altri"
 }

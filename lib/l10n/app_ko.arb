@@ -4315,5 +4315,7 @@
   "onboardingMakingPlanTitle": "계획을 만들고 있어요",
   "onboardingGuideMakingAnswers": "답변을 살펴보고 있어요...",
   "onboardingGuideMakingPockets": "딱 맞는 포켓을 고르고 있어요...",
-  "onboardingGuideMakingAmounts": "이제 금액이에요... 거의 다 됐어요!"
+  "onboardingGuideMakingAmounts": "이제 금액이에요... 거의 다 됐어요!",
+  "loggingRemindersTitle": "지출 기록 알림",
+  "transactionsByOthersTitle": "다른 멤버의 거래"
 }

@@ -4452,5 +4452,7 @@
   "onboardingMakingPlanTitle": "Составляем ваш план",
   "onboardingGuideMakingAnswers": "Смотрю на ваши ответы...",
   "onboardingGuideMakingPockets": "Подбираю подходящие конверты...",
-  "onboardingGuideMakingAmounts": "Теперь суммы... почти готово!"
+  "onboardingGuideMakingAmounts": "Теперь суммы... почти готово!",
+  "loggingRemindersTitle": "Напоминания о добавлении расходов",
+  "transactionsByOthersTitle": "Транзакции других участников"
 }

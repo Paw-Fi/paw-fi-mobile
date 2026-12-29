@@ -548,6 +548,72 @@ void main() {
       });
     }
 
+    group('without having been asked during onboarding', () {
+      late int tapHandlers;
+      DeviceRegistrationService restartedApp() =>
+          buildServiceWithInteractionInitializer(() async => tapHandlers++);
+
+      setUp(() {
+        SharedPreferences.setMockInitialValues({});
+        tapHandlers = 0;
+      });
+
+      test('notifications turned on in the settings last across a restart',
+          () async {
+        expect(await buildService().repairDeviceRegistration(),
+            DeviceRegistrationResult.registered);
+
+        expect(await restartedApp().initialize(),
+            DeviceRegistrationResult.registered);
+        expect(tapHandlers, 1, reason: 'a tap leads somewhere again');
+      });
+
+      test('a device that registered before this was remembered goes on',
+          () async {
+        SharedPreferences.setMockInitialValues({
+          'device_reg:user-1:token': 'token-1',
+        });
+        expect(await restartedApp().initialize(),
+            DeviceRegistrationResult.registered);
+        expect(tapHandlers, 1);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool('notifications_prompted:user-1'), isTrue);
+      });
+
+      test('the registration of another account does not count', () async {
+        SharedPreferences.setMockInitialValues({
+          'device_reg:user-2:token': 'token-1',
+        });
+        expect(await restartedApp().initialize(),
+            DeviceRegistrationResult.deferredUntilPrompted);
+        verifyNever(() => gateway.requestMessagingPermission());
+      });
+
+      test('allowing them in the system settings registers on return',
+          () async {
+        final service = restartedApp();
+        expect(await service.initialize(),
+            DeviceRegistrationResult.deferredUntilPrompted);
+        await service.rememberNotificationsRequested();
+        expect(await service.initialize(), DeviceRegistrationResult.registered);
+      });
+
+      test('a refused request is remembered, so it can be allowed later',
+          () async {
+        final denied = _MockNotificationSettings();
+        when(() => denied.authorizationStatus)
+            .thenReturn(AuthorizationStatus.denied);
+        when(() => gateway.requestMessagingPermission())
+            .thenAnswer((_) => Future<NotificationSettings>.value(denied));
+        final service = restartedApp();
+        expect(await service.initialize(bypassPromptGate: true),
+            DeviceRegistrationResult.permissionDenied);
+        when(() => gateway.requestMessagingPermission())
+            .thenAnswer((_) async => _authorizedSettings);
+        expect(await service.initialize(), DeviceRegistrationResult.registered);
+      });
+    });
+
     test('account switch waits for the prior account token refresh upsert',
         () async {
       SharedPreferences.setMockInitialValues({

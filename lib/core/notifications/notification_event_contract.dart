@@ -19,6 +19,8 @@ const List<String> householdNotificationSupportedEvents = <String>[
   'invite_reminder_invitee',
   'recurring_reminder',
   'log_expense_reminder',
+  'bank_sign_in_required',
+  'email_import_review_expiring',
 ];
 
 const Map<String, String> householdNotificationDefaultAction = <String, String>{
@@ -42,4 +44,6 @@ const Map<String, String> householdNotificationDefaultAction = <String, String>{
   'invite_reminder_invitee': 'open_household_invitation_sheet',
   'recurring_reminder': 'open_recurring_editor',
   'log_expense_reminder': 'open_log_expense_quick_entry',
+  'bank_sign_in_required': 'open_bank_connections',
+  'email_import_review_expiring': 'open_import_review',
 };

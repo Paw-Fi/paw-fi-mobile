@@ -4504,5 +4504,7 @@
   "onboardingMakingPlanTitle": "Preparando tu plan",
   "onboardingGuideMakingAnswers": "Voy a mirar tus respuestas...",
   "onboardingGuideMakingPockets": "Elijo los bolsillos adecuados para ti...",
-  "onboardingGuideMakingAmounts": "Ahora los importes... ¡casi listo!"
+  "onboardingGuideMakingAmounts": "Ahora los importes... ¡casi listo!",
+  "loggingRemindersTitle": "Recordatorios para registrar gastos",
+  "transactionsByOthersTitle": "Transacciones de otros"
 }

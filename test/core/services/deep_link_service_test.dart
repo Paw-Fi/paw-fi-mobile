@@ -114,6 +114,40 @@ void main() {
     });
   });
 
+  group('Links of notifications to the user\'s own pages', () {
+    const reviewId = '11111111-1111-4111-8111-111111111111';
+
+    test('a review without a secret is for its signed-in owner', () {
+      final uri = Uri.parse('moneko://import-review/$reviewId');
+      expect(DeepLinks.ownImportReviewId(uri), reviewId);
+      expect(DeepLinks.isImportReview(uri), false);
+    });
+
+    test('nothing else counts as one', () {
+      for (final link in [
+        'moneko://import-review/$reviewId#short',
+        'moneko://import-review/not-a-uuid',
+        'moneko://import-review',
+        'moneko://import-review/$reviewId/more',
+        'https://moneko.io/import-review/$reviewId',
+      ]) {
+        expect(DeepLinks.ownImportReviewId(Uri.parse(link)), isNull,
+            reason: link);
+      }
+    });
+
+    test('the linked banks', () {
+      expect(
+          DeepLinks.isBankConnectionsLink(
+              Uri.parse('moneko://bank-connections?connection_id=$reviewId')),
+          true);
+      expect(
+          DeepLinks.isBankConnectionsLink(
+              Uri.parse('https://bank-connections')),
+          false);
+    });
+  });
+
   group('DeepLinkService - OAuth Callback Detection', () {
     test('detects Supabase OAuth callback', () {
       final uri = Uri.parse('io.supabase.moneko://login-callback');

@@ -4446,5 +4446,7 @@
   "onboardingMakingPlanTitle": "正在制定您的計畫",
   "onboardingGuideMakingAnswers": "我來看看您的回答……",
   "onboardingGuideMakingPockets": "正在為您挑選合適的口袋……",
-  "onboardingGuideMakingAmounts": "接下來是金額……馬上就好！"
+  "onboardingGuideMakingAmounts": "接下來是金額……馬上就好！",
+  "loggingRemindersTitle": "記帳提醒",
+  "transactionsByOthersTitle": "其他成員的交易"
 }

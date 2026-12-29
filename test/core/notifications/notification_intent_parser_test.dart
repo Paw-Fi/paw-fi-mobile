@@ -139,6 +139,19 @@ void main() {
           DateTime(2026, 9, 30));
     });
 
+    test('a reminder of several payments opens their list', () {
+      final intent = parser.fromData(<String, dynamic>{
+        'event_type': 'recurring_reminder',
+        'notification_id': 'row-1',
+        'household_id': 'hh-1',
+        'deep_link': 'moneko://recurring',
+      });
+      expect(intent.action, NotificationIntentAction.openRecurringPage);
+      expect(intent.eventType, 'recurring_reminder');
+      expect(intent.notificationId, 'row-1');
+      expect(intent.householdId, 'hh-1');
+    });
+
     test('retains nested occurrence dates and legacy deep-link dates', () {
       for (final data in <Map<String, dynamic>>[
         {
@@ -254,6 +267,32 @@ void main() {
   });
 
   group('deep link parsing', () {
+    test('maps the review of an email import and the linked banks', () {
+      const id = '11111111-1111-4111-8111-111111111111';
+      final review = parser.fromUri(Uri.parse('moneko://import-review/$id'));
+      expect(review?.action, NotificationIntentAction.openImportReview);
+      expect(review?.reviewId, id);
+      expect(review?.requiresAuth, isTrue);
+
+      final bank = parser.fromUri(
+          Uri.parse('moneko://bank-connections?connection_id=$id'));
+      expect(bank?.action, NotificationIntentAction.openBankConnections);
+      expect(bank?.connectionId, id);
+      expect(bank?.requiresAuth, isTrue);
+      expect(
+          parser.fromUri(Uri.parse('moneko://bank-connections'))?.connectionId,
+          isNull);
+    });
+
+    test('leaves review links it does not own to the page of the email', () {
+      for (final link in [
+        'moneko://import-review/not-a-uuid',
+        'https://moneko.io/import-review/11111111-1111-4111-8111-111111111111',
+      ]) {
+        expect(parser.fromUri(Uri.parse(link)), isNull, reason: link);
+      }
+    });
+
     test('maps household invitation deep link to acceptance intent', () {
       final intent =
           parser.fromUri(Uri.parse('moneko://households/join?token=my-token'));

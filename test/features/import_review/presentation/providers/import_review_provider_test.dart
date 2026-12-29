@@ -279,7 +279,7 @@ class _FakeImportReviewRepository implements ImportReviewRepository {
   @override
   Future<ImportReview> inspect({
     required String reviewId,
-    required String token,
+    required String? token,
   }) async {
     final responseIndex = inspectCount;
     inspectCount += 1;
@@ -297,7 +297,7 @@ class _FakeImportReviewRepository implements ImportReviewRepository {
   @override
   Future<ImportReview> submit({
     required String reviewId,
-    required String token,
+    required String? token,
     required int version,
     required Map<String, List<String>?> selections,
     String? destinationId,

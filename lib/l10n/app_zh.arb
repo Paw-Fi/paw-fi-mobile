@@ -4498,5 +4498,7 @@
   "onboardingMakingPlanTitle": "正在制定您的计划",
   "onboardingGuideMakingAnswers": "我来看看您的回答……",
   "onboardingGuideMakingPockets": "正在为您挑选合适的口袋……",
-  "onboardingGuideMakingAmounts": "接下来是金额……马上就好！"
+  "onboardingGuideMakingAmounts": "接下来是金额……马上就好！",
+  "loggingRemindersTitle": "记账提醒",
+  "transactionsByOthersTitle": "其他成员的交易"
 }

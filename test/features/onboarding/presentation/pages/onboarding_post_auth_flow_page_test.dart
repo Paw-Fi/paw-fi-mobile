@@ -422,6 +422,9 @@ void main() {
     await tester.tap(skipButton);
     await tester.pumpAndSettle();
 
+    // Nothing Moneko does not send, such as a warning before overspending.
+    expect(find.text('Upcoming Bills'), findsOneWidget);
+    expect(find.text('Due tomorrow'), findsOneWidget);
     await tester.tap(find.text('Turn on Notifications'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));

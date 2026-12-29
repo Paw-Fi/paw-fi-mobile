@@ -180,6 +180,26 @@ class DeepLinks {
         isValidImportReviewSecret(uri.fragment);
   }
 
+  /// The review a notification links to. Only its signed-in owner may open it,
+  /// so the link carries no secret, unlike the one in the email.
+  /// Format: moneko://import-review/{review_id}
+  static String? ownImportReviewId(Uri uri) {
+    if (uri.scheme != appScheme ||
+        uri.host != 'import-review' ||
+        uri.pathSegments.length != 1 ||
+        uri.hasFragment) {
+      return null;
+    }
+    final reviewId = uri.pathSegments.first;
+    return isValidImportReviewId(reviewId) ? reviewId : null;
+  }
+
+  /// Check if a URI opens the linked banks
+  /// Format: moneko://bank-connections?connection_id={connection_id}
+  static bool isBankConnectionsLink(Uri uri) {
+    return uri.scheme == appScheme && uri.host == 'bank-connections';
+  }
+
   /// Only this public HTTPS page may be opened directly from a notification.
   static bool isPricingPage(Uri uri) {
     return uri.scheme == 'https' &&

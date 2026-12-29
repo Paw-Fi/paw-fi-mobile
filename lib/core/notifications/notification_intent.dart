@@ -9,6 +9,8 @@ enum NotificationIntentAction {
   openRecurringPage,
   openLogExpenseQuickEntry,
   openFileImport,
+  openImportReview,
+  openBankConnections,
   openPocketsPage,
   openInsightsPage,
   openExternalPricingPage,
@@ -40,6 +42,8 @@ class NotificationIntent {
   String? get recurringType => args['recurring_type'] as String?;
   DateTime? get scheduledOccurrenceDate =>
       parseNotificationOccurrenceDate(args['occurrence_date']);
+  String? get reviewId => args['review_id'] as String?;
+  String? get connectionId => args['connection_id'] as String?;
   String? get inviteToken => args['invite_token'] as String?;
   String? get toastMessage => args['toast_message'] as String?;
   String? get externalUrl => args['external_url'] as String?;

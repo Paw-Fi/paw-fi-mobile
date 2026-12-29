@@ -8,7 +8,8 @@ class RecurringPageCommand {
     this.requestId = 0,
   });
 
-  final String recurringId;
+  /// Null shows the list with every kind of series.
+  final String? recurringId;
   final String? recurringType;
   final DateTime? scheduledOccurrenceDate;
   final int requestId;

@@ -13127,4 +13127,10 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get onboardingGuideMakingAmounts => 'ต่อไปเป็นจำนวนเงิน... ใกล้เสร็จแล้ว!';
+
+  @override
+  String get loggingRemindersTitle => 'การเตือนให้บันทึกรายจ่าย';
+
+  @override
+  String get transactionsByOthersTitle => 'ธุรกรรมของสมาชิกคนอื่น';
 }

@@ -358,6 +358,12 @@ class NotificationDispatcher {
         final context = rootNavigatorKey.currentContext;
         if (context != null && context.mounted) context.push('/import');
         return;
+      case NotificationIntentAction.openImportReview:
+        await _openImportReview(intent);
+        return;
+      case NotificationIntentAction.openBankConnections:
+        await _openBankConnections(intent);
+        return;
       case NotificationIntentAction.openPocketsPage:
         await _openPocketsPage(intent);
         return;
@@ -792,6 +798,30 @@ class NotificationDispatcher {
     context.push('/households/$householdId/settlements');
   }
 
+  Future<void> _openImportReview(NotificationIntent intent) async {
+    await _ensureDashboard();
+    final context = rootNavigatorKey.currentContext;
+    final reviewId = intent.reviewId;
+    if (context == null || !context.mounted || reviewId == null) return;
+    context.push('/import-review/$reviewId');
+  }
+
+  /// Lists the banks of every Space, so none has to be selected first.
+  Future<void> _openBankConnections(NotificationIntent intent) async {
+    await _ensureDashboard();
+    final context = rootNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    context.push(
+      Uri(
+        path: '/bank-connections',
+        queryParameters: {
+          if (intent.connectionId != null)
+            'connection_id': intent.connectionId!,
+        },
+      ).toString(),
+    );
+  }
+
   Future<void> _openRecurringEditor(NotificationIntent intent) async {
     await _ensureDashboard();
     await _selectHouseholdIfNeeded(intent.householdId);
@@ -814,6 +844,16 @@ class NotificationDispatcher {
 
   Future<void> _openRecurringPage(NotificationIntent intent) async {
     await _ensureDashboard();
+    // A push is about payments of any kind, in Personal if it names no Space.
+    // A plain link, as from the widget, keeps what is open.
+    if (intent.eventType != null) {
+      if (intent.householdId == null) {
+        _ref?.read(viewModeProvider.notifier).setPersonalMode();
+      }
+      _requestCounter += 1;
+      _ref?.read(recurringPageCommandProvider.notifier).state =
+          RecurringPageCommand(recurringId: null, requestId: _requestCounter);
+    }
     await _selectHouseholdIfNeeded(intent.householdId);
     _ref?.read(mainShellTabIndexProvider.notifier).state = 1;
   }

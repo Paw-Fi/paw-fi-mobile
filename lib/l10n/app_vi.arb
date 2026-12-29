@@ -4501,5 +4501,7 @@
   "onboardingMakingPlanTitle": "Đang tạo kế hoạch của bạn",
   "onboardingGuideMakingAnswers": "Để mình xem câu trả lời của bạn...",
   "onboardingGuideMakingPockets": "Mình đang chọn các hũ phù hợp cho bạn...",
-  "onboardingGuideMakingAmounts": "Giờ đến số tiền... sắp xong rồi!"
+  "onboardingGuideMakingAmounts": "Giờ đến số tiền... sắp xong rồi!",
+  "loggingRemindersTitle": "Lời nhắc ghi chi tiêu",
+  "transactionsByOthersTitle": "Giao dịch của người khác"
 }

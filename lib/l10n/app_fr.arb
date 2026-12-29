@@ -4502,5 +4502,7 @@
   "onboardingMakingPlanTitle": "Création de votre plan",
   "onboardingGuideMakingAnswers": "Je regarde vos réponses...",
   "onboardingGuideMakingPockets": "Je choisis les bonnes enveloppes pour vous...",
-  "onboardingGuideMakingAmounts": "Maintenant les montants... presque fini !"
+  "onboardingGuideMakingAmounts": "Maintenant les montants... presque fini !",
+  "loggingRemindersTitle": "Rappels pour ajouter vos dépenses",
+  "transactionsByOthersTitle": "Transactions des autres"
 }

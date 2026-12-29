@@ -49,5 +49,39 @@
     "zh": "",
     "zh_TW": "",
     "vi": ""
+  },
+  "loggingRemindersTitle": {
+    "en": "Reminders to log spending",
+    "de": "Erinnerungen ans Erfassen von Ausgaben",
+    "es": "Recordatorios para registrar gastos",
+    "fr": "Rappels pour ajouter vos dépenses",
+    "it": "Promemoria per registrare le spese",
+    "ja": "支出記録のリマインダー",
+    "ko": "지출 기록 알림",
+    "nl": "Herinneringen om uitgaven toe te voegen",
+    "ur": "خرچ درج کرنے کی یاد دہانیاں",
+    "ru": "Напоминания о добавлении расходов",
+    "th": "การเตือนให้บันทึกรายจ่าย",
+    "uk": "Нагадування про додавання витрат",
+    "zh": "记账提醒",
+    "zh_TW": "記帳提醒",
+    "vi": "Lời nhắc ghi chi tiêu"
+  },
+  "transactionsByOthersTitle": {
+    "en": "Transactions by others",
+    "de": "Transaktionen von anderen",
+    "es": "Transacciones de otros",
+    "fr": "Transactions des autres",
+    "it": "Transazioni degli altri",
+    "ja": "他のメンバーの取引",
+    "ko": "다른 멤버의 거래",
+    "nl": "Transacties van anderen",
+    "ur": "دوسروں کا لین دین",
+    "ru": "Транзакции других участников",
+    "th": "ธุรกรรมของสมาชิกคนอื่น",
+    "uk": "Транзакції інших учасників",
+    "zh": "其他成员的交易",
+    "zh_TW": "其他成員的交易",
+    "vi": "Giao dịch của người khác"
   }
 }

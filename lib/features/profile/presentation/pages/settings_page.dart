@@ -39,6 +39,7 @@ import 'package:moneko/features/profile/presentation/widgets/support_contact_opt
 // import 'package:moneko/features/subscription/data/models/subscription_details.dart'; // Removed unused import
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/subscription/presentation/pages/plan_selection_page.dart';
+import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/l10n/l10n.dart';
@@ -52,6 +53,7 @@ import 'package:moneko/features/profile/presentation/username_l10n.dart';
 import 'package:moneko/features/profile/presentation/providers/notification_repair_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/notification_repair_dialogs.dart';
 import 'package:moneko/features/profile/presentation/widgets/financial_reset_tile.dart';
+import 'package:moneko/features/profile/presentation/widgets/notification_choice_tile.dart';
 // import 'package:moneko/features/profile/presentation/widgets/whatsapp_binding_card.dart'; // Removed unused import
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
@@ -249,6 +251,9 @@ class SettingsPage extends HookConsumerWidget {
         }
 
         if (status.isDenied || status.isPermanentlyDenied) {
+          await ref
+              .read(deviceRegistrationServiceProvider)
+              .rememberNotificationsRequested();
           await AppSettings.openAppSettings(
             type: AppSettingsType.notification,
             asAnotherTask: true,
@@ -1258,6 +1263,8 @@ class SettingsPage extends HookConsumerWidget {
                               ? null
                               : handleNotificationToggle,
                         ),
+                        if (authState.uid.isNotEmpty)
+                          const NotificationChoiceTile(),
                         _SettingsTile(
                           icon: Icons.build_circle_rounded,
                           label: context.l10n.fixNotificationIssuesTitle,

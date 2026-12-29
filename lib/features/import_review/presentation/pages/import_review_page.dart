@@ -23,12 +23,16 @@ class ImportReviewPage extends StatelessWidget {
   });
 
   final String reviewId;
-  final String token;
+
+  /// The secret of the email link; null when the owner comes from inside the
+  /// app.
+  final String? token;
 
   @override
   Widget build(BuildContext context) {
+    final secret = token;
     if (!DeepLinks.isValidImportReviewId(reviewId) ||
-        !DeepLinks.isValidImportReviewSecret(token)) {
+        (secret != null && !DeepLinks.isValidImportReviewSecret(secret))) {
       return Scaffold(
         body: _MessageView(
           icon: Icons.error_outline_rounded,

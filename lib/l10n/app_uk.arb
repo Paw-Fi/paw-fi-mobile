@@ -4494,5 +4494,7 @@
   "onboardingMakingPlanTitle": "Складаємо ваш план",
   "onboardingGuideMakingAnswers": "Дивлюся на ваші відповіді...",
   "onboardingGuideMakingPockets": "Добираю відповідні кишеньки...",
-  "onboardingGuideMakingAmounts": "Тепер суми... майже готово!"
+  "onboardingGuideMakingAmounts": "Тепер суми... майже готово!",
+  "loggingRemindersTitle": "Нагадування про додавання витрат",
+  "transactionsByOthersTitle": "Транзакції інших учасників"
 }

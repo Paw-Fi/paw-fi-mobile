@@ -295,6 +295,47 @@ void main() {
     expect(repository.inspections, 2);
   });
 
+  testWidgets('its owner opens it without the secret of the email link', (
+    tester,
+  ) async {
+    final inspectedTokens = <String?>[];
+    final repository = _FakeImportReviewRepository(
+      const ImportReview(
+        status: 'pending',
+        version: 1,
+        expiresAt: null,
+        items: [item],
+        source: source,
+      ),
+      inspectedTokens: inspectedTokens,
+    );
+    Future<void> open(String? token) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            importReviewRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: MaterialApp(
+            home: ImportReviewPage(reviewId: reviewId, token: token),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open(null);
+    expect(inspectedTokens, [null]);
+    expect(find.text('City Taxi'), findsOneWidget);
+
+    await open('');
+    expect(inspectedTokens, [null], reason: 'a broken link asks nobody');
+    expect(
+      find.text('This review link is unavailable or expired.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a link that is wrong or has run out offers no retry', (
     tester,
   ) async {
@@ -395,7 +436,7 @@ class _FailingInspectRepository implements ImportReviewRepository {
   @override
   Future<ImportReview> inspect({
     required String reviewId,
-    required String token,
+    required String? token,
   }) async {
     inspections++;
     if (inspections <= failures.length) throw failures[inspections - 1];
@@ -405,7 +446,7 @@ class _FailingInspectRepository implements ImportReviewRepository {
   @override
   Future<ImportReview> submit({
     required String reviewId,
-    required String token,
+    required String? token,
     required int version,
     required Map<String, List<String>?> selections,
     String? destinationId,
@@ -413,21 +454,29 @@ class _FailingInspectRepository implements ImportReviewRepository {
 }
 
 class _FakeImportReviewRepository implements ImportReviewRepository {
-  const _FakeImportReviewRepository(this.review, {this.submissions});
+  const _FakeImportReviewRepository(
+    this.review, {
+    this.submissions,
+    this.inspectedTokens,
+  });
 
   final ImportReview review;
   final List<String?>? submissions;
+  final List<String?>? inspectedTokens;
 
   @override
   Future<ImportReview> inspect({
     required String reviewId,
-    required String token,
-  }) async => review;
+    required String? token,
+  }) async {
+    inspectedTokens?.add(token);
+    return review;
+  }
 
   @override
   Future<ImportReview> submit({
     required String reviewId,
-    required String token,
+    required String? token,
     required int version,
     required Map<String, List<String>?> selections,
     String? destinationId,

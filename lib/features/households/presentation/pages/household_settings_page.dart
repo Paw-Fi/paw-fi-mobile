@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/utils/sub_page_top_padding.dart';
+import 'package:moneko/shared/widgets/moneko_settings_tile.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
@@ -22,6 +23,7 @@ import 'package:moneko/features/home/presentation/widgets/custom_split_config_co
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
 import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
+import 'package:moneko/features/profile/presentation/widgets/notification_choice_tile.dart';
 
 import '../../domain/entities/household.dart';
 import '../household_membership_l10n.dart';
@@ -259,6 +261,17 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
                                 canEditSettings,
                                 membersAsync.valueOrNull ??
                                     const <HouseholdMember>[],
+                              ),
+
+                            if (!household.isPortfolio && currentUserId != null)
+                              _buildSettingsSection(
+                                context,
+                                title: context.l10n.notifications,
+                                children: [
+                                  NotificationChoiceTile(
+                                    householdId: widget.householdId,
+                                  ),
+                                ],
                               ),
 
                             // 2. Members & Invites Section
@@ -1122,6 +1135,7 @@ class _HouseholdSettingsSkeleton extends StatelessWidget {
                 delegate: SliverChildListDelegate([
                   _buildGeneralSettingsSkeleton(context, colorScheme),
                   _buildAutoSplitSkeleton(context, colorScheme),
+                  _buildNotificationsSkeleton(context, colorScheme),
                   _buildMembersSkeleton(context, colorScheme),
                   _buildDangerZoneSkeleton(context, colorScheme),
                 ]),
@@ -1289,6 +1303,31 @@ class _HouseholdSettingsSkeleton extends StatelessWidget {
           width: 48,
           height: 24,
           borderRadius: BorderRadius.all(Radius.circular(6)),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNotificationsSkeleton(
+    BuildContext context,
+    ColorScheme colorScheme,
+  ) {
+    return _buildSkeletonSection(
+      context,
+      colorScheme,
+      title: context.l10n.notifications,
+      children: [
+        MonekoSettingsTile(
+          icon: Icons.group_rounded,
+          label: context.l10n.transactionsByOthersTitle,
+          trailing: const Padding(
+            padding: EdgeInsetsDirectional.only(end: 16),
+            child: Bone(
+              width: 48,
+              height: 28,
+              borderRadius: BorderRadius.all(Radius.circular(14)),
+            ),
+          ),
         ),
       ],
     );

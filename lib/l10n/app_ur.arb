@@ -4448,5 +4448,7 @@
   "onboardingMakingPlanTitle": "آپ کا پلان بن رہا ہے",
   "onboardingGuideMakingAnswers": "میں آپ کے جوابات دیکھ رہا ہوں...",
   "onboardingGuideMakingPockets": "میں آپ کے لیے صحیح پاکٹس چن رہا ہوں...",
-  "onboardingGuideMakingAmounts": "اب رقمیں... بس ہو گیا!"
+  "onboardingGuideMakingAmounts": "اب رقمیں... بس ہو گیا!",
+  "loggingRemindersTitle": "خرچ درج کرنے کی یاد دہانیاں",
+  "transactionsByOthersTitle": "دوسروں کا لین دین"
 }
