@@ -45,6 +45,44 @@ void main() {
     expect(refreshed, ['user_1']);
   });
 
+  test(
+    'a phone in Traditional Chinese corrects the language it stored, once',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'moneko_locale': 'zh_TW',
+        'preferred_language_synced:user_1': 'zh',
+        'preferred_platform_checked:user_1': true,
+      });
+      final sent = <Object?>[];
+      await Supabase.initialize(
+        url: 'http://localhost',
+        anonKey: 'anon',
+        authOptions: const FlutterAuthClientOptions(
+          localStorage: EmptyLocalStorage(),
+          detectSessionInUri: false,
+          autoRefreshToken: false,
+        ),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/update-preferred-language')) {
+            sent.add(jsonDecode(request.body));
+          }
+          return http.Response(
+            jsonEncode({'ok': true}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(Supabase.instance.dispose);
+      const service = PreferredLanguageSyncService();
+      await service.syncForUser(userId: 'user_1');
+      await service.syncForUser(userId: 'user_1');
+      expect(sent, [
+        {'language': 'zh-TW'},
+      ]);
+    },
+  );
+
   group('shouldSyncPreferredTimezone', () {
     test('syncs when no timezone has been cached', () {
       expect(

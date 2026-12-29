@@ -56,6 +56,21 @@ void main() {
     });
   }
 
+  test('the server is told the language of the texts the app shows', () {
+    for (final locale in AppLocalizations.supportedLocales) {
+      expect(preferredLanguageCodeFromLocale(locale), locale.toLanguageTag());
+    }
+    expect(
+      preferredLanguageCodeFromLocale(const Locale('zh', 'TW')),
+      'zh-TW',
+      reason: 'Traditional Chinese has texts of its own',
+    );
+    expect(preferredLanguageCodeFromLocale(const Locale('zh', 'CN')), 'zh');
+    expect(preferredLanguageCodeFromLocale(const Locale('de', 'AT')), 'de');
+    expect(preferredLanguageCodeFromLocale(const Locale('kr')), 'ko');
+    expect(preferredLanguageCodeFromLocale(null), isNull);
+  });
+
   test('legacy Korean preference still resolves to supported Korean', () async {
     await initializeAppDateFormatting(const Locale('kr'));
     expect(Intl.defaultLocale, 'ko');

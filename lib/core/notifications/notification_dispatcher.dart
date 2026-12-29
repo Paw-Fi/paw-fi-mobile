@@ -728,7 +728,8 @@ class NotificationDispatcher {
     final budgetCents =
         int.tryParse(intent.args['budget_cents']?.toString() ?? '0') ?? 0;
     final percent = intent.args['percentage_used']?.toString() ?? '0';
-    final budgetName = intent.args['budget_name']?.toString() ?? 'Budget';
+    final budgetName =
+        intent.args['budget_name']?.toString() ?? context.l10n.budget;
 
     final detail = '${formatAmount(spentCents / 100)} / '
         '${formatAmount(budgetCents / 100)} ($percent%)';
@@ -760,9 +761,9 @@ class NotificationDispatcher {
       return;
     }
 
-    final message = intent.toastMessage;
-    if (message != null && message.isNotEmpty) {
-      AppToast.info(context, message);
+    // Says why the tap opens the Space and not the transaction.
+    if (intent.eventType == 'expense_deleted') {
+      AppToast.info(context, context.l10n.transactionDeleted);
     }
   }
 

@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/notifications/notification_dispatcher.dart';
 import 'package:moneko/core/notifications/notification_badge_service.dart';
 import 'package:moneko/core/services/notification_permission_service.dart';
@@ -229,16 +230,13 @@ class DeviceRegistrationService {
   // Include in-flight and unacknowledged writes in this installation's logout.
   final Map<String, Set<String>> _registrationTokensByUser = {};
 
+  // Pushes received while the app is open.
   static const String _androidChannelId = 'high_importance_channel';
-  static const String _androidChannelName = 'High Importance Notifications';
-  static const String _androidChannelDescription =
-      'Used for important notifications.';
   static const String _updatesChannelId =
       'household_updates'; // must match server channel_id
-  static const String _updatesChannelName = 'Household Updates';
+  // Saved captures, which the server sends without a channel.
   static const String _defaultFcmChannelId =
       'moneko_notifications'; // must match AndroidManifest fallback channel
-  static const String _defaultFcmChannelName = 'Moneko Notifications';
 
   DeviceRegistrationService(
     this._ref,
@@ -552,53 +550,23 @@ class DeviceRegistrationService {
       }
     }
 
-    // Create notification channel for Android
+    // The channels are listed by name in the Android settings. One that exists
+    // gets its name in the current language again.
     if (Platform.isAndroid) {
-      const channel = AndroidNotificationChannel(
-        _androidChannelId,
-        _androidChannelName,
-        description: _androidChannelDescription,
-        importance: Importance.high,
-        playSound: true,
-        enableVibration: true,
-      );
-
-      await _localNotifications
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.createNotificationChannel(channel);
-
-      // Ensure the FCM channel used by the server exists
-      const updatesChannel = AndroidNotificationChannel(
-        _updatesChannelId,
-        _updatesChannelName,
-        description: 'Household-related updates',
-        importance: Importance.high,
-        playSound: true,
-        enableVibration: true,
-      );
-
-      await _localNotifications
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.createNotificationChannel(updatesChannel);
-
-      const defaultFcmChannel = AndroidNotificationChannel(
-        _defaultFcmChannelId,
-        _defaultFcmChannelName,
-        description: 'Default notifications',
-        importance: Importance.high,
-        playSound: true,
-        enableVibration: true,
-      );
-
-      await _localNotifications
-          .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin
-          >()
-          ?.createNotificationChannel(defaultFcmChannel);
+      final l10n = currentAppLocalizations();
+      for (final (id, name) in [
+        (_androidChannelId, l10n.notificationChannelWhileOpen),
+        (_updatesChannelId, l10n.notificationChannelReminders),
+        (_defaultFcmChannelId, l10n.notificationChannelTransactions),
+      ]) {
+        await _localNotifications
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >()
+            ?.createNotificationChannel(
+              AndroidNotificationChannel(id, name, importance: Importance.high),
+            );
+      }
     }
   }
 
@@ -782,69 +750,41 @@ class DeviceRegistrationService {
 
   /// Show local notification
   Future<void> _showLocalNotification(RemoteMessage message) async {
-    const androidDetails = AndroidNotificationDetails(
-      _androidChannelId,
-      _androidChannelName,
-      channelDescription: _androidChannelDescription,
-      importance: Importance.high,
-      priority: Priority.high,
-      playSound: true,
-      enableVibration: true,
-      icon: '@mipmap/ic_launcher_monochrome',
-      color: AppTheme.monekoPrimary,
-      // Use a guaranteed-present drawable to avoid runtime crashes if a custom
-      // logo resource is missing in a given build.
-      largeIcon: DrawableResourceAndroidBitmap('ic_stat_notification'),
-    );
-
-    const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: false,
-      presentSound: true,
-    );
-
-    const notificationDetails = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-    );
-
-    const fallbackAndroidDetails = AndroidNotificationDetails(
-      _androidChannelId,
-      _androidChannelName,
-      channelDescription: _androidChannelDescription,
-      importance: Importance.high,
-      priority: Priority.high,
-      playSound: true,
-      enableVibration: true,
-      icon: '@mipmap/ic_launcher_monochrome',
-      color: AppTheme.monekoPrimary,
-    );
-
-    const fallbackDetails = NotificationDetails(
-      android: fallbackAndroidDetails,
-      iOS: iosDetails,
-    );
-
-    try {
-      await _localNotifications.show(
-        message.hashCode,
-        message.notification?.title ?? 'Moneko',
-        message.notification?.body ?? '',
-        notificationDetails,
-        payload: jsonEncode(message.data),
-      );
-    } on PlatformException catch (e) {
-      if (e.code == 'invalid_large_icon') {
-        await _localNotifications.show(
-          message.hashCode,
+    final body = message.notification?.body ?? '';
+    // Delivered twice, it still shows once: id 0 and the push's tag are what
+    // Firebase uses when it shows one itself.
+    final tag = message.notification?.android?.tag;
+    Future<void> show({AndroidBitmap<Object>? largeIcon}) =>
+        _localNotifications.show(
+          tag == null ? message.hashCode : 0,
           message.notification?.title ?? 'Moneko',
-          message.notification?.body ?? '',
-          fallbackDetails,
+          body,
+          NotificationDetails(
+            android: AndroidNotificationDetails(
+              _androidChannelId,
+              currentAppLocalizations().notificationChannelWhileOpen,
+              importance: Importance.high,
+              priority: Priority.high,
+              icon: '@mipmap/ic_launcher_monochrome',
+              color: AppTheme.monekoPrimary,
+              largeIcon: largeIcon,
+              tag: tag,
+              // Android cuts the text after one line without a way to read on.
+              styleInformation: BigTextStyleInformation(body),
+            ),
+          ),
           payload: jsonEncode(message.data),
         );
-      } else {
-        rethrow;
-      }
+
+    try {
+      // Use a guaranteed-present drawable to avoid runtime crashes if a custom
+      // logo resource is missing in a given build.
+      await show(
+        largeIcon: const DrawableResourceAndroidBitmap('ic_stat_notification'),
+      );
+    } on PlatformException catch (e) {
+      if (e.code != 'invalid_large_icon') rethrow;
+      await show();
     }
   }
 

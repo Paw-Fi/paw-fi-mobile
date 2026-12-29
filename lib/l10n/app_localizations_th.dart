@@ -10838,34 +10838,43 @@ class AppLocalizationsTh extends AppLocalizations {
   }
 
   @override
-  String get aiBackgroundLoadingTitle => 'กำลังวิเคราะห์';
+  String get aiBackgroundLoadingTitle => 'Moneko กำลังจัดการให้';
 
   @override
-  String get aiBackgroundSuccessTitle => 'วิเคราะห์เสร็จแล้ว';
+  String get aiBackgroundSuccessTitle => 'เรียบร้อยแล้ว!';
 
   @override
-  String get aiBackgroundErrorTitle => 'วิเคราะห์ไม่สำเร็จ';
+  String get aiBackgroundErrorTitle => 'ยังทำไม่สำเร็จ';
 
   @override
-  String get aiBackgroundConfirmationTitle => 'ต้องยืนยัน';
+  String get aiBackgroundConfirmationTitle => 'ขอถามนิดหนึ่ง';
 
   @override
-  String get aiBackgroundError => 'วิเคราะห์ไม่สำเร็จ เปิด Moneko เพื่อลองอีกครั้งหรือยกเลิก';
+  String get aiBackgroundError => 'ทำรายการนี้ไม่สำเร็จ ลองอีกครั้งหรือยกเลิกได้ใน Moneko';
 
   @override
   String get aiBackgroundStop => 'หยุด';
 
   @override
-  String get aiBackgroundReview => 'วิเคราะห์เสร็จแล้ว เปิด Moneko เพื่อตรวจสอบผลลัพธ์';
+  String get aiBackgroundReview => 'ตรวจดูได้ใน Moneko แล้ว';
 
   @override
-  String get aiBackgroundNeedsInput => 'ต้องยืนยันเพิ่มเติม เปิด Moneko เพื่อดำเนินการต่อ';
+  String get aiBackgroundNeedsInput => 'เปิด Moneko เพื่อตอบและทำให้เสร็จ';
 
   @override
-  String get aiBackgroundQueued => 'วิเคราะห์เสร็จแล้ว รายการธุรกรรมกำลังรอซิงก์';
+  String get aiBackgroundQueued => 'บันทึกไว้ใน Moneko แล้ว';
 
   @override
-  String get aiBackgroundPaused => 'หยุดการวิเคราะห์ชั่วคราว เปิด Moneko เพื่อดำเนินการต่อ';
+  String get aiBackgroundPaused => 'หยุดไว้ชั่วคราว เปิด Moneko เพื่อทำต่อ';
+
+  @override
+  String get notificationChannelReminders => 'การเตือนและสเปซ';
+
+  @override
+  String get notificationChannelTransactions => 'รายการที่บันทึกแล้ว';
+
+  @override
+  String get notificationChannelWhileOpen => 'ขณะเปิด Moneko อยู่';
 
   @override
   String get aiBackgroundChannel => 'การวิเคราะห์รายจ่าย';

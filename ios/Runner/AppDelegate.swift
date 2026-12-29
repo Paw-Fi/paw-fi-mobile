@@ -115,11 +115,11 @@ enum WalletCaptureAcknowledgement {
   var notificationDialog: String {
     switch self {
     case .saved:
-      return "Moneko captured the transaction from this notification."
+      return String(localized: "captureNotificationSaved")
     case .duplicate:
-      return "That notification was already checked by Moneko."
+      return String(localized: "captureNotificationDuplicate")
     case .ignored:
-      return "Moneko checked the notification and found no completed transaction to save."
+      return String(localized: "captureNotificationIgnored")
     case .missingAttribution:
       return String(localized: "notificationCaptureMissingAttribution")
     case .unresolvedCurrency:
@@ -1065,18 +1065,10 @@ func resolveWalletCaptureIntentError(
   statusCode: Int,
   data: Data
 ) -> SiriShortcutIntentError {
-  let responseBody = String(data: data, encoding: .utf8) ?? "<non-utf8>"
-
   guard
     let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
   else {
-    if statusCode == 401 {
-      return .missingSession
-    }
-    return .backendError(
-      message: "Wallet capture failed (\(statusCode)). Please try again.",
-      code: nil
-    )
+    return statusCode == 401 ? .missingSession : .requestFailed
   }
 
   let backendCode = (json["code"] as? String)?
@@ -1115,10 +1107,8 @@ func resolveWalletCaptureIntentError(
     return .backendError(message: backendMessage, code: backendCode)
   }
 
-  return .backendError(
-    message: "Wallet capture failed (\(statusCode)): \(responseBody)",
-    code: backendCode
-  )
+  // The response itself is never shown: it is not written for people.
+  return .requestFailed
 }
 
 private func loadPendingWalletCaptureRecordsUnlocked() -> [[String: Any]] {
@@ -1679,6 +1669,9 @@ private func performWalletPaymentIntegrationCapture(
     )
     throw SiriShortcutIntentError.invalidInput
   }
+  let payment = capturedPaymentLabel(
+    merchantName: resolvedMerchantName, amount: amount, currencyCode: normalizedCurrencyCode)
+  let savedOffline = String(format: String(localized: "capturePaymentOffline"), payment)
 
   guard let context = SiriShortcutAuthContext.load() else {
     SiriShortcutDiagnostics.record(
@@ -1726,9 +1719,9 @@ private func performWalletPaymentIntegrationCapture(
     if loadPendingWalletCaptureRecords().contains(where: {
       ($0["idempotencyKey"] as? String)?.hasPrefix(paymentKey) == true && ($0["userId"] as? String) == context.userId
     }) {
-      return "Saved this Apple Pay transaction in Moneko. It will sync automatically the next time you open the app with internet."
+      return savedOffline
     }
-    return "That wallet transaction was already captured in Moneko."
+    return String(localized: "capturePaymentDuplicate")
   }
 
   var shouldKeepIdempotencySlot = false
@@ -1763,16 +1756,15 @@ private func performWalletPaymentIntegrationCapture(
     shouldKeepIdempotencySlot = true
     await WalletCaptureSessionBridge.shared.notifySiriSave(userId: context.userId)
     if result == .duplicate {
-      return "That wallet transaction was already captured in Moneko."
+      return String(localized: "capturePaymentDuplicate")
     }
-  } catch let error as SiriShortcutIntentError where error.canQueueCapture {
+  } catch let error where (error as? SiriShortcutIntentError)?.canQueueCapture ?? true {
     // The queue already owns the original body and actor, including process death
     // during the first request. Do not rebuild or re-date it on retry.
     shouldKeepIdempotencySlot = true
-    return "Saved this Apple Pay transaction in Moneko. It will sync automatically the next time you open the app with internet."
+    return savedOffline
   }
 
-  let formattedAmount = String(format: "%.2f", amount)
   SiriShortcutDiagnostics.record(
     source: "shortcut",
     action: "wallet-success",
@@ -1784,7 +1776,23 @@ private func performWalletPaymentIntegrationCapture(
       "scope": destination.scopeKey,
     ]
   )
-  return "Captured \(formattedAmount) at \(resolvedMerchantName) in Moneko."
+  return String(format: String(localized: "capturePaymentSaved"), payment)
+}
+
+/// "Tesco (€12.99)". Without a currency the payment gets its wallet's, which is
+/// not known here: the amount then stands alone.
+func capturedPaymentLabel(
+  merchantName: String, amount: Double, currencyCode: String?, locale: Locale = .current
+) -> String {
+  let value: String
+  if let currencyCode {
+    value = amount.formatted(.currency(code: currencyCode).locale(locale))
+  } else {
+    let digits = amount.rounded() == amount ? 0 : 2
+    value = amount.formatted(.number.precision(.fractionLength(digits)).locale(locale))
+  }
+  // Keeps its own reading direction inside an Urdu sentence.
+  return "\u{2068}\(merchantName) (\(value))\u{2069}"
 }
 
 @available(iOS 16.0, watchOS 9.0, *)
@@ -1836,30 +1844,24 @@ struct CaptureWalletTransactionIntent: AppIntent {
       )
       return .result(dialog: IntentDialog(stringLiteral: message))
     } catch let intentError as SiriShortcutIntentError {
-      let dialogMessage = intentError.errorDescription ??
-        "Wallet capture failed. Please open Moneko and try again."
       SiriShortcutDiagnostics.record(
         source: "shortcut",
         action: "wallet-intent-error",
         message: "Wallet shortcut finished with a handled intent error.",
         details: [
           "error": String(describing: intentError),
-          "description": dialogMessage,
+          "description": intentError.localizedDescription,
         ]
       )
       return .result(
         dialog: IntentDialog(
-          stringLiteral: dialogMessage
+          stringLiteral: captureFailureDialog(
+            for: intentError, otherwise: String(localized: "capturePaymentFailed"))
         )
       )
     } catch {
       let rawMessage = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
       let fallbackMessage = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
-      let dialogMessage = !rawMessage.isEmpty
-        ? "Wallet capture failed: \(rawMessage)"
-        : !fallbackMessage.isEmpty
-          ? "Wallet capture failed: \(fallbackMessage)"
-          : "Wallet capture failed unexpectedly. Open Moneko > Apple Pay Integration > Debug report."
       SiriShortcutDiagnostics.record(
         source: "shortcut",
         action: "wallet-intent-unexpected-error",
@@ -1871,7 +1873,7 @@ struct CaptureWalletTransactionIntent: AppIntent {
       )
       return .result(
         dialog: IntentDialog(
-          stringLiteral: dialogMessage
+          stringLiteral: String(localized: "capturePaymentFailed")
         )
       )
     }
@@ -2285,9 +2287,9 @@ private func performNotificationTransactionCapture(
       await WalletCaptureSessionBridge.shared.notifySiriSave(userId: context.userId)
     }
     return result.notificationDialog
-  } catch let error as SiriShortcutIntentError where error.canQueueCapture {
+  } catch let error where (error as? SiriShortcutIntentError)?.canQueueCapture ?? true {
     shouldKeepIdempotencySlot = true
-    return "Saved this notification for Moneko to check when the app is next online."
+    return String(localized: "captureNotificationOffline")
   }
 }
 
@@ -2339,11 +2341,11 @@ struct CaptureTransactionNotificationIntent: AppIntent {
         destinationWallet: destinationWallet
       )
       return .result(dialog: IntentDialog(stringLiteral: message))
-    } catch let intentError as SiriShortcutIntentError {
+    } catch {
       return .result(
         dialog: IntentDialog(
-          stringLiteral: intentError.errorDescription ??
-            "Notification capture failed. Please open Moneko and try again."
+          stringLiteral: captureFailureDialog(
+            for: error, otherwise: String(localized: "captureNotificationFailed"))
         )
       )
     }
@@ -3119,6 +3121,26 @@ enum SiriShortcutIntentError: LocalizedError {
     case let .backendError(message, _):
       return message
     }
+  }
+}
+
+/// What an automation says when it captured nothing. The payment is over, so it
+/// tells what to do in Moneko instead of asking to "try again", and never shows
+/// a server or system error. Why it failed is in the capture diagnostics.
+func captureFailureDialog(for error: Error, otherwise fallback: String) -> String {
+  switch error as? SiriShortcutIntentError {
+  case .notConfigured, .backendError(_, "WALLET_CAPTURE_DISABLED"?):
+    return String(localized: "captureNotSetUp")
+  case .backendError(_, "SUBSCRIPTION_REQUIRED"?):
+    return String(localized: "capturePlusRequired")
+  case .invalidDestination, .spaceUnavailable:
+    return String(localized: "captureDestinationInvalid")
+  case .invalidCurrency:
+    return String(localized: "captureCurrencyInvalid")
+  case .savedNotAccessible:
+    return String(localized: "captureSavedNotAccessible")
+  default:
+    return fallback
   }
 }
 

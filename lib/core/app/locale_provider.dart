@@ -112,15 +112,11 @@ Locale _resolveLocalePreference(Locale locale) {
       : supported;
 }
 
-String? preferredLanguageCodeFromLocale(Locale? locale) {
-  if (locale == null) return null;
-  final languageCode =
-      normalizeAppLocale(locale).languageCode.trim().toLowerCase();
-  if (languageCode.isEmpty) return null;
-  if (languageCode == 'cn') return 'zh';
-  if (languageCode == 'kr') return 'ko';
-  return languageCode;
-}
+/// The language of the texts the app shows, as the server stores it for
+/// notifications, emails and AI answers: `zh-TW` for Traditional Chinese,
+/// every other language without a region.
+String? preferredLanguageCodeFromLocale(Locale? locale) =>
+    locale == null ? null : resolveSupportedAppLocale(locale).toLanguageTag();
 
 Future<Locale?> loadStoredLocalePreference() async {
   final prefs = await SharedPreferences.getInstance();

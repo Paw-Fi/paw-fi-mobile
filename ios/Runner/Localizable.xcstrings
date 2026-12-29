@@ -121,10 +121,94 @@
     "notificationCaptureMissingAttribution" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko konnte Empfänger oder Quelle nicht bestätigen. Prüfe deine Transaktionen, bevor du diese selbst einträgst."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Moneko couldn’t verify the payee or source. Check your transactions before adding this one manually."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko no pudo confirmar el destinatario o el origen. Revisa tus transacciones antes de añadir esta a mano."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko n’a pas pu confirmer le bénéficiaire ou l’origine. Vérifiez vos transactions avant d’ajouter celle-ci vous-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko non ha potuto confermare il beneficiario o la provenienza. Controlla le tue transazioni prima di aggiungere questa a mano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支払先または入金元を確認できませんでした。手動で追加する前に、取引一覧をご確認ください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "받는 사람이나 출처를 확인하지 못했어요. 직접 추가하기 전에 거래 내역을 확인해 주세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko kon de ontvanger of afzender niet bevestigen. Bekijk je transacties voordat je deze zelf toevoegt."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko не удалось подтвердить получателя или источник. Проверьте свои транзакции, прежде чем добавлять эту вручную."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko ยืนยันผู้รับหรือแหล่งที่มาไม่ได้ ตรวจรายการของคุณก่อนเพิ่มรายการนี้เอง"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko не вдалося підтвердити одержувача або джерело. Перевірте свої транзакції, перш ніж додавати цю вручну."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko وصول کنندہ یا ذریعے کی تصدیق نہیں کر سکا۔ اسے خود شامل کرنے سے پہلے اپنے لین دین دیکھ لیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko chưa xác nhận được người nhận hoặc nguồn tiền. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko 无法确认收款方或来源。手动添加前，请先查看你的交易记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko 無法確認收款方或來源。手動新增前，請先查看你的交易紀錄。"
           }
         }
       }
@@ -132,10 +216,94 @@
     "notificationCaptureUnresolvedCurrency" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko konnte die Währung nicht bestätigen. Prüfe deine Transaktionen, bevor du diese selbst einträgst."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Moneko couldn’t confirm the currency. Check your transactions before adding this one manually."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko no pudo confirmar la moneda. Revisa tus transacciones antes de añadir esta a mano."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko n’a pas pu confirmer la devise. Vérifiez vos transactions avant d’ajouter celle-ci vous-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko non ha potuto confermare la valuta. Controlla le tue transazioni prima di aggiungere questa a mano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通貨を確認できませんでした。手動で追加する前に、取引一覧をご確認ください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "통화를 확인하지 못했어요. 직접 추가하기 전에 거래 내역을 확인해 주세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko kon de valuta niet bevestigen. Bekijk je transacties voordat je deze zelf toevoegt."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko не удалось подтвердить валюту. Проверьте свои транзакции, прежде чем добавлять эту вручную."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko ยืนยันสกุลเงินไม่ได้ ตรวจรายการของคุณก่อนเพิ่มรายการนี้เอง"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko не вдалося підтвердити валюту. Перевірте свої транзакції, перш ніж додавати цю вручну."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko کرنسی کی تصدیق نہیں کر سکا۔ اسے خود شامل کرنے سے پہلے اپنے لین دین دیکھ لیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko chưa xác nhận được loại tiền. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko 无法确认货币。手动添加前，请先查看你的交易记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko 無法確認貨幣。手動新增前，請先查看你的交易紀錄。"
           }
         }
       }
@@ -143,10 +311,94 @@
     "notificationCaptureUnverified" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko konnte die Details nicht bestätigen. Prüfe deine Transaktionen, bevor du diese selbst einträgst."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Moneko couldn’t verify the transaction details. Check your transactions before adding this one manually."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko no pudo confirmar los detalles. Revisa tus transacciones antes de añadir esta a mano."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko n’a pas pu confirmer les détails. Vérifiez vos transactions avant d’ajouter celle-ci vous-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko non ha potuto confermare i dettagli. Controlla le tue transazioni prima di aggiungere questa a mano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取引の内容を確認できませんでした。手動で追加する前に、取引一覧をご確認ください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "거래 내용을 확인하지 못했어요. 직접 추가하기 전에 거래 내역을 확인해 주세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko kon de gegevens niet bevestigen. Bekijk je transacties voordat je deze zelf toevoegt."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko не удалось подтвердить детали. Проверьте свои транзакции, прежде чем добавлять эту вручную."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko ยืนยันรายละเอียดไม่ได้ ตรวจรายการของคุณก่อนเพิ่มรายการนี้เอง"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko не вдалося підтвердити деталі. Перевірте свої транзакції, перш ніж додавати цю вручну."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko تفصیلات کی تصدیق نہیں کر سکا۔ اسے خود شامل کرنے سے پہلے اپنے لین دین دیکھ لیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko chưa xác nhận được chi tiết giao dịch. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko 无法确认交易详情。手动添加前，请先查看你的交易记录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko 無法確認交易詳情。手動新增前，請先查看你的交易紀錄。"
           }
         }
       }
@@ -264,6 +516,1336 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Describe the amount, currency, source, date, time, Space and wallet in one sentence."
+          }
+        }
+      }
+    },
+    "capturePaymentSaved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigt! %@ ist jetzt in Moneko."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it! %@ is now in Moneko."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Listo! %@ ya está en Moneko."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est noté ! %@ est maintenant dans Moneko."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fatto! %@ ora è in Moneko."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@をMonekoに追加しました！"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 결제를 Moneko에 추가했어요!"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gelukt! %@ staat nu in Moneko."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово! %@ теперь в Moneko."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เรียบร้อย! เพิ่ม %@ ใน Moneko แล้ว"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово! %@ тепер у Moneko."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ہو گیا! %@ اب Moneko میں ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xong! %@ đã có trong Moneko."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搞定！%@ 已记入 Moneko。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成！%@ 已記入 Moneko。"
+          }
+        }
+      }
+    },
+    "capturePaymentDuplicate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles gut! Diese Zahlung ist schon in Moneko."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All good! This payment is already in Moneko."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Todo bien! Este pago ya está en Moneko."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout va bien ! Ce paiement est déjà dans Moneko."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutto a posto! Questo pagamento è già in Moneko."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この支払いはすでにMonekoに入っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "괜찮아요! 이 결제는 이미 Moneko에 있어요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles in orde! Deze betaling staat al in Moneko."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё в порядке! Этот платёж уже есть в Moneko."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่ต้องกังวล รายการนี้อยู่ใน Moneko แล้ว"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Усе гаразд! Цей платіж уже є в Moneko."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سب ٹھیک ہے! یہ ادائیگی پہلے سے Moneko میں ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ổn rồi! Khoản chi này đã có trong Moneko."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没问题！这笔付款已经在 Moneko 里了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒問題！這筆付款已經在 Moneko 裡了。"
+          }
+        }
+      }
+    },
+    "capturePaymentOffline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist auf diesem Gerät gespeichert. Moneko fügt die Zahlung hinzu, sobald du die App mit Internetverbindung öffnest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is saved on this device. Moneko adds it the next time you open the app online."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ se ha guardado en este dispositivo. Moneko lo añadirá cuando abras la app con conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paiement enregistré sur cet appareil : %@. Moneko l’ajoutera dès que vous ouvrirez l’application en ligne."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pagamento salvato su questo dispositivo: %@. Moneko lo aggiungerà quando aprirai l’app con la connessione attiva."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@をこの端末に保存しました。次にオンラインでアプリを開くと、Monekoに追加されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 결제를 이 기기에 저장했어요. 인터넷에 연결된 상태로 앱을 열면 Moneko에 추가돼요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is op dit apparaat opgeslagen. Moneko voegt de betaling toe zodra je de app online opent."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Платёж сохранён на этом устройстве: %@. Moneko добавит его, когда вы откроете приложение с интернетом."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บันทึก %@ ไว้ในอุปกรณ์นี้แล้ว Moneko จะเพิ่มให้เมื่อคุณเปิดแอปตอนออนไลน์"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Платіж збережено на цьому пристрої: %@. Moneko додасть його, коли ви відкриєте застосунок з інтернетом."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ اس ڈیوائس پر محفوظ ہے۔ اگلی بار آن لائن ایپ کھولنے پر Moneko اسے شامل کر لے گا۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã lưu %@ trên thiết bị này. Moneko sẽ thêm khoản này khi bạn mở ứng dụng lúc có mạng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已保存在这台设备上。下次联网打开应用时，Moneko 会自动添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已儲存在這部裝置上。下次連線開啟 App 時，Moneko 會自動新增。"
+          }
+        }
+      }
+    },
+    "capturePaymentFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Zahlung wurde nicht hinzugefügt. Öffne Moneko, um sie selbst einzutragen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This payment wasn’t added. Open Moneko to add it yourself."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este pago no se ha añadido. Abre Moneko para añadirlo a mano."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce paiement n’a pas été ajouté. Ouvrez Moneko pour l’ajouter vous-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo pagamento non è stato aggiunto. Apri Moneko per aggiungerlo a mano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この支払いは追加されませんでした。Monekoを開いて手動で追加できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 결제는 추가되지 않았어요. Moneko를 열어 직접 추가해 주세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze betaling is niet toegevoegd. Open Moneko om dat zelf te doen."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот платёж не добавлен. Откройте Moneko, чтобы добавить его вручную."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่ได้เพิ่มรายการจ่ายนี้ เปิด Moneko เพื่อเพิ่มเอง"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей платіж не додано. Відкрийте Moneko, щоб додати його вручну."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یہ ادائیگی شامل نہیں ہوئی۔ اسے خود شامل کرنے کے لیے Moneko کھولیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khoản chi này chưa được thêm. Mở Moneko để tự thêm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这笔付款没有添加。打开 Moneko 自己添加吧。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這筆付款沒有新增。開啟 Moneko 自己新增吧。"
+          }
+        }
+      }
+    },
+    "captureNotificationSaved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigt! Die Transaktion aus dieser Benachrichtigung ist jetzt in Moneko."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it! The transaction from this notification is now in Moneko."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Listo! La transacción de esta notificación ya está en Moneko."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est noté ! La transaction de cette notification est maintenant dans Moneko."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fatto! La transazione di questa notifica ora è in Moneko."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この通知の取引をMonekoに追加しました！"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 알림의 거래를 Moneko에 추가했어요!"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gelukt! De transactie uit deze melding staat nu in Moneko."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово! Транзакция из этого уведомления теперь в Moneko."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เรียบร้อย! เพิ่มรายการจากการแจ้งเตือนนี้ใน Moneko แล้ว"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово! Транзакція з цього сповіщення тепер у Moneko."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ہو گیا! اس نوٹیفکیشن کا لین دین اب Moneko میں ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xong! Giao dịch từ thông báo này đã có trong Moneko."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搞定！这条通知里的交易已记入 Moneko。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成！這則通知裡的交易已記入 Moneko。"
+          }
+        }
+      }
+    },
+    "captureNotificationDuplicate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles gut! Moneko hat diese Benachrichtigung schon geprüft."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All good! Moneko already checked this notification."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Todo bien! Moneko ya revisó esta notificación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout va bien ! Moneko a déjà vérifié cette notification."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutto a posto! Moneko ha già controllato questa notifica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この通知はすでに確認済みです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "괜찮아요! 이 알림은 이미 확인했어요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles in orde! Moneko heeft deze melding al bekeken."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё в порядке! Это уведомление уже проверено."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่ต้องกังวล Moneko ตรวจการแจ้งเตือนนี้แล้ว"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Усе гаразд! Це сповіщення вже перевірено."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سب ٹھیک ہے! یہ نوٹیفکیشن پہلے ہی دیکھا جا چکا ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ổn rồi! Moneko đã kiểm tra thông báo này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没问题！Moneko 已经检查过这条通知了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒問題！Moneko 已經檢查過這則通知了。"
+          }
+        }
+      }
+    },
+    "captureNotificationIgnored" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine abgeschlossene Transaktion gefunden, daher wurde nichts hinzugefügt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No completed transaction found, so nothing was added."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No había ninguna transacción completada, así que no se ha añadido nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune transaction terminée trouvée, donc rien n’a été ajouté."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna transazione completata trovata, quindi non è stato aggiunto nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了した取引が見つからなかったため、何も追加していません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료된 거래가 없어서 아무것도 추가하지 않았어요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er is geen afgeronde transactie gevonden, dus er is niets toegevoegd."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершённых транзакций не нашлось, поэтому ничего не добавлено."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่พบรายการที่เสร็จสมบูรณ์ จึงไม่ได้เพิ่มอะไร"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершених транзакцій не знайдено, тож нічого не додано."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کوئی مکمل لین دین نہیں ملا، اس لیے کچھ شامل نہیں کیا گیا۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thấy giao dịch nào đã hoàn tất nên chưa thêm gì."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有发现已完成的交易，所以没有添加任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有發現已完成的交易，所以沒有新增任何內容。"
+          }
+        }
+      }
+    },
+    "captureNotificationOffline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät gespeichert. Moneko prüft diese Benachrichtigung, sobald du die App mit Internetverbindung öffnest."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved on this device. Moneko checks this notification the next time you open the app online."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardada en este dispositivo. Moneko revisará esta notificación cuando abras la app con conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrée sur cet appareil. Moneko vérifiera cette notification dès que vous ouvrirez l’application en ligne."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvata su questo dispositivo. Moneko controllerà questa notifica quando aprirai l’app con la connessione attiva."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この端末に保存しました。次にオンラインでアプリを開くと、Monekoがこの通知を確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에 저장했어요. 인터넷에 연결된 상태로 앱을 열면 Moneko가 이 알림을 확인해요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opgeslagen op dit apparaat. Moneko bekijkt deze melding zodra je de app online opent."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено на этом устройстве. Moneko проверит это уведомление, когда вы откроете приложение с интернетом."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บันทึกไว้ในอุปกรณ์นี้แล้ว Moneko จะตรวจการแจ้งเตือนนี้เมื่อคุณเปิดแอปตอนออนไลน์"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Збережено на цьому пристрої. Moneko перевірить це сповіщення, коли ви відкриєте застосунок з інтернетом."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اس ڈیوائس پر محفوظ ہے۔ اگلی بار آن لائن ایپ کھولنے پر Moneko اس نوٹیفکیشن کو دیکھ لے گا۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã lưu trên thiết bị này. Moneko sẽ kiểm tra thông báo này khi bạn mở ứng dụng lúc có mạng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存在这台设备上。下次联网打开应用时，Moneko 会检查这条通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存在這部裝置上。下次連線開啟 App 時，Moneko 會檢查這則通知。"
+          }
+        }
+      }
+    },
+    "captureNotificationFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Benachrichtigung konnte nicht geprüft werden. Öffne Moneko, um die Transaktion selbst einzutragen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This notification couldn’t be checked. Open Moneko to add the transaction yourself."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo revisar esta notificación. Abre Moneko para añadir la transacción a mano."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette notification n’a pas pu être vérifiée. Ouvrez Moneko pour ajouter la transaction vous-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile controllare questa notifica. Apri Moneko per aggiungere la transazione a mano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この通知を確認できませんでした。Monekoを開いて取引を手動で追加できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 알림을 확인하지 못했어요. Moneko를 열어 거래를 직접 추가해 주세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze melding kon niet worden bekeken. Open Moneko om de transactie zelf toe te voegen."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось проверить это уведомление. Откройте Moneko, чтобы добавить транзакцию вручную."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ตรวจการแจ้งเตือนนี้ไม่สำเร็จ เปิด Moneko เพื่อเพิ่มรายการเอง"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося перевірити це сповіщення. Відкрийте Moneko, щоб додати транзакцію вручну."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یہ نوٹیفکیشن نہیں دیکھا جا سکا۔ لین دین خود شامل کرنے کے لیے Moneko کھولیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể kiểm tra thông báo này. Mở Moneko để tự thêm giao dịch."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能检查这条通知。打开 Moneko 自己添加交易吧。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒能檢查這則通知。開啟 Moneko 自己新增交易吧。"
+          }
+        }
+      }
+    },
+    "captureNotSetUp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts hinzugefügt. Öffne Moneko, melde dich an und prüfe die Einstellungen für die automatische Erfassung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was added. Open Moneko, sign in and check your capture settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha añadido nada. Abre Moneko, inicia sesión y revisa los ajustes del registro automático."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été ajouté. Ouvrez Moneko, connectez-vous et vérifiez les réglages de la saisie automatique."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato aggiunto nulla. Apri Moneko, accedi e controlla le impostazioni della registrazione automatica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も追加されませんでした。Monekoを開いてログインし、自動記録の設定を確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가된 내용이 없어요. Moneko를 열어 로그인하고 자동 기록 설정을 확인해 주세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er is niets toegevoegd. Open Moneko, log in en controleer de instellingen voor automatisch vastleggen."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не добавлено. Откройте Moneko, войдите и проверьте настройки автоматического учёта."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่ได้เพิ่มอะไร เปิด Moneko เข้าสู่ระบบ แล้วตรวจการตั้งค่าบันทึกอัตโนมัติ"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нічого не додано. Відкрийте Moneko, увійдіть і перевірте налаштування автоматичного обліку."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کچھ شامل نہیں ہوا۔ Moneko کھولیں، سائن ان کریں اور خودکار اندراج کی ترتیبات دیکھیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có gì được thêm. Mở Moneko, đăng nhập và kiểm tra cài đặt ghi tự động."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有添加任何内容。打开 Moneko，登录并检查自动记录设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有新增任何內容。開啟 Moneko，登入並檢查自動記錄設定。"
+          }
+        }
+      }
+    },
+    "capturePlusRequired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts hinzugefügt: Für die automatische Erfassung brauchst du Moneko Plus. Du kannst es aber selbst eintragen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was added: automatic capture needs Moneko Plus. You can still add it yourself."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha añadido nada: el registro automático necesita Moneko Plus. Aun así, puedes añadirlo a mano."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été ajouté : la saisie automatique nécessite Moneko Plus. Vous pouvez toujours l’ajouter vous-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato aggiunto nulla: per la registrazione automatica serve Moneko Plus. Puoi comunque aggiungerlo a mano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も追加されませんでした。自動記録にはMoneko Plusが必要です。手動で追加できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가된 내용이 없어요. 자동 기록은 Moneko Plus에서 쓸 수 있어요. 직접 추가할 수도 있어요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er is niets toegevoegd: voor automatisch vastleggen heb je Moneko Plus nodig. Je kunt het wel zelf toevoegen."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не добавлено: для автоматического учёта нужен Moneko Plus. Можно добавить вручную."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่ได้เพิ่มอะไร การบันทึกอัตโนมัติต้องใช้ Moneko Plus แต่คุณยังเพิ่มเองได้"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нічого не додано: для автоматичного обліку потрібен Moneko Plus. Можна додати вручну."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کچھ شامل نہیں ہوا: خودکار اندراج کے لیے Moneko Plus درکار ہے۔ آپ اسے خود بھی شامل کر سکتے ہیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có gì được thêm: ghi tự động cần có Moneko Plus. Bạn vẫn có thể tự thêm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有添加任何内容：自动记录需要 Moneko Plus。你仍可以自己添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有新增任何內容：自動記錄需要 Moneko Plus。你仍可以自己新增。"
+          }
+        }
+      }
+    },
+    "captureDestinationInvalid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts hinzugefügt. Wähle in deinem Kurzbefehl Space und Wallet neu aus oder lass beide leer."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was added. Choose the Space and wallet in your shortcut again, or leave both blank."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha añadido nada. Vuelve a elegir el Espacio y la cartera en tu atajo, o deja ambos en blanco."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été ajouté. Choisissez à nouveau l’Espace et le portefeuille dans votre raccourci, ou laissez les deux vides."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato aggiunto nulla. Scegli di nuovo Spazio e portafoglio nel comando rapido, oppure lascia vuoti entrambi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も追加されませんでした。ショートカットでスペースとウォレットを選び直すか、両方とも空欄にしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가된 내용이 없어요. 단축어에서 공간과 지갑을 다시 선택하거나 둘 다 비워 두세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er is niets toegevoegd. Kies de Ruimte en wallet opnieuw in je opdracht, of laat beide leeg."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не добавлено. Выберите Пространство и кошелёк в быстрой команде заново или оставьте оба поля пустыми."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่ได้เพิ่มอะไร เลือกสเปซและกระเป๋าเงินในคำสั่งลัดใหม่ หรือเว้นว่างทั้งสองช่อง"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нічого не додано. Виберіть Простір і гаманець у швидкій команді ще раз або залиште обидва поля порожніми."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کچھ شامل نہیں ہوا۔ اپنے شارٹ کٹ میں جگہ اور والٹ دوبارہ منتخب کریں، یا دونوں خالی چھوڑ دیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có gì được thêm. Chọn lại Không gian và ví trong phím tắt, hoặc để trống cả hai."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有添加任何内容。请在快捷指令中重新选择空间和钱包，或将两项都留空。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有新增任何內容。請在捷徑中重新選擇空間和錢包，或將兩項都留空。"
+          }
+        }
+      }
+    },
+    "captureCurrencyInvalid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts hinzugefügt. Die Währung im Kurzbefehl muss ein Code aus drei Buchstaben sein, z. B. USD."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was added. The currency in your shortcut has to be a 3-letter code, like USD."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha añadido nada. La moneda de tu atajo debe ser un código de 3 letras, como USD."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été ajouté. La devise de votre raccourci doit être un code à 3 lettres, comme USD."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato aggiunto nulla. La valuta nel comando rapido deve essere un codice di 3 lettere, come USD."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も追加されませんでした。ショートカットの通貨は、USDのような3文字のコードで指定してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가된 내용이 없어요. 단축어의 통화는 USD처럼 세 글자 코드여야 해요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er is niets toegevoegd. De valuta in je opdracht moet een code van 3 letters zijn, zoals USD."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего не добавлено. Валюта в быстрой команде должна быть трёхбуквенным кодом, например USD."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่ได้เพิ่มอะไร สกุลเงินในคำสั่งลัดต้องเป็นรหัส 3 ตัวอักษร เช่น USD"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нічого не додано. Валюта у швидкій команді має бути трилітерним кодом, наприклад USD."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کچھ شامل نہیں ہوا۔ شارٹ کٹ میں کرنسی تین حروف کا کوڈ ہونی چاہیے، جیسے USD۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có gì được thêm. Loại tiền trong phím tắt phải là mã 3 chữ cái, ví dụ USD."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有添加任何内容。快捷指令中的货币需为 3 个字母的代码，例如 USD。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有新增任何內容。捷徑中的貨幣必須是 3 個字母的代碼，例如 USD。"
+          }
+        }
+      }
+    },
+    "captureSavedNotAccessible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das wurde im Space gespeichert, bevor du ihn verlassen hast. Deshalb siehst du es hier nicht mehr."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This was saved in the Space before you left it, so you can’t see it here anymore."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto se guardó en el Espacio antes de que salieras, por eso ya no lo ves aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela a été enregistré dans l’Espace avant votre départ, vous ne pouvez donc plus le voir ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È stato salvato nello Spazio prima della tua uscita, quindi qui non è più visibile."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スペースを退出する前に保存されたため、ここには表示されなくなりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공간을 나가기 전에 저장된 내역이라 이제 여기에서는 볼 수 없어요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is in de Ruimte opgeslagen voordat je die verliet. Daarom zie je het hier niet meer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это сохранилось в Пространстве до вашего выхода, поэтому здесь больше не отображается."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายการนี้บันทึกในสเปซก่อนที่คุณจะออก จึงไม่แสดงที่นี่แล้ว"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Це збережено в Просторі до вашого виходу, тому тут воно більше не показується."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یہ جگہ چھوڑنے سے پہلے اس میں محفوظ ہو گیا تھا، اس لیے اب یہاں نظر نہیں آتا۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mục này đã được lưu trong Không gian trước khi bạn rời đi nên không còn hiển thị ở đây."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这笔记录在你离开空间之前已保存在那里，所以这里看不到了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這筆紀錄在你離開空間之前已儲存在那裡，所以這裡看不到了。"
           }
         }
       }

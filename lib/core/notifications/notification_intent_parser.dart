@@ -177,8 +177,6 @@ class NotificationIntentParser {
         'split_group_id': _readIdFromAny(normalized, nested, 'split_group_id'),
       if (_readIdFromAny(normalized, nested, 'invite_token') != null)
         'invite_token': _readIdFromAny(normalized, nested, 'invite_token'),
-      if (_readIdFromAny(normalized, nested, 'sender_name') != null)
-        'toast_message': _readIdFromAny(normalized, nested, 'sender_name'),
       if (_readIdFromAny(normalized, nested, 'type') != null)
         'recurring_type': _readIdFromAny(normalized, nested, 'type'),
       if (_readIdFromAny(normalized, nested, 'notification_type') != null)
@@ -243,10 +241,7 @@ class NotificationIntentParser {
           action: NotificationIntentAction.openHouseholdDashboard,
           eventType: eventType,
           notificationId: notificationId,
-          args: <String, dynamic>{
-            ...args,
-            'toast_message': 'Expense was deleted',
-          },
+          args: args,
           raw: normalized,
         );
       case 'budget_warn':

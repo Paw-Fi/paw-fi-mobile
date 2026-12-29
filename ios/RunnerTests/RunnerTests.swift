@@ -582,11 +582,75 @@ class RunnerTests: XCTestCase {
       XCTAssertEqual(result, expected)
       XCTAssertEqual(finishes, 1)
       XCTAssertFalse(result.notificationDialog.contains(reason))
-      XCTAssertFalse(result.notificationDialog.hasPrefix("notificationCapture"))
+      XCTAssertFalse(isCatalogKey(result.notificationDialog))
     }
     XCTAssertEqual(WalletCaptureAcknowledgement.confirmed(["duplicate": true]), .duplicate)
     XCTAssertEqual(WalletCaptureAcknowledgement.confirmed(["data": ["id": "row"]]), .saved)
     XCTAssertEqual(Set(replies.map { $0.1.notificationDialog }).count, 4)
+  }
+
+  private func isCatalogKey(_ text: String) -> Bool { !text.contains(" ") }
+
+  func testCaptureNamesThePaymentAndOnlyAKnownCurrency() {
+    let irish = Locale(identifier: "en_IE")
+    XCTAssertEqual(capturedPaymentLabel(merchantName: "Tesco", amount: 12.99, currencyCode: "EUR", locale: irish),
+      "\u{2068}Tesco (€12.99)\u{2069}")
+    XCTAssertEqual(capturedPaymentLabel(merchantName: "Tesco", amount: 12.5, currencyCode: nil, locale: irish),
+      "\u{2068}Tesco (12.50)\u{2069}")
+    XCTAssertEqual(capturedPaymentLabel(merchantName: "松屋", amount: 800, currencyCode: nil, locale: Locale(identifier: "ja_JP")),
+      "\u{2068}松屋 (800)\u{2069}")
+  }
+
+  func testAFailedCaptureSaysWhatToDoAndNeverShowsATechnicalError() {
+    let technical: [Error] = [
+      resolveWalletCaptureIntentError(statusCode: 500, data: Data(#"{"detail":"violates unique constraint"}"#.utf8)),
+      resolveWalletCaptureIntentError(statusCode: 502, data: Data("<html>Bad gateway</html>".utf8)),
+      resolveWalletCaptureIntentError(statusCode: 400, data: Data(#"{"error":"Invalid accountId","code":"VALIDATION_ERROR"}"#.utf8)),
+      SiriShortcutIntentError.invalidInput,
+      URLError(.badURL),
+    ]
+    for error in technical {
+      XCTAssertEqual(captureFailureDialog(for: error, otherwise: "Not added"), "Not added")
+      XCTAssertFalse(error.localizedDescription.contains("constraint"))
+      XCTAssertFalse(error.localizedDescription.contains("html"))
+    }
+    let fixable: [Error] = [
+      SiriShortcutIntentError.notConfigured, SiriShortcutIntentError.invalidDestination,
+      SiriShortcutIntentError.invalidCurrency, SiriShortcutIntentError.savedNotAccessible,
+      resolveWalletCaptureIntentError(statusCode: 403,
+        data: Data(#"{"error":"To use wallet capture, see https://moneko.io/pricing","code":"SUBSCRIPTION_REQUIRED"}"#.utf8)),
+    ]
+    let dialogs = fixable.map { captureFailureDialog(for: $0, otherwise: "Not added") }
+    XCTAssertEqual(Set(dialogs).count, fixable.count)
+    for dialog in dialogs {
+      XCTAssertNotEqual(dialog, "Not added")
+      XCTAssertFalse(isCatalogKey(dialog))
+      XCTAssertFalse(dialog.contains("http"))
+    }
+    let disabled = resolveWalletCaptureIntentError(statusCode: 403,
+      data: Data(#"{"error":"Wallet capture is disabled","code":"WALLET_CAPTURE_DISABLED"}"#.utf8))
+    XCTAssertEqual(captureFailureDialog(for: disabled, otherwise: "Not added"), dialogs[0])
+  }
+
+  func testEveryCaptureReplyIsWrittenInEveryLanguage() throws {
+    let keys = ["capturePaymentSaved", "capturePaymentDuplicate", "capturePaymentOffline", "capturePaymentFailed",
+      "captureNotificationSaved", "captureNotificationDuplicate", "captureNotificationIgnored",
+      "captureNotificationOffline", "captureNotificationFailed", "captureNotSetUp", "capturePlusRequired",
+      "captureDestinationInvalid", "captureCurrencyInvalid", "captureSavedNotAccessible",
+      "notificationCaptureMissingAttribution", "notificationCaptureUnresolvedCurrency", "notificationCaptureUnverified"]
+    let languages = Set(Bundle.main.localizations).subtracting(["Base"])
+    XCTAssertEqual(languages.count, 15)
+    for key in keys {
+      let texts = try languages.map { language in
+        let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
+        return try XCTUnwrap(Bundle(path: path)?.localizedString(forKey: key, value: "", table: nil))
+      }
+      XCTAssertEqual(Set(texts).count, languages.count, "\(key) is missing or not translated")
+      let hasPayment = key == "capturePaymentSaved" || key == "capturePaymentOffline"
+      for text in texts {
+        XCTAssertEqual(text.components(separatedBy: "%@").count, hasPayment ? 2 : 1, text)
+      }
+    }
   }
 
   func testSeparateNotificationReportsHaveDistinctKeysAndOptionalFields() throws {

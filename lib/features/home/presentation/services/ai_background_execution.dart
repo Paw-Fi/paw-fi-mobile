@@ -459,22 +459,3 @@ Map<String, String> aiExecutionMessages(AppLocalizations l10n) => {
   'confirmationTitle': l10n.aiBackgroundConfirmationTitle,
   'error': l10n.aiBackgroundError,
 };
-
-// English catalog fallbacks until the normal translation export generates members.
-extension AiBackgroundLocalizations on AppLocalizations {
-  String get aiBackgroundLoadingTitle => 'Analyzing';
-  String get aiBackgroundSuccessTitle => 'Analysis complete';
-  String get aiBackgroundErrorTitle => 'Analysis failed';
-  String get aiBackgroundConfirmationTitle => 'Confirmation required';
-  String get aiBackgroundError =>
-      'Analysis could not finish. Open Moneko to retry or cancel.';
-  String get aiBackgroundStop => 'Stop';
-  String get aiBackgroundNeedsInput =>
-      'Additional confirmation required. Open Moneko to continue.';
-  String get aiBackgroundQueued =>
-      'Analysis complete. Transactions queued to sync.';
-  String get aiBackgroundPaused => 'Analysis paused. Open Moneko to continue.';
-  String get aiBackgroundChannel => 'Expense analysis';
-  String get aiBackgroundAttentionChannel => 'Expense analysis alerts';
-  String get aiBackgroundReview => 'Analysis complete. Open Moneko to review.';
-}

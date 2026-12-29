@@ -45,7 +45,6 @@ class NotificationIntent {
   String? get reviewId => args['review_id'] as String?;
   String? get connectionId => args['connection_id'] as String?;
   String? get inviteToken => args['invite_token'] as String?;
-  String? get toastMessage => args['toast_message'] as String?;
   String? get externalUrl => args['external_url'] as String?;
 
   String? get dedupeId {
