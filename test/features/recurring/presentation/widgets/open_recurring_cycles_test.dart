@@ -37,9 +37,10 @@ class _PausedDrainer extends MobileOutboxDrainer {
 
 /// The server's occurrence list: 40 a page, newest first.
 class _Server implements RecurringReadRemoteDataSource {
-  _Server(this.statusByDate);
+  _Server(this.statusByDate, {this.linked = const {}});
 
   final Map<String, String> statusByDate;
+  final Set<String> linked;
   bool isOffline = false;
   Completer<void>? gate;
   int pages = 0;
@@ -69,8 +70,12 @@ class _Server implements RecurringReadRemoteDataSource {
               'recurring_id': _seriesId,
               'scheduled_occurrence_date': date,
               'status': statusByDate[date],
-              if (statusByDate[date] == 'confirmed')
+              if (statusByDate[date] == 'confirmed') ...{
                 'actual_transaction_id': 'payment-$date',
+                'confirmation_source': linked.contains(date)
+                    ? 'linked'
+                    : 'user',
+              },
             },
         ],
         'has_more': older.length > 40,
@@ -306,6 +311,42 @@ void main() {
 
     // 70 without the one just paid and the three known as closed.
     expect(find.textContaining('66'), findsWidgets);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a deleted payment is offered again, unless it was made before '
+      'the series', (tester) async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final server = _Server({
+      for (final key in keys) key: key == keys.last ? 'pending' : 'confirmed',
+    }, linked: {keys[3], keys[4]});
+    final deleted = [
+      for (final index in [4, 7])
+        payment(slots[index]).copyWith(id: 'payment-${keys[index]}'),
+    ];
+    await database.upsertTransactions(deleted);
+    await database.writeOptimisticTransactionDelete(
+      entries: deleted,
+      clientMutationId: 'delete',
+      payload: const {},
+    );
+    await openWith(
+      tester,
+      containerWith(database, server),
+      (context) => showConfirmRecurringOccurrenceSheet(
+        context: context,
+        recurringTransaction: series,
+        scheduledOccurrenceDate: slots.last,
+      ),
+    );
+    await confirmLatest(tester);
+
+    expect(find.text('Unconfirmed past cycles'), findsOneWidget);
+    await tester.tap(find.byType(ElevatedButton).last);
+    await settle(tester);
+    expect((await queuedSlots(database)).toSet(), {keys.last, keys[7]});
     await tester.pump(const Duration(seconds: 8));
     await tester.pumpWidget(const SizedBox());
   });

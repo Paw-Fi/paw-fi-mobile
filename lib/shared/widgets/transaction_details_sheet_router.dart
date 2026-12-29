@@ -114,7 +114,9 @@ Future<bool?> showTransactionDetailsSheet(
   // distinct edit contract. Prefer the occurrence ledger when it is available
   // so legacy feed rows that have not yet been hydrated with provenance still
   // open the occurrence editor rather than the normal transaction editor.
-  if (recurringOccurrence != null) {
+  final isLinked =
+      expense.isLinkedToRecurring || recurringOccurrence?.isLinked == true;
+  if (recurringOccurrence != null && !isLinked) {
     final recurringTransaction =
         recurringTransactionsById[recurringIdForOccurrence?.trim() ??
             recurringOccurrence.actualTransaction?.parentRecurringId ??
@@ -141,7 +143,8 @@ Future<bool?> showTransactionDetailsSheet(
   // stale parent map can miss the template, so resolve it before routing.
   final actualRecurringId = expense.parentRecurringId?.trim();
   final scheduledOccurrenceDate = expense.scheduledOccurrenceDate;
-  if (actualRecurringId != null &&
+  if (!isLinked &&
+      actualRecurringId != null &&
       actualRecurringId.isNotEmpty &&
       scheduledOccurrenceDate != null) {
     final resolution = await _resolveRecurringTemplate(

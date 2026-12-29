@@ -11915,6 +11915,41 @@ class AppLocalizationsTh extends AppLocalizations {
   String get recurringPaymentAlreadyRemoved => 'นำรายการชำระเงินนี้ออกไปแล้ว ตอนนี้คุณจะเห็นรายละเอียดล่าสุด';
 
   @override
+  String get makeRecurring => 'ตั้งเป็นรายการประจำ';
+
+  @override
+  String paidTimes(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'ชำระแล้ว $count ครั้ง',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String receivedTimes(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'ได้รับแล้ว $count ครั้ง',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get recurringSuggestionDismiss => 'ซ่อน';
+
+  @override
+  String get recurringSuggestionDismissed => 'ซ่อนคำแนะนำแล้ว';
+
+  @override
+  String get recurringSuggestionUndo => 'เลิกทำ';
+
+  @override
+  String get recurringSuggestionGone => 'คำแนะนำนี้ไม่มีอยู่แล้ว';
+
+  @override
   String get spaceSaveAlreadySavedMessage => 'รายการนี้บันทึกไว้ในสเปซแล้วก่อนที่คุณจะออก จึงไม่แสดงที่นี่อีก';
 
   @override

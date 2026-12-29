@@ -716,6 +716,50 @@ void main() {
     },
   );
 
+  test('deleting a series keeps the payments made before it', () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    requestHandler = (request) async => http.Response(
+      jsonEncode({'success': true}),
+      200,
+      headers: {'content-type': 'application/json'},
+      request: request,
+    );
+    var pulls = 0;
+    final container = _container(database, onPull: () => pulls++);
+    addTearDown(container.dispose);
+    final recurring = _recurring(householdId: 'household_1');
+    ExpenseEntry payment(String id, String? source) =>
+        _entry(recurring).copyWith(
+          id: id,
+          isRecurring: false,
+          parentRecurringId: recurring.id,
+          scheduledOccurrenceDate: DateTime(2026, 2, 1),
+          recurringConfirmationSource: source,
+        );
+    await database.upsertTransactions([payment('before', 'linked')]);
+    final notifier = container.read(
+      recurringTransactionsProvider('household_1').notifier,
+    );
+    notifier.addRecurring(recurring);
+
+    final result = await notifier.deleteRecurring(
+      'user_1',
+      recurring.id,
+      transaction: recurring,
+    );
+
+    expect(result.success, isTrue);
+    expect(
+      await database.getTransactionByIdOrClientRecordId(
+        'before',
+        visibleOnly: true,
+      ),
+      isNotNull,
+    );
+    expect(pulls, 1, reason: 'its link to the series ended on the server');
+  });
+
   test(
     'terminal recurring deletion restores materialized occurrences locally',
     () async {
@@ -2922,11 +2966,14 @@ void main() {
 ProviderContainer _container(
   MonekoDatabase database, {
   bool personalWalletTest = false,
+  void Function()? onPull,
 }) {
   return ProviderContainer(
     overrides: [
       authProvider.overrideWith(_TestAuth.new),
       localDatabaseProvider.overrideWith((ref) async => database),
+      if (onPull != null)
+        serverSavedRowsPullProvider.overrideWithValue(() async => onPull()),
       householdScopeProvider.overrideWithValue(
         HouseholdScope(
           viewMode: personalWalletTest ? ViewMode.personal : ViewMode.household,

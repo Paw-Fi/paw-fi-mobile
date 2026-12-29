@@ -38,6 +38,8 @@ import 'package:moneko/features/households/presentation/providers/household_opti
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
+import 'package:moneko/features/recurring/data/recurring_read_repository.dart'
+    show RecurringSuggestionAnswer;
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_payment_deletion.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart'
@@ -278,12 +280,17 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
         final payload = _decodePayload(mutation.payloadJson);
         if (payload['functionName'] == 'recurring-lifecycle' &&
             payload['userId'] == ref.read(authProvider).uid) {
+          await _removeAnsweredSuggestion(ref, mutation);
           ref
               .read(recurringOccurrenceOptimisticProvider.notifier)
               .commitMutation(mutation.clientMutationId);
           ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
           final operation = _mapValue(payload['requestBody'])?['operation'];
-          if (operation == 'stop' || operation == 'replace') {
+          if (const {
+            'stop',
+            'replace',
+            'acceptSuggestion',
+          }.contains(operation)) {
             final scope = payload['householdId']?.toString();
             unawaited(
               ref
@@ -291,6 +298,10 @@ mobileOutboxSyncCoordinatorProvider = FutureProvider<SyncCoordinator>((
                   .refresh(payload['userId'] as String),
             );
             _publishRecurringMutationSurfaces(ref);
+          }
+          if (operation == 'acceptSuggestion') {
+            // The payments it linked to the new series.
+            unawaited(ref.read(serverSavedRowsPullProvider)());
           }
         }
         return;
@@ -2083,6 +2094,20 @@ Future<void> reconcileRefusedTransactionEdits(
   }
 }
 
+/// The server settled the answer to a suggested series. Null for any other
+/// command.
+Future<RecurringSuggestionAnswer?> _removeAnsweredSuggestion(
+  Ref ref,
+  LocalMutationOutboxData mutation,
+) async {
+  final answer = RecurringSuggestionAnswer.of(mutation);
+  if (answer != null) {
+    final repository = await ref.read(recurringReadRepositoryProvider.future);
+    await repository.removeSuggestion(answer);
+  }
+  return answer;
+}
+
 /// The server has no payment for the slot a queued edit or undo names: it was
 /// deleted or undone elsewhere. Unlike other refusals this one never restores
 /// the copy the change was made from; the payment and its series are read
@@ -2287,13 +2312,16 @@ Future<void> _handleCancelledMobileMutation(
     if (recurringOutboxMutationActor(mutation) != ref.read(authProvider).uid) {
       return;
     }
+    final answer = await _removeAnsweredSuggestion(ref, mutation);
     ref
         .read(recurringOccurrenceOptimisticProvider.notifier)
         .rollbackMutation(mutation.clientMutationId);
     ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
+    // A dismissal the server refused has nothing left to dismiss.
+    if (answer?.isAccept == false) return;
     ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
       id: mutation.clientMutationId,
-      feature: 'recurring',
+      feature: answer == null ? 'recurring' : recurringSuggestionGoneFeature,
       // Another member's series the user may not stop or replace.
       code:
           error is NonRetryableLocalMutationException &&

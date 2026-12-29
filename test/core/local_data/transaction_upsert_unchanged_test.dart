@@ -129,6 +129,31 @@ void main() {
     },
   );
 
+  test('only a sync row can remove the link to a series', () async {
+    final linked = _entry(parentRecurringId: 'series_1').copyWith(
+      scheduledOccurrenceDate: DateTime(2026, 4, 1),
+      recurringConfirmedAt: DateTime.utc(2026, 4, 2),
+      recurringConfirmationSource: 'linked',
+      syncRevision: 1,
+    );
+    await database.upsertTransactions([linked]);
+    final later = DateTime.utc(2026, 4, 3);
+
+    await database.upsertTransactions([_entry(updatedAt: later)]);
+    expect((await stored()).parentRecurringId, 'series_1');
+    expect((await stored()).isLinkedToRecurring, isTrue);
+
+    await database.upsertTransactions([
+      _entry(updatedAt: later).copyWith(syncRevision: 2),
+    ]);
+    final row = await stored();
+    expect(row.parentRecurringId, isNull);
+    expect(row.scheduledOccurrenceDate, isNull);
+    expect(row.recurringConfirmedAt, isNull);
+    expect(row.isLinkedToRecurring, isFalse);
+    expect(row.amountCents, 1200);
+  });
+
   test('a server row never replaces a pending local edit', () async {
     await database.upsertTransactions([_entry()]);
     await database.writeOptimisticTransactionUpdate(

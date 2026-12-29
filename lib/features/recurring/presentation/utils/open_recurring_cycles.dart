@@ -64,10 +64,12 @@ Future<List<DateTime>> readOtherOpenRecurringCycles(
   ]);
   bool isOpen(RecurringOccurrenceSummary item) =>
       item.status == 'pending' ||
-      // Its payment was deleted here: due again, or skipped again.
+      // Its payment was deleted here: due again, or skipped again. The date of
+      // a payment recorded before the series was never due.
       (item.isConfirmed &&
           deletedPayments.contains(item.actualTransactionId) &&
-          !item.wasSkippedBeforeConfirmation);
+          !item.wasSkippedBeforeConfirmation &&
+          item.confirmationSource != 'linked');
 
   final closed = {
     for (final MapEntry(:key, :value) in known.entries)

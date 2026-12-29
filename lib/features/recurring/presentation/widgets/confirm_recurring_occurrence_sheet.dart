@@ -1265,7 +1265,10 @@ class _ConfirmRecurringOccurrenceFormState
                         : context.l10n.confirmPayment),
             ),
           ),
-          if (_isEditing && !_isSettlementLocked) ...[
+          // Undo deletes the payment, which here existed before the series.
+          if (_isEditing &&
+              !_isSettlementLocked &&
+              widget.existingOccurrence?.isLinked != true) ...[
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: _isSubmitting ? null : _unconfirm,

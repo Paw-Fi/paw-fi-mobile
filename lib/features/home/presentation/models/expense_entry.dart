@@ -142,6 +142,10 @@ class ExpenseEntry {
       (analyticsCountsTowardIncome ??
           (type ?? 'expense').toLowerCase() == 'income');
 
+  /// Recorded before the series that counts it as paid: it stays an ordinary
+  /// transaction, also when the series is deleted.
+  bool get isLinkedToRecurring => recurringConfirmationSource == 'linked';
+
   bool get isProviderPending =>
       bankAccountId?.trim().isNotEmpty == true &&
       (providerPending ?? !analyticsIsFinal);

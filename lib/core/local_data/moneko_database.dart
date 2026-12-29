@@ -638,14 +638,15 @@ const Map<String, String> _transactionUpsertExpressions = <String, String>{
       'CASE WHEN excluded.merchant_id IS NOT NULL AND excluded.merchant_id = local_transactions.merchant_id AND excluded.merchant_logo_url IS NULL THEN local_transactions.merchant_logo_url ELSE excluded.merchant_logo_url END',
   'merchant_structured_name':
       'CASE WHEN excluded.merchant_id IS NOT NULL AND excluded.merchant_id = local_transactions.merchant_id AND excluded.merchant_structured_name IS NULL THEN local_transactions.merchant_structured_name ELSE excluded.merchant_structured_name END',
+  // Only the sync always carries the link, so only the sync can remove it.
   'parent_recurring_id':
-      'COALESCE( excluded.parent_recurring_id, local_transactions.parent_recurring_id )',
+      'CASE WHEN excluded.server_revision IS NOT NULL THEN excluded.parent_recurring_id ELSE COALESCE( excluded.parent_recurring_id, local_transactions.parent_recurring_id ) END',
   'scheduled_occurrence_date':
-      'COALESCE( excluded.scheduled_occurrence_date, local_transactions.scheduled_occurrence_date )',
+      'CASE WHEN excluded.server_revision IS NOT NULL THEN excluded.scheduled_occurrence_date ELSE COALESCE( excluded.scheduled_occurrence_date, local_transactions.scheduled_occurrence_date ) END',
   'recurring_confirmed_at':
-      'COALESCE( excluded.recurring_confirmed_at, local_transactions.recurring_confirmed_at )',
+      'CASE WHEN excluded.server_revision IS NOT NULL THEN excluded.recurring_confirmed_at ELSE COALESCE( excluded.recurring_confirmed_at, local_transactions.recurring_confirmed_at ) END',
   'recurring_confirmation_source':
-      'COALESCE( excluded.recurring_confirmation_source, local_transactions.recurring_confirmation_source )',
+      'CASE WHEN excluded.server_revision IS NOT NULL THEN excluded.recurring_confirmation_source ELSE COALESCE( excluded.recurring_confirmation_source, local_transactions.recurring_confirmation_source ) END',
   'recurrence_rule_json':
       'CASE WHEN excluded.recurrence_rule_json IS NOT NULL THEN excluded.recurrence_rule_json WHEN excluded.is_recurring = 1 THEN local_transactions.recurrence_rule_json ELSE NULL END',
   'client_record_id':
@@ -2973,13 +2974,16 @@ class MonekoDatabase {
         row['sync_status'] == localSyncStatusLocal) {
       return stored;
     }
+    final confirmationSource =
+        entry.recurringConfirmationSource ?? stored.recurringConfirmationSource;
     if (entry.parentRecurringId?.trim().isNotEmpty == true &&
         entry.scheduledOccurrenceDate != null) {
-      return entry;
+      return entry.copyWith(recurringConfirmationSource: confirmationSource);
     }
     return entry.copyWith(
       parentRecurringId: stored.parentRecurringId,
       scheduledOccurrenceDate: stored.scheduledOccurrenceDate,
+      recurringConfirmationSource: confirmationSource,
     );
   }
 
@@ -7834,6 +7838,7 @@ class MonekoDatabase {
     );
   }
 
+  /// [sendAfter]: until then [withdrawMutation] can take it back.
   Future<void> enqueueMutation({
     required String clientMutationId,
     required String entityType,
@@ -7841,6 +7846,7 @@ class MonekoDatabase {
     required String operation,
     required Map<String, dynamic> payload,
     DateTime? createdAt,
+    DateTime? sendAfter,
   }) async {
     _enqueueMutationRow(
       clientMutationId: clientMutationId,
@@ -7849,7 +7855,21 @@ class MonekoDatabase {
       operation: operation,
       payload: payload,
       createdAt: createdAt,
+      sendAfter: sendAfter,
     );
+  }
+
+  /// Takes back a queued change that was never sent. False when it is too
+  /// late for that.
+  Future<bool> withdrawMutation(String clientMutationId) async {
+    _db.execute(
+      '''
+      DELETE FROM local_mutation_outbox
+      WHERE client_mutation_id = ? AND status = ? AND attempt_count = 0
+      ''',
+      [clientMutationId, localMutationStatusQueued],
+    );
+    return _db.updatedRows > 0;
   }
 
   /// Never replace an unresolved completion that the server might have seen.
@@ -10141,6 +10161,7 @@ class MonekoDatabase {
     required String operation,
     required Map<String, dynamic> payload,
     DateTime? createdAt,
+    DateTime? sendAfter,
   }) {
     final actor = activeTransactionOwner;
     if (actor != null &&
@@ -10155,8 +10176,8 @@ class MonekoDatabase {
       '''
       INSERT INTO local_mutation_outbox (
         client_mutation_id, entity_type, entity_id, operation, payload_json,
-        created_at, updated_at, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        created_at, updated_at, status, retry_after
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(client_mutation_id) DO UPDATE SET
         entity_type = excluded.entity_type,
         entity_id = excluded.entity_id,
@@ -10166,7 +10187,7 @@ class MonekoDatabase {
         status = excluded.status,
         attempt_count = 0,
         last_error = NULL,
-        retry_after = NULL
+        retry_after = excluded.retry_after
       ''',
       [
         clientMutationId,
@@ -10177,6 +10198,7 @@ class MonekoDatabase {
         _instant(created),
         _instant(now),
         localMutationStatusQueued,
+        sendAfter == null ? null : _instant(sendAfter),
       ],
     );
   }

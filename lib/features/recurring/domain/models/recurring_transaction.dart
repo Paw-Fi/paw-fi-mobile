@@ -60,8 +60,16 @@ class RecurringTransaction {
   final bool? analyticsCountsTowardIncome;
   final DateTime? serverNextOccurrenceDate;
   final bool? hasHistory;
+
+  /// The server's answer for a series whose history is only payments that
+  /// existed before it: deleting it leaves them. See [isDeletable].
+  final bool? canDelete;
   final int? scheduledElapsed;
   final DateTime? serverLatestActionableOccurrenceDate;
+
+  /// Any other established series is stopped. The server decides on one whose
+  /// history is not known here.
+  bool get isDeletable => hasHistory != true || canDelete == true;
 
   RecurringTransaction({
     required this.id,
@@ -96,6 +104,7 @@ class RecurringTransaction {
     this.analyticsCountsTowardIncome,
     this.serverNextOccurrenceDate,
     this.hasHistory,
+    this.canDelete,
     this.scheduledElapsed,
     this.serverLatestActionableOccurrenceDate,
   });
@@ -219,6 +228,7 @@ class RecurringTransaction {
         json['next_occurrence_date'],
       ),
       hasHistory: json['has_history'] as bool?,
+      canDelete: json['can_delete'] as bool?,
       scheduledElapsed: (json['scheduled_elapsed'] as num?)?.toInt(),
       serverLatestActionableOccurrenceDate: _parseRecurrenceCalendarDate(
         json['latest_actionable_occurrence_date'],
@@ -314,6 +324,7 @@ class RecurringTransaction {
           ? null
           : formatDateOnlyYmd(serverNextOccurrenceDate!),
       if (hasHistory != null) 'has_history': hasHistory,
+      if (canDelete != null) 'can_delete': canDelete,
       if (scheduledElapsed != null) 'scheduled_elapsed': scheduledElapsed,
       'latest_actionable_occurrence_date':
           serverLatestActionableOccurrenceDate == null
@@ -356,6 +367,7 @@ class RecurringTransaction {
     DateTime? serverNextOccurrenceDate,
     DateTime? serverLatestActionableOccurrenceDate,
     bool? hasHistory,
+    bool? canDelete,
     bool clearServerNextOccurrenceDate = false,
     bool clearAccountId = false,
     bool clearServerLatestActionableOccurrenceDate = false,
@@ -398,6 +410,7 @@ class RecurringTransaction {
           ? null
           : serverNextOccurrenceDate ?? this.serverNextOccurrenceDate,
       hasHistory: hasHistory ?? this.hasHistory,
+      canDelete: canDelete ?? this.canDelete,
       scheduledElapsed: scheduledElapsed,
       serverLatestActionableOccurrenceDate:
           clearServerLatestActionableOccurrenceDate

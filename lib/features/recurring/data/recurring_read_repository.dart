@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
+import 'package:moneko/features/recurring/domain/models/recurring_suggestion.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
@@ -62,6 +65,7 @@ class RecurringReadRepository {
   static const _seriesDetailNamespace = 'recurring_series_detail_v1';
   static const _occurrencePageNamespace = 'recurring_occurrence_page_v2';
   static const _occurrenceDetailNamespace = 'recurring_occurrence_detail_v1';
+  static const _suggestionsNamespace = 'recurring_suggestions_v1';
 
   final MonekoDatabase _database;
   final RecurringReadRemoteDataSource _remote;
@@ -359,7 +363,8 @@ class RecurringReadRepository {
     bool isUnmarked(Object? item) =>
         item is Map &&
         recurringIds.contains(item['id']) &&
-        item['has_history'] != true;
+        (item['has_history'] != true || item['can_delete'] == true);
+    const mark = {'has_history': true, 'can_delete': false};
     await _database.rewriteJsonCacheByPrefix(
       namespace: _seriesPageNamespace,
       cacheKeyPrefix: '$userId|',
@@ -370,7 +375,7 @@ class RecurringReadRepository {
           ...page,
           'items': [
             for (final item in items)
-              isUnmarked(item) ? {...item as Map, 'has_history': true} : item,
+              isUnmarked(item) ? {...item as Map, ...mark} : item,
           ],
         };
       },
@@ -378,8 +383,91 @@ class RecurringReadRepository {
     await _database.rewriteJsonCacheByPrefix(
       namespace: _seriesDetailNamespace,
       cacheKeyPrefix: '$userId|',
-      rewrite: (detail) =>
-          isUnmarked(detail) ? {...detail, 'has_history': true} : null,
+      rewrite: (detail) => isUnmarked(detail) ? {...detail, ...mark} : null,
+    );
+  }
+
+  /// The suggestions read last, without the ones dismissed here since.
+  Future<List<RecurringSuggestion>?> readCachedSuggestions(
+    RecurringSuggestionScope scope,
+  ) async {
+    final cached = await _database.getJsonCache(
+      namespace: _suggestionsNamespace,
+      cacheKey: _suggestionsKey(scope),
+    );
+    if (cached == null) return null;
+    final dismissed = <String>{};
+    final accepted = <String>{};
+    for (final row in await _database.getActiveOutboxMutations()) {
+      final answer = RecurringSuggestionAnswer.of(row);
+      if (answer == null || answer.scope != scope) continue;
+      (answer.isAccept ? accepted : dismissed).addAll(answer.transactionIds);
+    }
+    return [
+          for (final item in cached.payload['items'] as List)
+            RecurringSuggestion.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+        ]
+        .where((item) => !item.sharesPayment(dismissed))
+        .map((item) {
+          return item.sharesPayment(accepted) ? item.asPending() : item;
+        })
+        .toList(growable: false);
+  }
+
+  Future<List<RecurringSuggestion>> fetchSuggestions(
+    RecurringSuggestionScope scope,
+  ) async {
+    final requestedAt = DateTime.now().toUtc();
+    final data = _requireMap(
+      await _invokeData(
+        'recurring-read',
+        body: {
+          'operation': 'listSuggestions',
+          'userId': scope.userId,
+          if (scope.householdId != null) 'householdId': scope.householdId,
+        },
+      ),
+    );
+    final key = _suggestionsKey(scope);
+    final cached = await _database.getJsonCache(
+      namespace: _suggestionsNamespace,
+      cacheKey: key,
+    );
+    // An answer given while this was on its way may not be in it.
+    if (cached == null || cached.cachedAt.isBefore(requestedAt)) {
+      await _database.upsertJsonCache(
+        namespace: _suggestionsNamespace,
+        cacheKey: key,
+        payload: data,
+        cachedAt: requestedAt,
+      );
+    }
+    return (await readCachedSuggestions(scope))!;
+  }
+
+  /// The server settled the user's answer: the suggestion is gone.
+  Future<void> removeSuggestion(RecurringSuggestionAnswer answer) async {
+    final key = _suggestionsKey(answer.scope);
+    final cached = await _database.getJsonCache(
+      namespace: _suggestionsNamespace,
+      cacheKey: key,
+    );
+    if (cached == null) return;
+    await _database.upsertJsonCache(
+      namespace: _suggestionsNamespace,
+      cacheKey: key,
+      payload: {
+        ...cached.payload,
+        'items': [
+          for (final item in cached.payload['items'] as List)
+            if (!(item['transaction_ids'] as List).any(
+              answer.transactionIds.contains,
+            ))
+              item,
+        ],
+      },
     );
   }
 
@@ -442,6 +530,7 @@ class RecurringReadRepository {
       final transaction = _recurringTransactionFromEntry(
         entry,
         hasHistory: previous?.transaction.hasHistory == true ? true : null,
+        canDelete: previous?.transaction.canDelete,
       );
       final sameRule = mapEquals(
         previous?.transaction.recurrenceRule?.toJson(),
@@ -479,6 +568,7 @@ class RecurringReadRepository {
   RecurringTransaction _recurringTransactionFromEntry(
     ExpenseEntry entry, {
     bool? hasHistory,
+    bool? canDelete,
   }) {
     final rawRule = entry.recurrenceRuleJson;
     return RecurringTransaction(
@@ -510,6 +600,7 @@ class RecurringReadRepository {
       analyticsSpendingMultiplier: entry.analyticsSpendingMultiplier,
       analyticsCountsTowardIncome: entry.analyticsCountsTowardIncome,
       hasHistory: hasHistory,
+      canDelete: canDelete,
     );
   }
 
@@ -530,6 +621,9 @@ class RecurringReadRepository {
     scope.normalizedCurrencies.join(','),
   ].join('|');
 
+  String _suggestionsKey(RecurringSuggestionScope scope) =>
+      '${scope.userId}|${scope.householdId ?? 'personal'}';
+
   String _seriesPageKey(
     RecurringReadScope scope,
     RecurringSeriesCursor? cursor,
@@ -544,4 +638,55 @@ class RecurringReadRepository {
     int limit,
   ) =>
       '$userId|$recurringId|${beforeScheduledDate == null ? 'first' : formatDateOnlyYmd(beforeScheduledDate)}|$limit';
+}
+
+/// The user's answer to a suggestion while it is queued.
+@immutable
+class RecurringSuggestionAnswer {
+  const RecurringSuggestionAnswer({
+    required this.scope,
+    required this.isAccept,
+    required this.transactionIds,
+  });
+
+  final RecurringSuggestionScope scope;
+  final bool isAccept;
+  final Set<String> transactionIds;
+
+  /// The answer a queued command carries, or null for any other one.
+  static RecurringSuggestionAnswer? of(LocalMutationOutboxData mutation) {
+    if (mutation.entityType != 'recurring_occurrence' ||
+        mutation.operation != 'invoke_function') {
+      return null;
+    }
+    return switch (jsonDecode(mutation.payloadJson)) {
+      {
+        'userId': final String userId,
+        'householdId': final String? householdId,
+        'requestBody': {
+          'operation':
+              final String operation &&
+              ('acceptSuggestion' || 'dismissSuggestion'),
+          'transactionIds': final List<dynamic> transactionIds,
+        },
+      } =>
+        RecurringSuggestionAnswer(
+          scope: (userId: userId, householdId: householdId),
+          isAccept: operation == 'acceptSuggestion',
+          transactionIds: Set<String>.from(transactionIds),
+        ),
+      _ => null,
+    };
+  }
+
+  Map<String, dynamic> toPayload() => {
+    'userId': scope.userId,
+    'householdId': scope.householdId,
+    'functionName': 'recurring-lifecycle',
+    'requestBody': {
+      'operation': isAccept ? 'acceptSuggestion' : 'dismissSuggestion',
+      if (scope.householdId != null) 'householdId': scope.householdId,
+      'transactionIds': transactionIds.toList(),
+    },
+  };
 }

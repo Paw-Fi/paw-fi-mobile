@@ -17,6 +17,8 @@ import 'package:moneko/features/wallets/presentation/providers/wallets_cache_sto
 /// that together with the delete, so the app only shows it: no undo is sent.
 /// The slots travel in the delete's payload ([payloadFields]) and stay open for
 /// as long as the delete is queued ([MonekoDatabase.reopenedRecurringSlots]).
+/// The date of a payment recorded before its series was never due and opens no
+/// slot ([ExpenseEntry.isLinkedToRecurring]).
 class RecurringPaymentDeletion {
   const RecurringPaymentDeletion._(this._payments);
 
@@ -56,7 +58,7 @@ class RecurringPaymentDeletion {
     if (_payments.isNotEmpty)
       localReopenedRecurringSlotsField: [
         for (final payment in _payments)
-          if (payment.skipped == null)
+          if (payment.skipped == null && !payment.entry.isLinkedToRecurring)
             LocalReopenedRecurringSlot(
               recurringId: payment.entry.parentRecurringId!.trim(),
               date: payment.entry.scheduledOccurrenceDate!,

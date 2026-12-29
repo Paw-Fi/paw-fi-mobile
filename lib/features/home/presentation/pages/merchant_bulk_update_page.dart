@@ -92,7 +92,9 @@ List<_BulkUpdateGroup> _groupEntriesForBulkUpdate(
 ) {
   final grouped = <String, List<ExpenseEntry>>{};
   for (final entry in entries) {
-    final recurringId = entry.parentRecurringId?.trim();
+    // A linked payment keeps its own merchant.
+    final recurringId =
+        entry.isLinkedToRecurring ? null : entry.parentRecurringId?.trim();
     final selectionId =
         recurringId == null || recurringId.isEmpty ? entry.id : recurringId;
     grouped.putIfAbsent(selectionId, () => <ExpenseEntry>[]).add(entry);
@@ -260,7 +262,9 @@ class _MerchantBulkUpdatePageState
     final entries = feedState.items
         .where((entry) => entry.id != widget.excludedTransactionId)
         .where((entry) => isServerBackedMerchantBulkEntryId(entry.id))
-        .where((entry) => entry.parentRecurringId == null && !entry.isRecurring)
+        .where((entry) =>
+            (entry.parentRecurringId == null || entry.isLinkedToRecurring) &&
+            !entry.isRecurring)
         .followedBy(
           (recurringState.data.valueOrNull ?? const <RecurringTransaction>[])
               .where((transaction) {

@@ -64,6 +64,11 @@ const transactionEditKeptNewerFeature = 'transaction_edit_kept_newer';
 /// refused (its month has ended, or rollover is off).
 const pocketCarryNotSavedFeature = 'pocket_carry_not_saved';
 
+/// An accepted suggestion had nothing to accept any more: its payments
+/// changed, or it was dismissed on another device. A notice, not a failure:
+/// nothing was changed.
+const recurringSuggestionGoneFeature = 'recurring_suggestion_gone';
+
 /// A reviewed import was saved; its [AppMutationErrorEvent.message] rows were
 /// already stored, as the import screen reports them.
 const importDuplicatesSkippedFeature = 'import_duplicates_skipped';
@@ -132,6 +137,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
       }
       if (next.feature == householdSettlementHeldFeature) {
         AppToast.warning(context, l10n.heldSettlementReasonFor(next.code));
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.feature == recurringSuggestionGoneFeature) {
+        AppToast.warning(context, l10n.recurringSuggestionGone);
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }

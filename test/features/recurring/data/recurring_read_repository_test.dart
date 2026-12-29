@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/recurring/data/recurring_read_repository.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
+import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
@@ -264,6 +265,46 @@ void main() {
     // A pending edit must not offer Delete for an established series.
     expect(cached?.items.single.transaction.description, 'Local edit');
     expect(cached?.items.single.transaction.hasHistory, isTrue);
+  });
+
+  test('a series with only earlier payments stays deletable while edited, until '
+      'the server refuses', () async {
+    remote.responses['recurring-read:listSeries'] = {
+      'success': true,
+      'data': {
+        'items': [
+          {..._seriesSummaryJson, 'has_history': true, 'can_delete': true},
+        ],
+        'has_more': false,
+        'next_cursor': null,
+      },
+    };
+    const scope = RecurringReadScope(
+      userId: _userId,
+      householdId: null,
+      currencies: ['USD'],
+    );
+    await repository.fetchSeriesPage(scope: scope);
+    await database.writeOptimisticTransactionUpdate(
+      originalEntry: _recurringEntry('Music'),
+      updatedEntry: _recurringEntry('Local edit'),
+      clientMutationId: 'update-recurring-linked',
+      payload: const {'functionName': 'update-expense'},
+    );
+    Future<RecurringTransaction> cached() async =>
+        (await repository.readCachedSeriesPage(scope: scope))!
+            .items
+            .single
+            .transaction;
+
+    expect((await cached()).description, 'Local edit');
+    expect((await cached()).isDeletable, isTrue);
+
+    await repository.markSeriesHasHistory(
+      userId: _userId,
+      recurringIds: {_seriesId},
+    );
+    expect((await cached()).isDeletable, isFalse);
   });
 
   group('a history refusal never replaces a newer cached page', () {

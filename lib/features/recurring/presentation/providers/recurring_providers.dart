@@ -646,6 +646,9 @@ class RecurringOccurrenceTimelineItem {
   bool get isSkipped => status == 'skipped';
   bool get isImported => confirmationSource == 'legacy_migration';
 
+  /// See [ExpenseEntry.isLinkedToRecurring].
+  bool get isLinked => confirmationSource == 'linked';
+
   factory RecurringOccurrenceTimelineItem.fromPersistedJson(
     Map<String, dynamic> json,
   ) {
@@ -2298,6 +2301,7 @@ class RecurringTransactionsNotifier
                 ...item,
                 if (extra is Map) ...{
                   'has_history': extra['has_history'],
+                  'can_delete': extra['can_delete'],
                   'scheduled_elapsed': extra['scheduled_elapsed'],
                 },
                 if (terms is List && rule is Map<String, dynamic>)
@@ -2525,6 +2529,7 @@ class RecurringTransactionsNotifier
     }
     MonekoDatabase? localDatabase;
     List<ExpenseEntry> deletedEntries = const <ExpenseEntry>[];
+    var keepsPayments = false;
     final mutationMetadata = buildTransactionMutationMetadataForRecord(
       clientRecordId: transactionId,
       operation: 'delete_recurring_transaction',
@@ -2551,9 +2556,14 @@ class RecurringTransactionsNotifier
               householdId: target.householdId,
               parentRecurringId: transactionId,
             );
+        keepsPayments = materializedOccurrences.any(
+          (payment) => payment.isLinkedToRecurring,
+        );
         deletedEntries = [
           _expenseEntryFromRecurringTransaction(target, userId),
-          ...materializedOccurrences,
+          ...materializedOccurrences.where(
+            (payment) => !payment.isLinkedToRecurring,
+          ),
         ];
         lazyOptimisticHandle = ref
             .read(recurringSeriesOptimisticProvider.notifier)
@@ -2631,6 +2641,8 @@ class RecurringTransactionsNotifier
         // Keep other tabs (pockets) in sync with the
         // underlying `expenses` table mutation.
         ref.invalidate(pocketsProvider);
+        // Their link to the series is gone too.
+        if (keepsPayments) unawaited(ref.read(serverSavedRowsPullProvider)());
 
         return const DeleteRecurringResult.success();
       }

@@ -12,13 +12,16 @@ import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_page_command_provider.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_suggestions_provider.dart';
 import 'package:moneko/features/recurring/presentation/widgets/recurring_series_group_sliver.dart';
 import 'package:moneko/features/recurring/presentation/widgets/recurring_monthly_breakdown_sheet.dart';
+import 'package:moneko/features/recurring/presentation/widgets/recurring_suggestion_cards.dart';
 import 'package:moneko/features/recurring/presentation/widgets/recurring_transaction_card.dart';
 import 'package:moneko/features/recurring/presentation/widgets/add_recurring_sheet.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
+import 'package:moneko/features/recurring/domain/models/recurring_suggestion.dart';
 import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 import 'package:moneko/features/recurring/domain/recurring_month_summary.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
@@ -72,6 +75,11 @@ class _RecurringTransactionsPageState
 
   /// Force refresh (used by pull-to-refresh)
   Future<void> _refresh(RecurringSeriesPageQuery query) async {
+    unawaited(
+      ref
+          .read(recurringSuggestionsProvider(_suggestionScope(query)).notifier)
+          .refresh(),
+    );
     final pushQuery = _pushQuery(
       ref.read(recurringPushVisitProvider),
       query.scope,
@@ -82,6 +90,9 @@ class _RecurringTransactionsPageState
         ref.read(recurringSeriesPageProvider(pushQuery).notifier).refresh(),
     ]);
   }
+
+  RecurringSuggestionScope _suggestionScope(RecurringSeriesPageQuery query) =>
+      (userId: query.scope.userId, householdId: query.scope.householdId);
 
   /// Every series in the currencies of the push that opened this list, or null
   /// when none did.
@@ -258,6 +269,13 @@ class _RecurringTransactionsPageState
       for (final item in unlisted)
         if (due.contains(item.transaction.id)) item,
     ];
+    if (!preview.isActive && user != null) {
+      // Read together with the series, not after them.
+      ref.listen(
+        recurringSuggestionsProvider(_suggestionScope(seriesQuery)),
+        (_, _) {},
+      );
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -602,8 +620,22 @@ class _RecurringTransactionsPageState
     required DateTime userNow,
     required RecurringSeriesPageQuery seriesQuery,
   }) {
+    Widget buildSuggestions({double topMargin = 0}) => SliverToBoxAdapter(
+      // The group above it comes and goes.
+      key: const ValueKey('recurring-suggestions'),
+      child: ref.read(previewModeProvider).isActive
+          ? null
+          : RecurringSuggestionCards(
+              scope: _suggestionScope(seriesQuery),
+              classification: classification,
+              currencies: seriesQuery.scope.normalizedCurrencies,
+              topMargin: topMargin,
+            ),
+    );
+
     if (!isLoading && summaries.isEmpty && pushPayments.isEmpty) {
       return [
+        buildSuggestions(),
         SliverFillRemaining(
           hasScrollBody: false,
           child: Center(
@@ -767,6 +799,11 @@ class _RecurringTransactionsPageState
     addGroupSection(
       title: context.l10n.needsAttention,
       groupTransactions: groups.needsAttention,
+    );
+
+    // What is late comes before what could be set up.
+    slivers.add(
+      buildSuggestions(topMargin: groups.needsAttention.isEmpty ? 0 : 16),
     );
 
     addGroupSection(

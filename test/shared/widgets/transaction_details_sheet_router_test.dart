@@ -9,6 +9,7 @@ import 'package:moneko/features/recurring/data/recurring_read_repository.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/shared/widgets/transaction_details_sheet_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 
@@ -44,6 +45,7 @@ void main() {
     WidgetTester tester,
     ExpenseEntry expense, {
     Map<String, RecurringTransaction> recurringTransactionsById = const {},
+    RecurringOccurrenceTimelineItem? recurringOccurrence,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -63,6 +65,10 @@ void main() {
                   context,
                   expense: expense,
                   recurringTransactionsById: recurringTransactionsById,
+                  recurringOccurrence: recurringOccurrence,
+                  recurringIdForOccurrence: recurringOccurrence == null
+                      ? null
+                      : _recurringId,
                 ),
                 child: const Text('open'),
               ),
@@ -230,6 +236,59 @@ void main() {
       expect(find.text(_couldNotOpen), findsNothing);
     },
   );
+
+  // Paid before the series existed: an ordinary transaction, whether the row
+  // or only the ledger says so.
+  for (final (source, opensAs, opensAsFromLedger) in [
+    (
+      'user',
+      TransactionDetailsSheetKind.confirmRecurringOccurrence,
+      TransactionDetailsSheetKind.recurringOccurrence,
+    ),
+    (
+      'linked',
+      TransactionDetailsSheetKind.transaction,
+      TransactionDetailsSheetKind.transaction,
+    ),
+  ]) {
+    testWidgets('a $source payment opens as ${opensAs.name}', (tester) async {
+      final date = DateTime(2026, 2, 15);
+      final row = ExpenseEntry(
+        id: '66666666-6666-4666-8666-666666666666',
+        userId: _signedInUserId,
+        date: date,
+        amountCents: 2500,
+        currency: 'USD',
+        type: 'expense',
+        category: 'Subscriptions',
+        createdAt: date,
+      );
+      final templates = {_recurringId: _template()};
+      await route(
+        tester,
+        row.copyWith(
+          parentRecurringId: _recurringId,
+          scheduledOccurrenceDate: date,
+          recurringConfirmationSource: source,
+        ),
+        recurringTransactionsById: templates,
+      );
+      await route(
+        tester,
+        row,
+        recurringTransactionsById: templates,
+        recurringOccurrence: RecurringOccurrenceTimelineItem(
+          actualTransactionId: row.id,
+          actualTransaction: row,
+          scheduledOccurrenceDate: date,
+          status: 'confirmed',
+          confirmationSource: source,
+        ),
+      );
+
+      expect(opened.map((entry) => entry.$1), [opensAs, opensAsFromLedger]);
+    });
+  }
 
   testWidgets('an ordinary row still opens the transaction sheet', (
     tester,

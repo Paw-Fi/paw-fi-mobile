@@ -104,6 +104,54 @@ void main() {
     expect(find.text('Not synced'), findsOneWidget);
   });
 
+  testWidgets('only a series without history of its own offers Delete', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        ..._sessionOverrides,
+        recurringOccurrenceMaterializedProvider.overrideWith(
+          (ref, query) async => false,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      _harness(
+        container,
+        RecurringSeriesGroupSliver(
+          summaries: [
+            for (final (index, (hasHistory, canDelete)) in [
+              (false, true),
+              (true, false),
+              // Its history is only payments that existed before it.
+              (true, true),
+            ].indexed)
+              RecurringSeriesSummary(
+                transaction: _summary(index).transaction.copyWith(
+                  hasHistory: hasHistory,
+                  canDelete: canDelete,
+                ),
+                nextOccurrenceDate: _date,
+                latestActionableOccurrenceDate: null,
+              ),
+          ],
+          showCurrencyFlag: false,
+          onTransactionDelete: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<RecurringTransactionCard>(
+            find.byType(RecurringTransactionCard),
+          )
+          .map((card) => card.onDelete != null),
+      [true, false, true],
+    );
+  });
+
   testWidgets('150 series build and read only rows in the viewport cache', (
     tester,
   ) async {

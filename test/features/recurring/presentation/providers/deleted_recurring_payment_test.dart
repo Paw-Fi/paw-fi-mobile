@@ -49,12 +49,14 @@ void main() {
   var online = false;
   var refuse = false;
   var skippedFirst = false;
+  var source = 'user';
   // What the server answers a change of a recorded payment, and lists as
   // stored rows.
   (int, Map<String, dynamic>)? occurrenceReply;
   List<Map<String, dynamic>>? stored = [];
   Future<void> Function()? beforeReply;
   List<Map<String, dynamic>>? seriesRows;
+  var lifecycleContext = <String, dynamic>{};
 
   Map<String, dynamic> seriesJson(String id, {bool excluded = true}) => {
     'id': id,
@@ -98,7 +100,7 @@ void main() {
     'recurring_id': series,
     'scheduled_occurrence_date': dueKey,
     'status': 'confirmed',
-    'confirmation_source': 'user',
+    'confirmation_source': source,
     'actual_transaction_id': payment,
     'paid_date': dueKey,
     'amount_cents': 1000,
@@ -123,6 +125,7 @@ void main() {
         createdAt: DateTime.utc(2026, 1, 1),
         parentRecurringId: series,
         scheduledOccurrenceDate: due,
+        recurringConfirmationSource: source == 'user' ? null : source,
       );
 
   http.Response reply(http.Request request, int status, Object body) =>
@@ -173,7 +176,7 @@ void main() {
           return reply(request, 200, rows);
         }
         if (function == 'list_recurring_series_lifecycle_context_v1') {
-          return reply(request, 200, const <String, dynamic>{});
+          return reply(request, 200, lifecycleContext);
         }
         return reply(request, 503, {'error': 'unavailable'});
       }),
@@ -226,6 +229,7 @@ void main() {
     occurrenceReply = null;
     beforeReply = null;
     seriesRows = null;
+    lifecycleContext = {};
     stored = [payment().toJson()];
     db = MonekoDatabase.inMemory();
     addTearDown(db.close);
@@ -416,7 +420,10 @@ void main() {
     expect(summary(series).actionableCount, 1);
   }
 
-  setUp(() => skippedFirst = false);
+  setUp(() {
+    skippedFirst = false;
+    source = 'user';
+  });
 
   test('deleted offline: the payment is due again at once', () async {
     await start();
@@ -478,6 +485,24 @@ void main() {
     expect(forecast(), isEmpty);
     expect(summary().latestActionableOccurrenceDate, isNull);
     expect(history(), ['skipped']);
+  });
+
+  test('a payment made before its series leaves nothing due', () async {
+    source = 'linked';
+    await start();
+    await delete([payment()]);
+    expect(forecast(), isEmpty);
+    expect(summary().latestActionableOccurrenceDate, isNull);
+    expect(summary().actionableCount, 0);
+    expect(history(), isEmpty);
+    expect(await db.getTransactionByIdOrClientRecordId(_payment), isNull);
+
+    online = true;
+    refuse = true;
+    await drain();
+    expectPaid();
+    final restored = await db.getTransactionByIdOrClientRecordId(_payment);
+    expect(restored?.isLinkedToRecurring, isTrue);
   });
 
   test('a refused delete puts the exact paid state back', () async {
@@ -1294,6 +1319,22 @@ void main() {
     expect(ready.map((item) => item.operation), ['delete_transaction']);
   });
 
+  test('from such a list, a payment made before its series leaves nothing due '
+      'either', () async {
+    source = 'linked';
+    await start();
+    await delete([
+      ExpenseEntry.fromJson(
+        payment().toJson()
+          ..remove('parent_recurring_id')
+          ..remove('scheduled_occurrence_date')
+          ..remove('recurring_confirmation_source'),
+      ),
+    ]);
+    expect(forecast(), isEmpty);
+    expect(summary().actionableCount, 0);
+  });
+
   test('refused from such a list, the row keeps its series link', () async {
     await start();
     online = true;
@@ -1307,6 +1348,28 @@ void main() {
     final row = await db.getTransactionByIdOrClientRecordId(_payment);
     expect(row?.scheduledOccurrenceDate, due);
     expectPaid();
+  });
+
+  test('the server says whether a series with history can be deleted', () async {
+    await start();
+    online = true;
+    seriesRows = [seriesJson(_series)];
+    for (final canDelete in [true, false]) {
+      lifecycleContext = {
+        _series: {'has_history': true, 'can_delete': canDelete},
+      };
+      await container
+          .read(recurringTransactionsProvider(null).notifier)
+          .loadRecurringTransactions('owner');
+      await settle();
+      final series = container
+          .read(recurringTransactionsProvider(null))
+          .data
+          .requireValue
+          .single;
+      expect(series.hasHistory, isTrue);
+      expect(series.isDeletable, canDelete);
+    }
   });
 
   test('a series answer read before the delete landed keeps it due', () async {

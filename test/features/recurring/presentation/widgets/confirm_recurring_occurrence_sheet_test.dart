@@ -201,6 +201,66 @@ void main() {
     });
   }
 
+  for (final (source, canUndo) in [('user', true), ('linked', false)]) {
+    testWidgets(
+        '"Unconfirm payment" is ${canUndo ? '' : 'not '}offered for a $source '
+        'payment', (tester) async {
+      final day = DateTime(2026, 7, 1);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          walletsByCurrencyProvider.overrideWith((ref, query) async => []),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: FilledButton(
+                onPressed: () => showConfirmRecurringOccurrenceSheet(
+                  context: context,
+                  recurringTransaction: RecurringTransaction(
+                    id: 'recurring-id',
+                    date: day,
+                    category: 'housing',
+                    amount: 100,
+                    currency: 'USD',
+                    ownerType: 'me',
+                    privacyScope: 'full',
+                    type: 'expense',
+                    attachments: const [],
+                    createdAt: day,
+                  ),
+                  scheduledOccurrenceDate: day,
+                  existingOccurrence: RecurringOccurrenceTimelineItem(
+                    scheduledOccurrenceDate: day,
+                    status: 'confirmed',
+                    confirmationSource: source,
+                    amountCents: 10000,
+                    actualTransaction: ExpenseEntry(
+                      id: 'actual-id',
+                      date: day,
+                      amountCents: 10000,
+                      currency: 'USD',
+                      createdAt: day,
+                    ),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Unconfirm payment'),
+        canUndo ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
   testWidgets('an untouched paid date follows the profile zone that loads',
       (tester) async {
     final zone = StateProvider<String?>((ref) => null);

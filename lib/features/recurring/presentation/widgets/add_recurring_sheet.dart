@@ -3044,7 +3044,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                               const SizedBox(height: 12),
                             ],
                             // An established schedule is stopped; deletion is
-                            // only for a schedule without history.
+                            // only for one without history of its own.
                             if (canManageSchedule &&
                                 existingTransaction!.hasHistory != false &&
                                 existingTransaction!.isActive)
@@ -3055,7 +3055,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                                     : handleStop,
                                 child: Text(context.l10n.recurringStopSchedule),
                               ),
-                            if (existingTransaction!.hasHistory != true &&
+                            if (existingTransaction!.isDeletable &&
                                 !managementRefused) ...[
                               const SizedBox(height: 12),
                               DestructiveAdaptiveButton(

@@ -2276,6 +2276,27 @@ void main() {
     expect(saveNotifier().lastUpdateArgs?['accountId'], 'w_personal');
   });
 
+  for (final (hasHistory, canDelete, offersDelete) in [
+    (false, true, true),
+    (true, false, false),
+    // Its history is only payments that existed before it.
+    (true, true, true),
+  ]) {
+    testWidgets('a series with history=$hasHistory, deletable=$canDelete can '
+        '${offersDelete ? '' : 'not '}be deleted', (tester) async {
+      await pumpPersonalEditor(
+        tester,
+        _recurringExpense(
+          id: 'exp_history',
+        ).copyWith(hasHistory: hasHistory, canDelete: canDelete),
+      );
+      expect(
+        find.text('Delete Recurring Transaction', skipOffstage: false),
+        offersDelete ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
   testWidgets('a series saved while the wallets are unavailable keeps its '
       'wallet', (tester) async {
     final saveNotifier = await pumpPersonalEditor(

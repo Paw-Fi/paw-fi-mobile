@@ -152,7 +152,7 @@ class _RecurringSeriesRow extends ConsumerWidget {
           : () => onTransactionTap!(transaction),
       onDelete:
           onTransactionDelete == null ||
-              transaction.hasHistory == true ||
+              !transaction.isDeletable ||
               pending ||
               managementRefused
           ? null

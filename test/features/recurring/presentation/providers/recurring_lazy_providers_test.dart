@@ -287,7 +287,9 @@ void main() {
     final notifier = RecurringSeriesOptimisticNotifier();
     final base = [
       RecurringSeriesSummary(
-        transaction: _transaction('Original').copyWith(hasHistory: true),
+        transaction: _transaction(
+          'Original',
+        ).copyWith(hasHistory: true, canDelete: true),
         nextOccurrenceDate: DateTime(2026, 8, 15),
         latestActionableOccurrenceDate: null,
       ),
@@ -298,6 +300,7 @@ void main() {
     final applied = notifier.apply(_scope, base).single.transaction;
     expect(applied.description, 'Edited');
     expect(applied.hasHistory, isTrue);
+    expect(applied.canDelete, isTrue);
   });
 
   test('series overlay applies a current-month confirmation delta', () {

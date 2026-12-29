@@ -51,10 +51,10 @@ class _LoadedMembersNotifier extends HouseholdMembersNotifier {
   }
 }
 
-class _OneRowFeedService extends EmptyTransactionsFeedService {
-  const _OneRowFeedService(this.row);
+class _FeedService extends EmptyTransactionsFeedService {
+  const _FeedService(this.rows);
 
-  final ExpenseEntry row;
+  final List<ExpenseEntry> rows;
 
   @override
   Future<TransactionsFeedPageResult> fetchPage(
@@ -62,7 +62,7 @@ class _OneRowFeedService extends EmptyTransactionsFeedService {
     TransactionsFeedCursor? cursor,
   }) async {
     return TransactionsFeedPageResult(
-      items: [row],
+      items: rows,
       hasMore: false,
       nextCursor: null,
     );
@@ -70,9 +70,20 @@ class _OneRowFeedService extends EmptyTransactionsFeedService {
 }
 
 void main() {
-  testWidgets('a refused bulk merchant change says why and stays open', (
-    tester,
-  ) async {
+  final row = ExpenseEntry(
+    id: '11111111-1111-4111-8111-111111111111',
+    userId: 'creator',
+    householdId: _space,
+    date: DateTime(2026, 5, 7),
+    amountCents: 1200,
+    currency: 'EUR',
+    category: 'food',
+    merchant: 'Bäckerei',
+    createdAt: DateTime(2026, 5, 7, 10),
+    type: 'expense',
+  );
+
+  Future<void> pump(WidgetTester tester, List<ExpenseEntry> rows) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final database = MonekoDatabase.inMemory();
@@ -87,22 +98,7 @@ void main() {
           householdMembersProvider.overrideWith(
             (ref, householdId) => _LoadedMembersNotifier(householdId),
           ),
-          transactionsFeedServiceProvider.overrideWithValue(
-            _OneRowFeedService(
-              ExpenseEntry(
-                id: '11111111-1111-4111-8111-111111111111',
-                userId: 'creator',
-                householdId: _space,
-                date: DateTime(2026, 5, 7),
-                amountCents: 1200,
-                currency: 'EUR',
-                category: 'food',
-                merchant: 'Bäckerei',
-                createdAt: DateTime(2026, 5, 7, 10),
-                type: 'expense',
-              ),
-            ),
-          ),
+          transactionsFeedServiceProvider.overrideWithValue(_FeedService(rows)),
         ],
         child: const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -120,6 +116,35 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('a payment made before its series is listed by itself', (
+    tester,
+  ) async {
+    ExpenseEntry payment(String id, String merchant, String source) =>
+        row.copyWith(
+          id: id,
+          merchant: merchant,
+          parentRecurringId: '44444444-4444-4444-8444-444444444444',
+          scheduledOccurrenceDate: row.date,
+          recurringConfirmationSource: source,
+        );
+    await pump(tester, [
+      payment('22222222-2222-4222-8222-222222222222', 'Linked', 'linked'),
+      payment('33333333-3333-4333-8333-333333333333', 'Confirmed', 'user'),
+      payment('55555555-5555-4555-8555-555555555555', 'Linked too', 'linked'),
+    ]);
+
+    expect(find.text('Linked'), findsOneWidget);
+    expect(find.text('Linked too'), findsOneWidget);
+    // Changed with its series.
+    expect(find.text('Confirmed'), findsNothing);
+  });
+
+  testWidgets('a refused bulk merchant change says why and stays open', (
+    tester,
+  ) async {
+    await pump(tester, [row]);
 
     await tester.tap(find.text('Bäckerei'));
     await tester.pumpAndSettle();

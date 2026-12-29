@@ -345,7 +345,10 @@ class RecurringSeriesOptimisticNotifier
         final overlay =
             transaction.hasHistory == null &&
                 previous?.transaction.hasHistory == true
-            ? transaction.copyWith(hasHistory: true)
+            ? transaction.copyWith(
+                hasHistory: true,
+                canDelete: previous!.transaction.canDelete,
+              )
             : transaction;
         byId[transaction.id] = RecurringSeriesSummary(
           transaction: overlay,
