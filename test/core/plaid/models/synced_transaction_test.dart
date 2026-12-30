@@ -67,30 +67,23 @@ void main() {
       expect(synced.recurrenceRule, null);
     });
 
-    test('blocks completion for classification and transfer review', () {
-      final expense = ExpenseEntry(
-        id: 'txn_123',
-        date: DateTime(2024, 1, 15),
-        amountCents: 5000,
-        createdAt: DateTime(2024, 1, 15),
-      );
-      final needsReview = SyncedTransaction(
-        expense: expense,
-        isRecurring: false,
-        recurrenceRule: null,
-        classificationReviewState: 'needs_review',
-      );
-      final reviewed = SyncedTransaction(
-        expense: expense,
-        isRecurring: false,
-        recurrenceRule: null,
-      );
+    test('asks only about a payment the server marked for review', () {
+      SyncedTransaction inState(String state) => SyncedTransaction(
+            expense: ExpenseEntry(
+              id: 'txn_123',
+              date: DateTime(2024, 1, 15),
+              amountCents: 5000,
+              createdAt: DateTime(2024, 1, 15),
+            ),
+            isRecurring: false,
+            recurrenceRule: null,
+            classificationReviewState: state,
+          );
 
-      expect(hasUnresolvedPlaidReview([needsReview], const {}), true);
-      expect(hasUnresolvedPlaidReview([reviewed], const {'txn_123'}), true);
-      expect(
-          hasUnresolvedPlaidReview([reviewed], const {'unloaded_txn'}), true);
-      expect(hasUnresolvedPlaidReview([reviewed], const {}), false);
+      expect(inState('needs_review').needsClassificationReview, true);
+      expect(inState('not_required').needsClassificationReview, false);
+      expect(inState('user_override').needsClassificationReview, false);
+      expect(inState('provider_restored').needsClassificationReview, false);
     });
   });
 

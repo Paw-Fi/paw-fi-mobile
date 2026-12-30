@@ -7,8 +7,11 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/ui/widgets/custom_text_field.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_snapshot_math.dart';
 import 'package:moneko/features/wallets/presentation/widgets/wallet_icon_resolver.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/currency_display_names.dart';
@@ -61,6 +64,78 @@ Future<CreateEditWalletResult?> showCreateEditWalletSheet(
   );
   sheet.whenComplete(confirmController.dispose);
   return sheet;
+}
+
+/// Lets the user change [wallet]. It shows the change at once, and takes it
+/// back when the server refuses it.
+Future<void> editWallet(
+  BuildContext context,
+  WidgetRef ref,
+  WalletEntity wallet,
+) async {
+  final actions = ref.read(walletActionsProvider);
+  final result = await showCreateEditWalletSheet(context, initial: wallet);
+  if (result == null || !context.mounted) return;
+
+  actions.setOptimisticWallet(
+    WalletEntity(
+      id: wallet.id,
+      userId: wallet.userId,
+      householdId: wallet.householdId,
+      name: result.name,
+      icon: result.icon,
+      color: result.color,
+      logoUrl: result.logoUrl,
+      currency: wallet.currency,
+      openingBalanceCents: result.openingBalanceCents,
+      goalAmountCents: result.goalAmountCents,
+      isDefault: result.isDefault,
+      isSystem: wallet.isSystem,
+      isArchived: wallet.isArchived,
+      currentBalanceCents: retargetWalletBalanceForOpeningChange(
+        previousOpeningBalanceCents: wallet.openingBalanceCents,
+        nextOpeningBalanceCents: result.openingBalanceCents,
+        currentBalanceCents: wallet.currentBalanceCents,
+      ),
+      hasProviderBalance: wallet.hasProviderBalance,
+      linkedBankAccountId: wallet.linkedBankAccountId,
+      excludeFromAnalytics: result.excludeFromAnalytics,
+    ),
+  );
+
+  try {
+    await actions.updateAccount(
+      walletId: wallet.id,
+      name: result.name,
+      icon: result.icon,
+      color: result.color,
+      logoUrl: result.logoUrl,
+      // Only a logo the user changed: the server accepts only logos under
+      // the caller's own folder, and a Space wallet's logo may have been
+      // uploaded by another member. An omitted logo is kept as stored.
+      includeLogoUrl: result.logoUrl != wallet.logoUrl,
+      // A balance change made elsewhere moves the opening balance on the
+      // server: sent back unchanged, the one shown here would undo it.
+      openingBalanceCents:
+          result.openingBalanceCents == wallet.openingBalanceCents
+              ? null
+              : result.openingBalanceCents,
+      goalAmountCents: result.goalAmountCents,
+      includeGoalAmount: true,
+      isDefault: result.isDefault,
+      excludeFromAnalytics: result.excludeFromAnalytics,
+      invalidate: false,
+    );
+    if (context.mounted) {
+      AppToast.success(context, context.l10n.walletUpdatedSuccessfully);
+    }
+    actions.refreshAccountData();
+  } catch (error) {
+    actions.clearOptimisticWallet(wallet.id);
+    if (context.mounted) {
+      AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+    }
+  }
 }
 
 class _CreateEditWalletSheet extends HookConsumerWidget {

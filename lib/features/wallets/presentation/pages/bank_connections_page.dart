@@ -10,6 +10,7 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/error_handler.dart';
+import 'package:moneko/features/bank_payments/presentation/widgets/bank_payments_to_check.dart';
 import 'package:moneko/features/home/presentation/models/bank_account.dart';
 import 'package:moneko/features/home/presentation/models/bank_connection.dart';
 import 'package:moneko/features/home/presentation/state/bank_accounts_provider.dart';
@@ -19,6 +20,7 @@ import 'package:moneko/features/wallets/presentation/widgets/wallet_icon_resolve
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/features/wallets/presentation/utils/bank_refresh_refusal.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 /// Wallet-independent recovery and management surface for Plaid connections.
 ///
@@ -144,6 +146,7 @@ class _ConnectionContent extends StatelessWidget {
               message: errorMessage!,
             ),
           ],
+          const BankPaymentsToCheckCard(margin: EdgeInsets.only(top: 8)),
           if (connections.isEmpty)
             _EmptyConnectionsState(
               isPlaidSupported: isPlaidSupported,
@@ -323,7 +326,7 @@ class _ConnectionCardState extends ConsumerState<_ConnectionCard> {
             const SizedBox(height: 12),
             _InlineMessage(
               icon: Icons.info_outline_rounded,
-              message: connection.roleGuidance!,
+              message: context.l10n.bankConnectionsSpaceManageRestricted,
             ),
           ],
           if (hasActions) ...[
@@ -370,7 +373,7 @@ class _ConnectionCardState extends ConsumerState<_ConnectionCard> {
         context: context,
         title: context.l10n.syncUnavailable,
         description: context.l10n.youCannotSyncMoreThanOncePerDay(
-          _formatDurationCompact(remaining),
+          formatBankRefreshWait(context.l10n, remaining),
         ),
         confirmLabel: context.l10n.gotIt,
         showCancelButton: false,
@@ -649,7 +652,7 @@ class _AccountRows extends StatelessWidget {
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
 
     Widget buildAccountRow(BankAccount account) {
-      final meta = _accountMeta(account);
+      final meta = _accountMeta(context.l10n, account);
       final name = Expanded(
         child: Text(
           account.displayName,
@@ -674,7 +677,7 @@ class _AccountRows extends StatelessWidget {
           children: [
             leading,
             Padding(
-              padding: const EdgeInsets.only(left: 27, top: 3),
+              padding: const EdgeInsetsDirectional.only(start: 27, top: 3),
               child: Text(
                 meta,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -713,17 +716,20 @@ class _AccountRows extends StatelessWidget {
     );
   }
 
-  String _accountMeta(BankAccount account) {
-    final parts = <String>[];
-    final currency = account.currency?.trim();
-    if (currency != null && currency.isNotEmpty) {
-      parts.add(currency.toUpperCase());
-    }
-    final type = account.subtype?.trim().isNotEmpty == true
-        ? account.subtype!.trim()
-        : account.type?.trim();
-    if (type != null && type.isNotEmpty) parts.add(type);
-    return parts.join(' · ');
+  String _accountMeta(AppLocalizations l10n, BankAccount account) {
+    final currency = account.currency?.trim() ?? '';
+    // What the bank calls it, for the kinds everybody has a word for.
+    final kind = switch ((account.type, account.subtype)) {
+      ('loan', _) => l10n.bankAccountKindLoan,
+      (_, 'checking') => l10n.bankAccountKindChecking,
+      (_, 'savings') => l10n.bankAccountKindSavings,
+      (_, 'credit card') => l10n.bankAccountKindCreditCard,
+      _ => null,
+    };
+    return [
+      if (currency.isNotEmpty) currency.toUpperCase(),
+      if (kind != null) kind,
+    ].join(' · ');
   }
 }
 
@@ -941,14 +947,4 @@ Duration? _manualSyncRemaining(BankConnection connection, DateTime nowUtc) {
       connection.lastSuccessfulSyncAt?.toUtc().add(const Duration(hours: 24));
   if (nextEligibleAt == null || !nextEligibleAt.isAfter(nowUtc)) return null;
   return nextEligibleAt.difference(nowUtc);
-}
-
-String _formatDurationCompact(Duration duration) {
-  final totalMinutes = duration.inMinutes;
-  if (totalMinutes < 1) return '0m';
-  final hours = totalMinutes ~/ 60;
-  final minutes = totalMinutes % 60;
-  if (hours == 0) return '${minutes}m';
-  if (minutes == 0) return '${hours}h';
-  return '${hours}h ${minutes}m';
 }

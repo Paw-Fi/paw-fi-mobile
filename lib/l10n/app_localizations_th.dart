@@ -6968,13 +6968,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get areYouSureYouWantToDeleteThisTransaction => 'คุณแน่ใจหรือไม่ว่าต้องการลบธุรกรรมนี้?';
 
   @override
-  String get failedToCreateLinkedWallet => 'ไม่สามารถสร้างกระเป๋าเงินที่เชื่อมโยงได้';
-
-  @override
   String get thisBankNeedsToBeReconnected => 'ต้องเชื่อมต่อธนาคารนี้ใหม่ก่อนจึงจะซิงค์ธุรกรรมต่อได้';
-
-  @override
-  String get failedToDeleteTransaction => 'ไม่สามารถลบธุรกรรมได้';
 
   @override
   String get applyToAllTransactions => 'ใช้กับทุกธุรกรรมหรือไม่?';
@@ -6989,48 +6983,6 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get onlyThisOne => 'เฉพาะรายการนี้';
-
-  @override
-  String updatedTransactionsCount(Object count) {
-    return 'อัปเดตธุรกรรม $count รายการแล้ว';
-  }
-
-  @override
-  String failedToUpdateSomeTransactions(Object error) {
-    return 'ไม่สามารถอัปเดตบางธุรกรรมได้: $error';
-  }
-
-  @override
-  String get plaidStillSyncingBackground => 'Plaid ยังซิงค์ธุรกรรมเก่าอยู่ในพื้นหลัง';
-
-  @override
-  String get plaidStillImportingTransactions => 'Plaid ยังคงนำเข้าธุรกรรมแรกของคุณอยู่';
-
-  @override
-  String get keepScreenOpenForImport => 'โปรดเปิดหน้าจอนี้ไว้สักครู่ ขณะที่เรากำลังเชื่อมกระเป๋าและดึงข้อมูลธุรกรรมเริ่มต้น';
-
-  @override
-  String get plaidStillPreparingFirstDownload => 'Plaid กำลังเตรียมดาวน์โหลดธุรกรรมครั้งแรกของคุณ';
-
-  @override
-  String get recentTransactionsReadyHistoricalSyncing => 'ธุรกรรมล่าสุดพร้อมแล้ว ข้อมูลย้อนหลังอาจยังซิงค์อยู่';
-
-  @override
-  String get keepWalletConnectedForBackgroundImport => 'โปรดเชื่อมต่อกระเป๋านี้ไว้ เราจะนำเข้าประวัติธนาคารของคุณต่อในพื้นหลังขณะที่ Plaid ดำเนินการดึงข้อมูลครั้งแรกให้เสร็จสิ้น';
-
-  @override
-  String get newestActivityAvailableOlderBackground => 'ธุรกรรมล่าสุดพร้อมใช้งานแล้ว ข้อมูลเก่าจะยังคงโหลดในพื้นหลังจนกว่า Plaid จะดึงข้อมูลย้อนหลังเสร็จสมบูรณ์';
-
-  @override
-  String get preparingBankSync => 'กำลังเตรียมการซิงค์ธนาคาร...';
-
-  @override
-  String syncingTransactionsIntoWallet(Object walletName) {
-    return 'กำลังซิงค์ธุรกรรมไปยัง $walletName...';
-  }
-
-  @override
-  String get creatingWalletLinksAndImportingTransactions => 'เรากำลังสร้างการเชื่อมต่อกระเป๋าและนำเข้าธุรกรรมล่าสุด';
 
   @override
   String get emailFileImport => 'บันทึกรายการผ่านอีเมล';
@@ -8545,7 +8497,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get bankAlreadyConnected => 'เชื่อมต่อธนาคารแล้ว';
 
   @override
-  String get bankAlreadyQueuedForPlaidRemoval => 'ธนาคารนี้อยู่ในคิวลบออกจาก Plaid แล้ว ปกติการลบจะเกิดขึ้นทันที หากยังรอดำเนินการ Moneko จะลองใหม่ทุกๆ 15 นาที การซิงค์จะถูกปิดใช้งานระหว่างรอการลบ';
+  String get bankAlreadyQueuedForPlaidRemoval => 'กำลังยกเลิกการเชื่อมต่อธนาคารนี้ จึงไม่มีรายการใหม่เข้ามา';
 
   @override
   String get bankConnectedInitialSyncPending => 'เชื่อมต่อธนาคารแล้ว รอการซิงค์ข้อมูลครั้งแรก';
@@ -8574,10 +8526,10 @@ class AppLocalizationsTh extends AppLocalizations {
   String get bankDisconnectPending => 'รอการยกเลิกการเชื่อมต่อธนาคาร';
 
   @override
-  String get bankDisconnectQueuedDescription => 'อยู่ในคิวยกเลิกการเชื่อมต่อธนาคาร ปกติการลบออกจาก Plaid จะเกิดขึ้นทันที หากยังรอดำเนินการ Moneko จะลองใหม่ทุกๆ 15 นาที';
+  String get bankDisconnectQueuedDescription => 'กำลังยกเลิกการเชื่อมต่อธนาคาร อาจใช้เวลาสักครู่';
 
   @override
-  String get bankDisconnectedSyncsDisabled => 'ยกเลิกการเชื่อมต่อธนาคารแล้ว การซิงค์ในอนาคตจะถูกปิดใช้งานสำหรับการเชื่อมต่อนี้';
+  String get bankDisconnectedSyncsDisabled => 'ยกเลิกการเชื่อมต่อธนาคารแล้ว รายการของคุณยังอยู่ใน Moneko';
 
   @override
   String get bankNeedsAttention => 'ธนาคารต้องการความสนใจ';
@@ -8604,7 +8556,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get canada => 'แคนาดา';
 
   @override
-  String get cannotRequestAnotherPlaidRefreshYet => 'คุณยังไม่สามารถขอรีเฟรช Plaid ได้ในขณะนี้ โปรดลองอีกครั้งในภายหลัง';
+  String get cannotRequestAnotherPlaidRefreshYet => 'เพิ่งรีเฟรชธนาคารนี้ไปไม่นาน โปรดลองอีกครั้งในภายหลัง';
 
   @override
   String get checkingBankConnectionStatusTryAgain => 'กำลังตรวจสอบสถานะการเชื่อมต่อธนาคาร โปรดลองอีกครั้งในสักครู่';
@@ -8663,7 +8615,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get disconnectBank => 'ยกเลิกการเชื่อมต่อธนาคาร';
 
   @override
-  String get disconnectBankDescription => 'การทำเช่นนี้จะเป็นการลบการเข้าถึงของ Plaid หยุดการซิงค์ในอนาคต และล้างข้อมูลธนาคารที่จัดเก็บไว้สำหรับการเชื่อมต่อนี้';
+  String get disconnectBankDescription => 'จะไม่มีรายการใหม่จากธนาคารนี้เข้ามาอีก ทุกอย่างที่นำเข้ามาแล้วจะยังอยู่ใน Moneko';
 
   @override
   String get disconnectBankQuestion => 'ยกเลิกการเชื่อมต่อธนาคารไหม?';
@@ -8720,7 +8672,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get keepYourExistingWallets => 'เก็บกระเป๋าเงิน\nที่มีอยู่ไว้';
 
   @override
-  String get keepYourExistingWalletsDescription => 'เราจะแก้ไขการเชื่อมต่อธนาคารปัจจุบัน เพื่อให้กระเป๋าเงินที่เชื่อมโยงและประวัติการทำธุรกรรมของคุณมีบันทึกการเชื่อมต่อเดียวกัน';
+  String get keepYourExistingWalletsDescription => 'กระเป๋าเงินและรายการของคุณจะอยู่เหมือนเดิมทุกอย่าง';
 
   @override
   String lastSyncAgo(Object duration) {
@@ -8734,7 +8686,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get lessThanOneMinuteShort => 'น้อยกว่า 1 นาที';
 
   @override
-  String get manualPlaidRefreshPaidUsersOnly => 'การรีเฟรช Plaid ด้วยตนเองมีให้เฉพาะผู้ใช้แบบชำระเงินที่มีสิทธิ์เท่านั้น';
+  String get manualPlaidRefreshPaidUsersOnly => 'ระหว่างทดลองใช้ฟรี ธนาคารของคุณจะอัปเดตเอง หากใช้แพ็กเกจแบบชำระเงิน คุณจะรีเฟรชเองได้ด้วย';
 
   @override
   String get manualSyncPullsLatestTransactions => 'การซิงค์ด้วยตนเองจะดึงข้อมูลธุรกรรมล่าสุดที่พร้อมใช้งานสำหรับธนาคารที่เชื่อมต่อหนึ่งแห่ง';
@@ -8775,7 +8727,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get onlyTheAccountsYouPick => 'เฉพาะบัญชี\nที่คุณเลือกเท่านั้น';
 
   @override
-  String get onlyTheAccountsYouPickDescription => 'คุณจะเลือกบัญชีใหม่ที่พร้อมใช้งานใน Plaid ก่อน Moneko จะนำเข้าเฉพาะบัญชีที่คุณแชร์อย่างชัดเจนเท่านั้น';
+  String get onlyTheAccountsYouPickDescription => 'Moneko นำเข้าเฉพาะบัญชีที่คุณแชร์เท่านั้น';
 
   @override
   String get openBankConnectionNeedsAttention => 'เปิดการเชื่อมต่อธนาคารที่ต้องการความสนใจเพื่อให้คุณสามารถแก้ไขการเข้าถึงหรือตรวจสอบบัญชีใหม่ที่พร้อมใช้งาน';
@@ -8793,7 +8745,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get reconnectBank => 'เชื่อมต่อธนาคารใหม่';
 
   @override
-  String get refreshRequestedPlaidWillNotify => 'ขอรีเฟรชแล้ว Plaid จะแจ้ง Moneko เมื่อรายการธุรกรรมใหม่พร้อมใช้งาน';
+  String get refreshRequestedPlaidWillNotify => 'กำลังตรวจหารายการใหม่จากธนาคารของคุณ รายการจะแสดงขึ้นมาเอง';
 
   @override
   String get refreshUnavailable => 'ไม่สามารถรีเฟรชได้';
@@ -8805,7 +8757,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get repairYourBankConnection => 'แก้ไขการเชื่อมต่อ\nธนาคารของคุณ';
 
   @override
-  String get repairYourBankConnectionDescription => 'ธนาคารนี้ต้องการความสนใจจากคุณก่อนจึงจะซิงค์ธุรกรรมต่อไปได้ Plaid จะแนะนำคุณตลอดขั้นตอนการแก้ไขที่ธนาคารของคุณต้องการ';
+  String get repairYourBankConnectionDescription => 'ธนาคารของคุณขอให้ยืนยันการเชื่อมต่ออีกครั้ง ใช้เวลาเพียงครู่เดียว';
 
   @override
   String get requestingBankRefresh => 'กำลังขอรีเฟรชธนาคาร...';
@@ -8820,7 +8772,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get reviewNewBankAccounts => 'ตรวจสอบบัญชี\nธนาคารใหม่';
 
   @override
-  String get reviewNewBankAccountsDescription => 'ธนาคารของคุณมีบัญชีใหม่ที่พร้อมใช้งาน เปิด Plaid เพื่อเลือกบัญชีที่คุณต้องการให้ Moneko เข้าถึง';
+  String get reviewNewBankAccountsDescription => 'ธนาคารของคุณมีบัญชีใหม่ เลือกบัญชีที่คุณต้องการใช้ใน Moneko';
 
   @override
   String get searchCountry => 'ค้นหาประเทศ';
@@ -8834,7 +8786,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get secureReadOnly => 'ปลอดภัยและ\nอ่านได้อย่างเดียว';
 
   @override
-  String get secureReadOnlyExistingConnectionDescription => 'การเชื่อมต่อธนาคารของคุณจะยังคงเข้ารหัสและเข้าถึงได้แบบอ่านอย่างเดียว เราใช้รายการ Plaid ที่มีอยู่เดียวกันแทนการสร้างการเชื่อมต่อธนาคารแห่งที่สอง';
+  String get secureReadOnlyExistingConnectionDescription => 'การเชื่อมต่อธนาคารของคุณยังคงเข้ารหัสและอ่านได้อย่างเดียว กระเป๋าเงินที่มีอยู่จะไม่เปลี่ยนแปลง';
 
   @override
   String get selectCountry => 'เลือกประเทศ';
@@ -8856,11 +8808,6 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get unitedStates => 'สหรัฐอเมริกา';
-
-  @override
-  String updatedFailedCounts(Object failedCount, Object updatedCount) {
-    return 'อัปเดตแล้ว $updatedCount ล้มเหลว $failedCount';
-  }
 
   @override
   String get walletNotLinkedToActiveBankConnection => 'กระเป๋าเงินนี้ไม่ได้เชื่อมโยงกับการเชื่อมต่อธนาคารที่ใช้งานอยู่';
@@ -9236,58 +9183,13 @@ class AppLocalizationsTh extends AppLocalizations {
   String get rateUs => 'ให้คะแนนแอป';
 
   @override
-  String get plaidClassificationNeedsReview => 'ตรวจสอบประเภทธุรกรรม';
-
-  @override
-  String get plaidClassificationNeedsReviewDescription => 'Plaid ไม่สามารถระบุได้ว่าควรนำธุรกรรมนี้ไปคำนวณในงบประมาณของคุณอย่างไร';
-
-  @override
-  String get plaidOverrideClassification => 'กำหนดประเภทธุรกรรม';
-
-  @override
-  String get plaidRestoreProviderClassification => 'คืนค่าการจัดประเภทของ Plaid';
-
-  @override
-  String get plaidClassificationUpdated => 'อัปเดตประเภทธุรกรรมแล้ว';
-
-  @override
-  String get plaidConsumerSpend => 'การซื้อหรือค่าใช้จ่าย';
-
-  @override
-  String get plaidIncome => 'รายรับ';
-
-  @override
   String get plaidTransferOut => 'โอนออก';
 
   @override
   String get plaidTransferIn => 'โอนเข้า';
 
   @override
-  String get plaidDebtPayment => 'ชำระหนี้';
-
-  @override
-  String get plaidLoanDisbursement => 'การเบิกจ่ายเงินกู้';
-
-  @override
-  String get plaidRefundOrReversal => 'คืนเงินหรือย้อนรายการ';
-
-  @override
   String get plaidBankFee => 'ค่าธรรมเนียมธนาคาร';
-
-  @override
-  String get plaidCashMovement => 'การเคลื่อนไหวของเงินสด';
-
-  @override
-  String get plaidExcludeFromBudget => 'ไม่รวมในยอดรวมงบประมาณ';
-
-  @override
-  String get plaidPossibleTransferMatch => 'อาจตรงกับรายการโอน';
-
-  @override
-  String get failedToSyncTransactions => 'ไม่สามารถซิงค์ธุรกรรมธนาคารได้ โปรดลองอีกครั้งก่อนดำเนินการต่อ';
-
-  @override
-  String get plaidReviewFlaggedBeforeContinue => 'ตรวจสอบธุรกรรมที่ถูกทำเครื่องหมายทั้งหมดก่อนดำเนินการต่อ';
 
   @override
   String get plaidSyncPreparing => 'กำลังเตรียมการเชื่อมต่อที่ปลอดภัย...';
@@ -10007,9 +9909,6 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get importReviewSourceTitle => 'นำเข้าจากข้อมูลที่ส่งต่อ';
-
-  @override
-  String get plaidReviewLoadMore => 'โหลดรายการเพิ่มเติม';
 
   @override
   String get pocketsAiSuggestionsUnavailable => 'ตอนนี้ยังสร้างคำแนะนำไม่ได้ โปรดลองอีกครั้ง';
@@ -13197,4 +13096,140 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get transactionsByOthersTitle => 'ธุรกรรมของสมาชิกคนอื่น';
+
+  @override
+  String get bankPaymentsToCheck => 'รายการที่รอตรวจสอบ';
+
+  @override
+  String bankPaymentsToCheckCount(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'มี $count รายการรอตรวจสอบ',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get bankPaymentsAlreadyCount => 'รวมอยู่ในยอดแล้ว แค่ตอบสั้นๆ ตัวเลขก็จะตรงยิ่งขึ้น';
+
+  @override
+  String get bankPaymentsAllSorted => 'เรียบร้อยแล้ว';
+
+  @override
+  String get bankPaymentsAllSortedHint => 'ตอนนี้ไม่มีรายการที่ต้องตรวจสอบ';
+
+  @override
+  String get bankPaymentsSortWithAi => 'จัดหมวดหมู่ด้วย AI';
+
+  @override
+  String get bankPaymentsSortWithAiHint => 'บางรายการธนาคารไม่ได้ระบุหมวดหมู่ AI ช่วยหาให้ได้';
+
+  @override
+  String get bankPaymentAnswerRefused => 'รายการนี้มีการเปลี่ยนแปลง จึงไม่ได้บันทึกคำตอบของคุณ';
+
+  @override
+  String get bankPaymentPairTitle => 'เป็นรายการเดียวกันหรือไม่';
+
+  @override
+  String get bankPaymentPairEntry => 'รายการที่คุณบันทึก';
+
+  @override
+  String get bankPaymentPairBank => 'จากธนาคารของคุณ';
+
+  @override
+  String get bankPaymentPairSame => 'รายการเดียวกัน';
+
+  @override
+  String get bankPaymentPairDifferent => 'คนละรายการ';
+
+  @override
+  String get bankPaymentMatched => 'ตรงกับรายการของธนาคาร';
+
+  @override
+  String get bankPaymentNotTheSame => 'ไม่ใช่รายการเดียวกัน';
+
+  @override
+  String bankTransfersNotCounted(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'การโอน $count รายการที่ไม่นับรวม',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get bankTransfersNotCountedHint => 'เงินที่แค่ย้ายระหว่างบัญชี แตะรายการหากเป็นอย่างอื่น';
+
+  @override
+  String get bankPaymentDebt => 'ชำระบัตรหรือเงินกู้';
+
+  @override
+  String get bankPaymentLoan => 'เงินจากการกู้';
+
+  @override
+  String get bankPaymentCashOut => 'ถอนเงินสด';
+
+  @override
+  String get bankPaymentCashIn => 'ฝากเงินสด';
+
+  @override
+  String get bankPaymentOther => 'อย่างอื่น';
+
+  @override
+  String get bankPaymentCountsAsSpending => 'นับเป็นรายจ่าย';
+
+  @override
+  String get bankPaymentCountsAsIncome => 'นับเป็นรายรับ';
+
+  @override
+  String get bankPaymentLowersSpending => 'หักออกจากรายจ่าย';
+
+  @override
+  String get bankPaymentDoesNotCount => 'ไม่นับรวม';
+
+  @override
+  String get bankPaymentSimilarToo => 'ใช้กับรายการที่คล้ายกันด้วย ทั้งตอนนี้และต่อไป';
+
+  @override
+  String get bankPaymentLetMonekoDecide => 'ให้ Moneko ตัดสินใจ';
+
+  @override
+  String bankConnectedTitle(Object bank) {
+    return 'เชื่อมต่อ $bank แล้ว';
+  }
+
+  @override
+  String get bankConnectedTitleUnnamed => 'เชื่อมต่อธนาคารแล้ว';
+
+  @override
+  String get bankImportRunning => 'กำลังดึงรายการของคุณ ไม่ต้องรอ ระบบจะทำต่อเอง';
+
+  @override
+  String get bankImportHistory => 'รายการล่าสุดมาแล้ว รายการเก่ากว่านี้จะตามมาเอง';
+
+  @override
+  String get bankImportDone => 'รายการของคุณมาครบแล้ว';
+
+  @override
+  String get bankImportDelayed => 'ธนาคารใช้เวลานานกว่าปกติเล็กน้อย รายการของคุณจะเข้ามาเอง';
+
+  @override
+  String get bankWalletsHint => 'แตะกระเป๋าเงินเพื่อแก้ไข';
+
+  @override
+  String get bankConnectionsSpaceManageRestricted => 'เฉพาะเจ้าของสเปซหรือผู้ดูแลสเปซเท่านั้นที่จัดการการเชื่อมต่อธนาคารได้';
+
+  @override
+  String get bankAccountKindChecking => 'บัญชีกระแสรายวัน';
+
+  @override
+  String get bankAccountKindSavings => 'บัญชีออมทรัพย์';
+
+  @override
+  String get bankAccountKindCreditCard => 'บัตรเครดิต';
+
+  @override
+  String get bankAccountKindLoan => 'เงินกู้';
 }

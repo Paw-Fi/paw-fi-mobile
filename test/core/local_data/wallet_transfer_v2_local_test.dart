@@ -97,7 +97,7 @@ void main() {
       addTearDown(db.close);
       final upgraded = sqlite3.open(path);
       addTearDown(upgraded.dispose);
-      expect(upgraded.select('PRAGMA user_version').first['user_version'], 17);
+      expect(upgraded.select('PRAGMA user_version').first['user_version'], 18);
       expect(
         upgraded
             .select('PRAGMA table_info(local_transactions)')

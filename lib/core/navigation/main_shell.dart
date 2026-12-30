@@ -67,6 +67,7 @@ import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
+import 'package:moneko/features/bank_payments/presentation/providers/bank_payment_questions_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -422,6 +423,9 @@ Future<void> _pullMobileDelta(
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
       // The recurring list, badge and history read only this one.
       ref.read(recurringReadRefreshSignalProvider.notifier).state += 1;
+      unawaited(
+        ref.read(bankPaymentQuestionsProvider.notifier).refreshAfterSync(),
+      );
     }
   } catch (_) {}
 }

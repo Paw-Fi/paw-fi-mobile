@@ -24,9 +24,16 @@ import 'package:path_provider/path_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
+import 'package:moneko/features/bank_payments/domain/bank_payment_kind.dart';
+import 'package:moneko/features/bank_payments/presentation/bank_payment_l10n.dart';
+import 'package:moneko/features/bank_payments/presentation/providers/bank_payment_questions_provider.dart';
+import 'package:moneko/features/bank_payments/presentation/providers/stored_transaction_provider.dart';
+import 'package:moneko/features/bank_payments/presentation/widgets/bank_payment_kind_sheet.dart';
+import 'package:moneko/features/bank_payments/presentation/widgets/bank_payment_match_row.dart';
 import 'package:moneko/features/income/domain/models/income_entry.dart';
 import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
 import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
@@ -345,6 +352,9 @@ class _UnifiedTransactionSheetV2State
   double? _editedAmount;
   String? _editedCategory;
   String? _editedCategoryIconKey;
+
+  /// What the user says a payment of the bank is.
+  BankPaymentChoice? _editedKind;
   String? _editedCurrency;
   DateTime? _editedDate;
   String? _editedDescription;
@@ -825,6 +835,7 @@ class _UnifiedTransactionSheetV2State
   bool _hasUnsavedExistingTransactionChanges() {
     if (_editedAmount != null ||
         _editedCategory != null ||
+        _editedKind != null ||
         _editedCurrency != null ||
         _editedDescription != null ||
         _hasEditedMerchant ||
@@ -1370,6 +1381,12 @@ class _UnifiedTransactionSheetV2State
               ),
             ) ==
             false;
+    final bankPayment = existingForPermission == null
+        ? null
+        : ref
+                  .watch(storedTransactionProvider(existingForPermission.id))
+                  .valueOrNull ??
+              existingForPermission;
     final householdsAsync = ref.watch(userHouseholdsProvider(user.uid));
     final selectedHousehold = ref.watch(selectedHouseholdForSharingProvider);
     final selectedHouseholdState = ref.watch(selectedHouseholdProvider);
@@ -1716,6 +1733,17 @@ class _UnifiedTransactionSheetV2State
                                   ),
                                   isFirst: true,
                                 ),
+                                if (bankPayment?.isBankPayment == true) ...[
+                                  _buildDivider(colorScheme),
+                                  MonekoDisclosureRow(
+                                    label: context.l10n.type,
+                                    value: _bankPaymentKindLabel(bankPayment!),
+                                    onTap: isManagementRefused
+                                        ? null
+                                        : () => _handleEditKind(bankPayment),
+                                    multiline: true,
+                                  ),
+                                ],
                                 _buildDivider(colorScheme),
                                 MonekoDisclosureRow(
                                   label: isIncomeMode
@@ -1769,6 +1797,14 @@ class _UnifiedTransactionSheetV2State
                               ],
                             ),
                           ),
+
+                          if (isExistingExpense)
+                            BankPaymentMatchRow(
+                              expenseId: widget.existingExpense!.id,
+                              isEnabled:
+                                  !isManagementRefused && !_hasUnsavedChanges,
+                              margin: const EdgeInsets.only(top: 12),
+                            ),
 
                           const SizedBox(height: 24),
 
@@ -2924,6 +2960,53 @@ class _UnifiedTransactionSheetV2State
     setState(() {
       _editedCategory = next;
       _editedCategoryIconKey = iconKey;
+    });
+  }
+
+  /// What a payment of the bank is once this sheet is saved.
+  BankPaymentKind _bankPaymentKind(ExpenseEntry payment) => BankPaymentKind.of(
+    applyTransactionUpdate(payment, {
+      if (_editedCategory != null) 'category': _editedCategory,
+      if (_editedKind?.kind case final kind?)
+        'analytics_class': kind.analyticsClass(
+          isIncome: payment.type?.toLowerCase() == 'income',
+        ),
+    }),
+  );
+
+  String _bankPaymentKindLabel(ExpenseEntry payment) {
+    final l10n = context.l10n;
+    if (_editedKind != null && _editedKind!.kind == null) {
+      return l10n.bankPaymentLetMonekoDecide;
+    }
+    final kind = _bankPaymentKind(payment);
+    final label = l10n.bankPaymentKindLabel(
+      kind,
+      isIncome: payment.type?.toLowerCase() == 'income',
+    );
+    final effect = l10n.bankPaymentEffect(kind);
+    // Says why the totals are without it.
+    return effect == l10n.bankPaymentDoesNotCount ? '$label · $effect' : label;
+  }
+
+  Future<void> _handleEditKind(ExpenseEntry payment) async {
+    final isForPayee = payment.classificationSource == 'payee_answer';
+    // What is said about a payee is up to the one whose bank it is.
+    final isOwn = payment.userId == ref.read(authProvider).uid;
+    final choice = await showBankPaymentKindSheet(
+      context,
+      isIncome: payment.type?.toLowerCase() == 'income',
+      selected: _bankPaymentKind(payment),
+      isForSimilar: isOwn ? _editedKind?.isForSimilar ?? isForPayee : null,
+      canReset: BankPaymentKind.isAnswered(payment) && (isOwn || !isForPayee),
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _editedKind = (
+        kind: choice.kind,
+        // What was said about a payee can only be taken back for the payee.
+        isForSimilar: choice.isForSimilar || choice.kind == null && isForPayee,
+      );
     });
   }
 
@@ -4770,6 +4853,13 @@ class _UnifiedTransactionSheetV2State
         updates['category_icon_key'] = _editedCategoryIconKey;
       }
 
+      final editedKind = _editedKind;
+      if (editedKind != null) {
+        updates['analytics_class'] = editedKind.kind?.analyticsClass(
+          isIncome: widget.existingExpense!.type?.toLowerCase() == 'income',
+        );
+      }
+
       // Sending the same currency again would let the server pick a wallet.
       if (_editedCurrency != null &&
           _editedCurrency!.trim().toUpperCase() !=
@@ -5125,6 +5215,9 @@ class _UnifiedTransactionSheetV2State
         );
       }
 
+      final bankPaymentQuestions = ref.read(
+        bankPaymentQuestionsProvider.notifier,
+      );
       final result = await ref
           .read(transactionEditProvider.notifier)
           .updateExpense(
@@ -5136,6 +5229,14 @@ class _UnifiedTransactionSheetV2State
                 ? _editedMerchantDomain
                 : null,
           );
+
+      if (editedKind?.isForSimilar == true &&
+          result != TransactionEditResult.failed) {
+        await bankPaymentQuestions.answer(
+          widget.existingExpense!.id,
+          updates['analytics_class'] as String?,
+        );
+      }
 
       if (!mounted || !toastContext.mounted) {
         closeDialog();

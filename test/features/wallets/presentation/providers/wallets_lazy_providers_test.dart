@@ -11,6 +11,7 @@ import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
+import 'package:moneko/features/bank_payments/domain/bank_payment_questions.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
@@ -1963,6 +1964,58 @@ void main() {
     expect(state.history.netWorthSeries.single.netWorthCents, 10000);
     expect(state.displayedSnapshot?.walletBalances['w1'], 10000);
     expect(state.displayedSnapshot?.spentTotalCents, 0);
+  });
+
+  test(
+      'an answer about a payment of the bank changes what the month spent and '
+      'no balance', () async {
+    final database = MonekoDatabase.inMemory();
+    addTearDown(database.close);
+    final scope = buildScope();
+    final payment = ExpenseEntry(
+      id: '4d055fac-88b0-4750-b606-92f37c008975',
+      userId: 'user-1',
+      date: DateTime(2026, 4, 12),
+      amountCents: 1500,
+      currency: 'USD',
+      category: 'other',
+      createdAt: DateTime.utc(2026, 4, 12, 10),
+      type: 'expense',
+      walletId: 'w1',
+      bankAccountId: 'account-1',
+      analyticsClass: 'unknown',
+      classificationSource: 'plaid_pfc_v2',
+      analyticsSpendingMultiplier: 1,
+      analyticsCountsTowardIncome: false,
+    );
+    await database.upsertTransactions([payment]);
+    final answer = BankPaymentAnswer(
+      userId: 'user-1',
+      key: payment.id,
+      value: 'transfer_out',
+      expenseIds: [payment.id],
+    );
+    await database.writeBankPaymentAnswer(
+      clientMutationId: 'answer-1',
+      userId: answer.userId,
+      questionKey: answer.key,
+      value: answer.value,
+      expenseIds: answer.expenseIds,
+      shownOn: answer.shownOn,
+    );
+    final container = _offlineWalletContainer(database, scope,
+        hasProviderBalance: false,
+        sessionState: _cachedWalletState(
+            monthStart: DateTime(2026, 4, 1),
+            balanceCents: 8500,
+            spentCents: 1500));
+    addTearDown(container.dispose);
+    await container.read(localDatabaseProvider.future);
+    await container.read(networkReachabilityProvider.future);
+    final state = await container.read(walletsPageStateProvider(scope).future);
+    expect(state.displayedSnapshot?.spentTotalCents, 0);
+    expect(state.displayedSnapshot?.walletBalances['w1'], 8500);
+    expect(state.history.netWorthSeries.single.netWorthCents, 8500);
   });
 
   test('cached first amount edit only applies the later difference', () async {

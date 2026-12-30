@@ -319,32 +319,6 @@ extension MonthlyIntroInsightsL10nX on AppLocalizations {
   String monthsWithMoneko(int count) => '$count months with Moneko';
 }
 
-/// Bank-connection recovery copy is intentionally kept in the translation
-/// catalog; English is the runtime fallback until the normal l10n export runs.
-extension BankConnectionsRecoveryL10nX on AppLocalizations {
-  String get bankConnectionPersonal => 'Personal';
-  String get bankConnectionHousehold => 'Household';
-  String get bankConnectionConnected => 'Connected';
-  String get bankConnectionRoleGuidance =>
-      'A household owner or admin must manage this bank connection.';
-}
-
-extension PlaidClassificationReviewL10nX on AppLocalizations {
-  String plaidAnalyticsClassLabel(String analyticsClass) =>
-      switch (analyticsClass) {
-        'consumer_spend' => plaidConsumerSpend,
-        'income' => plaidIncome,
-        'transfer_out' => plaidTransferOut,
-        'transfer_in' => plaidTransferIn,
-        'debt_payment' => plaidDebtPayment,
-        'loan_disbursement' => plaidLoanDisbursement,
-        'refund_or_reversal' => plaidRefundOrReversal,
-        'bank_fee' => plaidBankFee,
-        'cash_movement' => plaidCashMovement,
-        _ => plaidExcludeFromBudget,
-      };
-}
-
 /// English fallback until the normal translation catalog export.
 extension WalletOrderL10nX on AppLocalizations {
   String get walletOrderSaveFailed =>

@@ -2,7 +2,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
+import 'package:moneko/core/plaid/plaid_countries.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/widgets/currency_dropdown_button.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -23,7 +25,8 @@ import 'package:moneko/features/households/presentation/widgets/former_space_bal
 /// - Currency selector
 /// - Household selection (when in household mode)
 /// - User profile row with settings gear
-final plaidCountryCodeProvider = StateProvider<String>((ref) => 'US');
+final plaidCountryCodeProvider = StateProvider<String>((ref) =>
+    plaidCountryOfTimezone(ref.watch(appPreferredTimezoneProvider)) ?? 'US');
 
 /// Latest Plaid sync time for the current user (null = never synced).
 final plaidLastSyncProvider = FutureProvider<DateTime?>((ref) async {

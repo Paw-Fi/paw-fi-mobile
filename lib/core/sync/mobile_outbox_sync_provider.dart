@@ -23,6 +23,10 @@ import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/bank_payments/data/bank_payment_answer_dispatcher.dart';
+import 'package:moneko/features/bank_payments/data/bank_payment_questions_repository.dart';
+import 'package:moneko/features/bank_payments/domain/bank_payment_questions.dart';
+import 'package:moneko/features/bank_payments/presentation/providers/bank_payment_questions_provider.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/widgets/ai_input_target.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_cancellation_provider.dart';
@@ -1421,11 +1425,29 @@ Future<void> _dispatchMobileMutation(
         applied: responseBody['applied'] != false,
       );
       _commitRecurringOptimisticMutation(ref, mutation.clientMutationId);
+      _readWhatEditSettled(ref, payload);
       if (_hasEntries(responseBody['conflicts'])) {
         _noticeKeptNewerValues(ref, mutation, payload);
       }
       return;
     case 'batch_update_transaction':
+      if (BankPaymentAnswer.of(mutation) case final answer?) {
+        if (answer.userId != ref.read(authProvider).uid) {
+          throw const DeferredLocalMutationException();
+        }
+        await _refusedOnlyWithSession(
+          () => dispatchBankPaymentAnswer(
+            ref.read(mobileOutboxSupabaseClientProvider),
+            answer,
+          ),
+        );
+        checkManualSession();
+        await database.markOptimisticTransactionMetadataSynced(
+          clientMutationId: mutation.clientMutationId,
+        );
+        await _readAnsweredBankPayments(ref, database, answer);
+        return;
+      }
       final batchUpdates =
           _mapValue(payload['updates']) ?? const <String, dynamic>{};
       final baselinesById = transactionBatchEditBaselines(
@@ -1469,6 +1491,7 @@ Future<void> _dispatchMobileMutation(
       );
       ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
       ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+      _readWhatEditSettled(ref, payload);
       final conflictsById = responseBody['conflictsById'];
       if (conflictsById is Map && conflictsById.isNotEmpty) {
         _noticeKeptNewerValues(ref, mutation, payload);
@@ -2028,7 +2051,8 @@ Future<void> _reconcileRestoredTransactions(
 }
 
 /// See [_reconcileRestoredTransactions]; also used by edits sent directly
-/// after their pending local write (recurring series edits).
+/// after their pending local write (recurring series edits), and after an
+/// answer about bank payments, which the server replies to without its rows.
 Future<void> reconcileRefusedTransactionEdits(
   Ref ref,
   MonekoDatabase database, {
@@ -2106,6 +2130,59 @@ Future<RecurringSuggestionAnswer?> _removeAnsweredSuggestion(
     await repository.removeSuggestion(answer);
   }
   return answer;
+}
+
+/// An edit that says what a payment of a bank is may settle a question about
+/// it, and the other half of a transfer counts as it does.
+void _readWhatEditSettled(Ref ref, Map<String, dynamic> payload) {
+  final updates = _mapValue(payload['updates']) ?? const <String, dynamic>{};
+  final decidesBankPayment =
+      const ['category', 'analytics_class'].any(updates.containsKey) &&
+      [payload['originalEntry'], ...?(payload['originalEntries'] as List?)]
+          .map(_mapValue)
+          .nonNulls
+          .any((entry) => ExpenseEntry.fromJson(entry).isBankPayment);
+  if (decidesBankPayment) _readWhatWasSettled(ref);
+}
+
+void _readWhatWasSettled(Ref ref) {
+  unawaited(ref.read(bankPaymentQuestionsProvider.notifier).refresh());
+  unawaited(ref.read(serverSavedRowsPullProvider)());
+}
+
+/// The server has the answer: its question is gone, and only the server knows
+/// how the payments it was about, or matched with, count now.
+Future<void> _readAnsweredBankPayments(
+  Ref ref,
+  MonekoDatabase database,
+  BankPaymentAnswer answer,
+) async {
+  if (answer.value != null) {
+    final repository = await ref.read(
+      bankPaymentQuestionsRepositoryProvider.future,
+    );
+    await repository.removeAnswered(answer);
+  }
+  await _readBankPaymentsAgain(ref, database, answer);
+}
+
+/// The payments themselves by their ID: while the answer waited, the sync left
+/// them alone and moved on.
+Future<void> _readBankPaymentsAgain(
+  Ref ref,
+  MonekoDatabase database,
+  BankPaymentAnswer answer,
+) async {
+  await reconcileRefusedTransactionEdits(
+    ref,
+    database,
+    ownerId: answer.userId,
+    ids: answer.expenseIds,
+  );
+  if (answer.userId != ref.read(authProvider).uid) return;
+  ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+  ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+  _readWhatWasSettled(ref);
 }
 
 /// The server has no payment for the slot a queued edit or undo names: it was
@@ -2202,6 +2279,17 @@ Future<void> _handleCancelledMobileMutation(
   }
   if (isCategoryLearningMutation(mutation)) {
     await handleCancelledCategoryLearningMutation(ref, database, mutation);
+    return;
+  }
+  if (BankPaymentAnswer.of(mutation) case final answer?) {
+    await database.markTransactionMutationExhausted(mutation: mutation);
+    await _readBankPaymentsAgain(ref, database, answer);
+    if (answer.userId != ref.read(authProvider).uid) return;
+    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+      id: mutation.clientMutationId,
+      feature: bankPaymentAnswerRefusedFeature,
+      ownerId: answer.userId,
+    );
     return;
   }
   if (isDurableHouseholdSettlementMutation(mutation)) {

@@ -69,6 +69,11 @@ const pocketCarryNotSavedFeature = 'pocket_carry_not_saved';
 /// nothing was changed.
 const recurringSuggestionGoneFeature = 'recurring_suggestion_gone';
 
+/// An answer about bank payments was not taken: they changed meanwhile, or
+/// their Space was left. A notice, not a failure: what is still open is asked
+/// again.
+const bankPaymentAnswerRefusedFeature = 'bank_payment_answer_refused';
+
 /// A reviewed import was saved; its [AppMutationErrorEvent.message] rows were
 /// already stored, as the import screen reports them.
 const importDuplicatesSkippedFeature = 'import_duplicates_skipped';
@@ -142,6 +147,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
       }
       if (next.feature == recurringSuggestionGoneFeature) {
         AppToast.warning(context, l10n.recurringSuggestionGone);
+        if (notifier.state?.id == next.id) notifier.state = null;
+        return;
+      }
+      if (next.feature == bankPaymentAnswerRefusedFeature) {
+        AppToast.warning(context, l10n.bankPaymentAnswerRefused);
         if (notifier.state?.id == next.id) notifier.state = null;
         return;
       }

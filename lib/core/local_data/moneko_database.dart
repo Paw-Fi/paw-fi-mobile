@@ -29,6 +29,7 @@ const String localMutationStatusNeedsReview = 'needs_review';
 
 /// Rows of one file import batch, held for review and then sent together.
 const String importBatchEntityType = 'import_batch';
+
 const String localHouseholdSettlementMutationEntityType =
     'household_settlement';
 const String localHouseholdSettlementMutationOperation =
@@ -77,7 +78,9 @@ bool _isTransactionDeleteOperation(String operation) =>
 
 // 16: transactions sync by server revision. The upgrade drops every copy held
 // on behalf of other people, so nothing a member restricted stays on a device.
-const int _localDatabaseSchemaVersion = 17;
+// 18: who decided what a bank payment is, whether it is pending, and whether
+// the user had recorded it as well.
+const int _localDatabaseSchemaVersion = 18;
 const Duration localMutationSyncLease = Duration(minutes: 10);
 
 /// In an AI input's payload: the destinations a financial reset marked as
@@ -628,6 +631,9 @@ const List<String> _transactionUpsertColumns = <String>[
   'transfer_time',
   'category_icon_key',
   'transfer_fee_transfer_id',
+  'provider_pending',
+  'classification_source',
+  'has_bank_match',
 ];
 
 /// Columns whose stored value is not simply the incoming one.
@@ -655,6 +661,13 @@ const Map<String, String> _transactionUpsertExpressions = <String, String>{
       'COALESCE( excluded.client_mutation_id, local_transactions.client_mutation_id )',
   'idempotency_key':
       'COALESCE( excluded.idempotency_key, local_transactions.idempotency_key )',
+  // Only the sync always says these; a save reply can leave them out.
+  'provider_pending':
+      'COALESCE( excluded.provider_pending, local_transactions.provider_pending )',
+  'classification_source':
+      'COALESCE( excluded.classification_source, local_transactions.classification_source )',
+  'has_bank_match':
+      'COALESCE( excluded.has_bank_match, local_transactions.has_bank_match )',
 };
 
 String _transactionUpsertExpression(String column) =>
@@ -2778,6 +2791,111 @@ class MonekoDatabase {
       }
     });
     _notifyChanged();
+  }
+
+  /// Queues what the user answered to the question [questionKey] about payments
+  /// of a bank, and shows it right away on [expenseIds], the payments it is
+  /// about. [shownOn] gives one of them as it counts with the answer, null
+  /// where only the server knows.
+  ///
+  /// What an earlier answer changed starts again from what it was before, and
+  /// an earlier one to the same question is replaced unless it is being sent. A
+  /// payment with another change of its own waiting keeps showing that. Returns
+  /// the payments that changed here.
+  Future<List<ExpenseEntry>> writeBankPaymentAnswer({
+    required String clientMutationId,
+    required String userId,
+    required String questionKey,
+    required String? value,
+    required Iterable<String> expenseIds,
+    required ExpenseEntry? Function(ExpenseEntry payment) shownOn,
+  }) async {
+    final originals = <ExpenseEntry>[];
+    final changed = <ExpenseEntry>[];
+    _runInTransaction(() {
+      final ids = {...expenseIds};
+      final replaced = <String>[];
+      // What each earlier answer found, by the ID of its change.
+      final before = <String, Map<String, ExpenseEntry>>{};
+      for (final row in _db.select(
+        '''
+        SELECT * FROM local_mutation_outbox
+        WHERE operation = 'batch_update_transaction' AND status IN (?, ?, ?)
+        ORDER BY id
+        ''',
+        [
+          localMutationStatusQueued,
+          localMutationStatusFailed,
+          localMutationStatusSyncing,
+        ],
+      )) {
+        final mutation = _mutationFromRow(row);
+        final answer = _tryDecodeJsonObject(
+          mutation.payloadJson,
+        )?['bankPaymentAnswer'];
+        if (answer is! Map) continue;
+        final entries = {
+          for (final entry in _originalEntriesFromMutationPayload(mutation))
+            entry.id: entry,
+        };
+        before[mutation.clientMutationId] = entries;
+        if (answer['key'] == questionKey &&
+            mutation.status != localMutationStatusSyncing) {
+          replaced.add(mutation.clientMutationId);
+          ids.addAll(entries.keys);
+        }
+      }
+
+      final stored = [
+        for (final id in ids)
+          ..._db.select(
+            'SELECT * FROM local_transactions '
+            'WHERE id = ? AND deleted_at IS NULL',
+            [id],
+          ),
+      ];
+      for (final row in stored) {
+        final isWaiting = row['sync_status'] == localSyncStatusLocal;
+        final original = switch (row['sync_status']) {
+          localSyncStatusSynced => _entryFromTransactionRow(row),
+          localSyncStatusLocal => before[row['client_mutation_id']]?[row['id']],
+          _ => null,
+        };
+        if (original == null) continue;
+        final shown = shownOn(original) ?? (isWaiting ? original : null);
+        if (shown == null) continue;
+        originals.add(original);
+        changed.add(shown.copyWith(clientMutationId: clientMutationId));
+      }
+      for (final entry in changed) {
+        _upsertTransaction(entry, syncStatus: localSyncStatusLocal);
+      }
+      for (final mutationId in replaced) {
+        _db.execute(
+          'DELETE FROM local_mutation_outbox WHERE client_mutation_id = ?',
+          [mutationId],
+        );
+      }
+      _enqueueMutationRow(
+        clientMutationId: clientMutationId,
+        entityType: 'transaction',
+        entityId: 'batch:$clientMutationId',
+        operation: 'batch_update_transaction',
+        payload: {
+          'userId': userId,
+          'transactionIds': ids.toList(),
+          if (stored.isNotEmpty)
+            'householdId': stored.first['household_id'],
+          'bankPaymentAnswer': {'key': questionKey, 'value': value},
+          'originalEntries': [for (final entry in originals) entry.toJson()],
+        },
+      );
+      for (final key in changed.map(_SummaryKey.fromEntry).toSet()) {
+        _rebuildSummary(key);
+      }
+    });
+    _notifyChanged();
+    return changed;
   }
 
   Future<void> markOptimisticTransactionBatchUpdateSynced({
@@ -5802,10 +5920,10 @@ class MonekoDatabase {
   Future<Set<String>> getPendingTransactionUpdateIds() async {
     final rows = _db.select(
       '''
-      SELECT entity_id
+      SELECT *
       FROM local_mutation_outbox
       WHERE entity_type = 'transaction'
-        AND operation IN ('update_transaction', 'update_recurring_occurrence', 'skip_recurring_occurrence')
+        AND operation IN ('update_transaction', 'batch_update_transaction', 'update_recurring_occurrence', 'skip_recurring_occurrence')
         AND status IN (?, ?, ?)
       ''',
       [
@@ -5814,14 +5932,16 @@ class MonekoDatabase {
         localMutationStatusFailed,
       ],
     );
-    return rows
-        .expand(
-          (row) => (row['entity_id']?.toString() ?? '')
-              .split(',')
-              .map((id) => id.trim()),
-        )
-        .where((id) => id.isNotEmpty)
-        .toSet();
+    return {
+      for (final mutation in rows.map(_mutationFromRow))
+        // An answer about bank payments also names those it changes only on
+        // the server.
+        if (mutation.operation == 'batch_update_transaction')
+          for (final entry in _originalEntriesFromMutationPayload(mutation))
+            entry.id
+        else
+          ...transactionMutationTargetIds(mutation),
+    };
   }
 
   Future<Set<String>> getActiveTransactionCreateMutationIds() async {
@@ -5905,15 +6025,13 @@ class MonekoDatabase {
   }
 
   Future<bool> hasPendingTransactionUpdatesOrDeletes() async {
+    if ((await getPendingTransactionUpdateIds()).isNotEmpty) return true;
     final row = _db.select(
       '''
       SELECT 1
       FROM local_mutation_outbox
       WHERE entity_type = 'transaction'
         AND operation IN (
-          'update_transaction',
-          'update_recurring_occurrence',
-          'skip_recurring_occurrence',
           'delete_transaction',
           'delete_recurring_template',
           'unconfirm_recurring_occurrence'
@@ -6716,6 +6834,14 @@ class MonekoDatabase {
     if (payload == null || cachedAt == null) return null;
     return LocalJsonCacheEntry(payload: payload, cachedAt: cachedAt);
   }
+
+  /// Whether a payment of a connected bank is stored here.
+  Future<bool> hasBankPayments() async => _db
+      .select(
+        'SELECT 1 FROM local_transactions '
+        'WHERE bank_account_id IS NOT NULL LIMIT 1',
+      )
+      .isNotEmpty;
 
   Future<List<Map<String, dynamic>>> getHouseholdSettlementAcknowledgements({
     required String actorUserId,
@@ -9331,6 +9457,9 @@ class MonekoDatabase {
         analytics_is_final INTEGER NOT NULL DEFAULT 1,
         analytics_spending_multiplier INTEGER,
         analytics_counts_toward_income INTEGER,
+        provider_pending INTEGER,
+        classification_source TEXT,
+        has_bank_match INTEGER,
         is_recurring INTEGER NOT NULL DEFAULT 0,
         provider_recurring INTEGER NOT NULL DEFAULT 0,
         recurrence_rule_json TEXT,
@@ -9610,6 +9739,9 @@ class MonekoDatabase {
         'analytics_counts_toward_income',
         'INTEGER',
       );
+      _ensureColumn('local_transactions', 'provider_pending', 'INTEGER');
+      _ensureColumn('local_transactions', 'classification_source', 'TEXT');
+      _ensureColumn('local_transactions', 'has_bank_match', 'INTEGER');
       _ensureColumn(
         'local_transactions',
         'is_recurring',
@@ -9763,6 +9895,22 @@ class MonekoDatabase {
         // queued manual work; keep that owner's own Space rows readable.
         _purgeSharedCopies(
           _boundTransactionOwner() ?? _legacyTransactionOwner(),
+        );
+      }
+      if (version > 0 && version < 18) {
+        // The old version may already hold the newest copy of a bank payment,
+        // without the new columns: the next sync compares the Spaces and reads
+        // every row without a revision again.
+        _db.execute('''
+          UPDATE local_transactions
+          SET server_revision = NULL
+          WHERE sync_status = '$localSyncStatusSynced'
+            AND id NOT LIKE 'transfer:%'
+            AND (bank_account_id IS NOT NULL
+              OR analytics_class NOT IN ('consumer_spend', 'income'))
+        ''');
+        _db.execute(
+          "UPDATE local_sync_scopes SET verified_at = '1970-01-01T00:00:00.000Z'",
         );
       }
       _db.execute('PRAGMA user_version = $_localDatabaseSchemaVersion');
@@ -9933,11 +10081,7 @@ class MonekoDatabase {
       entry.analyticsClass,
       entry.analyticsIsFinal ? 1 : 0,
       entry.analyticsSpendingMultiplier,
-      entry.analyticsCountsTowardIncome == null
-          ? null
-          : entry.analyticsCountsTowardIncome!
-          ? 1
-          : 0,
+      _boolValue(entry.analyticsCountsTowardIncome),
       entry.isRecurring ? 1 : 0,
       entry.providerRecurring ? 1 : 0,
       _encodeJsonMap(entry.recurrenceRuleJson),
@@ -9952,6 +10096,9 @@ class MonekoDatabase {
       entry.transferTime,
       entry.categoryIconKey,
       entry.transferFeeTransferId,
+      _boolValue(entry.providerPending),
+      entry.classificationSource,
+      _boolValue(entry.hasBankMatch),
       if (remoteWrite) entry.syncRevision,
     ]);
     if (!remoteWrite &&
@@ -10459,12 +10606,15 @@ ExpenseEntry _entryFromTransactionRow(Row row) {
     accountIcon: row['account_icon'] as String?,
     accountColor: row['account_color'] as String?,
     type: row['type'] as String?,
+    providerPending: _parseNullableBool(row['provider_pending'] as int?),
     analyticsClass: row['analytics_class'] as String?,
+    classificationSource: row['classification_source'] as String?,
+    hasBankMatch: _parseNullableBool(row['has_bank_match'] as int?),
     analyticsIsFinal: (row['analytics_is_final'] as int? ?? 1) == 1,
     analyticsSpendingMultiplier: row['analytics_spending_multiplier'] as int?,
-    analyticsCountsTowardIncome: row['analytics_counts_toward_income'] == null
-        ? null
-        : row['analytics_counts_toward_income'] as int == 1,
+    analyticsCountsTowardIncome: _parseNullableBool(
+      row['analytics_counts_toward_income'] as int?,
+    ),
     isRecurring: (row['is_recurring'] as int? ?? 0) == 1,
     providerRecurring: (row['provider_recurring'] as int? ?? 0) == 1,
     recurrenceRuleJson: _decodeJsonMap(row['recurrence_rule_json'] as String?),
@@ -10538,6 +10688,10 @@ Map<String, dynamic>? _decodeJsonMap(String? raw) {
 String _dateOnly(DateTime value) => formatDateOnlyYmd(value);
 
 String _instant(DateTime value) => value.toUtc().toIso8601String();
+
+int? _boolValue(bool? value) => value == null ? null : (value ? 1 : 0);
+
+bool? _parseNullableBool(int? value) => value == null ? null : value == 1;
 
 DateTime? _parseNullableDate(String? value) {
   if (value == null || value.isEmpty) return null;

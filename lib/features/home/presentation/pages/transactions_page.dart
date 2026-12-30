@@ -8,6 +8,7 @@ import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/features/bank_payments/presentation/widgets/bank_payments_to_check.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
@@ -545,12 +546,14 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     );
   }
 
+  bool get _hasActivePageFilters =>
+      searchQuery.isNotEmpty ||
+      selectedCategory != 'all' ||
+      selectedType != 'all' ||
+      _selectedDateFilter != DateRangeFilter.allTime;
+
   Widget _buildUpcomingRecurringBannerSliver(ColorScheme colorScheme) {
-    final hasActivePageFilters = searchQuery.isNotEmpty ||
-        selectedCategory != 'all' ||
-        selectedType != 'all' ||
-        _selectedDateFilter != DateRangeFilter.allTime;
-    if (hasActivePageFilters) {
+    if (_hasActivePageFilters) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
@@ -1082,6 +1085,13 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 ),
 
                 _buildUpcomingRecurringBannerSliver(colorScheme),
+                if (!_hasActivePageFilters)
+                  SliverToBoxAdapter(
+                    child: BankPaymentsBanner(
+                      householdId: _recurringScopeHouseholdId,
+                      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    ),
+                  ),
 
                 // Search Bar
                 SliverToBoxAdapter(

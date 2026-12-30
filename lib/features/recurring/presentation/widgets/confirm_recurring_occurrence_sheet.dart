@@ -11,6 +11,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
+import 'package:moneko/features/bank_payments/presentation/widgets/bank_payment_match_row.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
@@ -1213,6 +1214,15 @@ class _ConfirmRecurringOccurrenceFormState
               style: TextStyle(color: colorScheme.mutedForeground),
             ),
           ],
+          if (widget.existingOccurrence case final occurrence?)
+            if (occurrence.actualTransaction?.id ??
+                    occurrence.actualTransactionId
+                case final id?)
+              BankPaymentMatchRow(
+                expenseId: id,
+                isEnabled: !_isSubmitting,
+                margin: const EdgeInsets.only(top: 12),
+              ),
           AnimatedSize(
             duration: const Duration(milliseconds: 200),
             child: amountChanged && _canUpdateFutureAmount

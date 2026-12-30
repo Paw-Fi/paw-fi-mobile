@@ -1145,4 +1145,88 @@ void main() {
       );
     },
   );
+
+  test('the update to schema 18 reads the payments of banks once more, and '
+      'shows everything until then', () async {
+    final directory = await Directory.systemTemp.createTemp('schema-18-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/moneko.db';
+    await database.close();
+    database = MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path))
+      ..bindTransactionSession(_alice);
+    server
+      ..put(1)
+      ..put(2)
+      ..put(3, household: _space)
+      ..put(4)
+      ..putTransfer(9);
+    server.rows[_id(2)]!['bank_account_id'] = 'bank-1';
+    // Its bank is gone, but what it was found to be is not.
+    server.rows[_id(3)]!['analytics_class'] = 'transfer_out';
+    server.rows[_id(4)]!['bank_account_id'] = 'bank-1';
+    await service().sync(userId: _alice);
+    // An edit of a payment waits to be sent.
+    await database.writeOptimisticTransaction(
+      entry: ExpenseEntry.fromJson({
+        ...server.rows[_id(4)]!,
+        'amount_cents': 4242,
+      }),
+      clientMutationId: 'edit-4',
+      operation: 'update',
+      payload: {'functionName': 'update-expense', 'userId': _alice},
+    );
+    final before = await held();
+    await database.close();
+
+    sqlite3.open(path)
+      ..execute('ALTER TABLE local_transactions DROP COLUMN provider_pending')
+      ..execute(
+        'ALTER TABLE local_transactions DROP COLUMN classification_source',
+      )
+      ..execute('ALTER TABLE local_transactions DROP COLUMN has_bank_match')
+      ..execute('PRAGMA user_version = 17')
+      ..dispose();
+    database = MonekoDatabase.fromExistingDatabaseForTesting(sqlite3.open(path))
+      ..bindTransactionSession(_alice);
+    Future<ExpenseEntry> stored(int n) async =>
+        (await database.getTransactionByIdOrClientRecordId(_id(n)))!;
+
+    // Offline, nothing is missing and nothing is taken for incomplete.
+    expect(await held(), before);
+    expect(complete(null), isTrue);
+    expect(complete(_space), isTrue);
+    expect((await stored(2)).classificationSource, isNull);
+    expect((await stored(4)).amountCents, 4242);
+    expect(await database.getOutboxMutations(), hasLength(1));
+
+    // The server says the new fields without a new revision of any row.
+    for (final n in [2, 3, 4]) {
+      server.rows[_id(n)]!.addAll({
+        'provider_pending': n == 2,
+        'classification_source': 'plaid_pfc_v2',
+        'has_bank_match': n == 3,
+      });
+    }
+    server.rows[_id(4)]!['amount_cents'] = 4242;
+    await database.markOptimisticTransactionUpdateSynced(
+      clientMutationId: 'edit-4',
+      entry: ExpenseEntry.fromJson(server.rows[_id(4)]!),
+    );
+    server.rowRequests.clear();
+    final result = await service().sync(userId: _alice);
+    expect(result.verified, isTrue);
+    // Only those of a bank, and no transfer between wallets.
+    expect(server.rowRequests.expand((ids) => ids).toSet(), {
+      _id(2),
+      _id(3),
+    });
+    expect((await stored(2)).providerPending, isTrue);
+    expect((await stored(2)).classificationSource, 'plaid_pfc_v2');
+    expect((await stored(3)).hasBankMatch, isTrue);
+
+    server.rowRequests.clear();
+    now = now.add(const Duration(hours: 13));
+    await service().sync(userId: _alice);
+    expect(server.rowRequests, isEmpty);
+  });
 }

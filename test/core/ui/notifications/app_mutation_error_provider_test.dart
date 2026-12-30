@@ -129,6 +129,29 @@ void main() {
     });
   }
 
+  testWidgets('an answer about a payment that changed meanwhile says so', (
+    tester,
+  ) async {
+    final container = await pump(tester);
+    container
+        .read(appMutationErrorProvider.notifier)
+        .state = const AppMutationErrorEvent(
+      id: 'answer:rent',
+      feature: bankPaymentAnswerRefusedFeature,
+      ownerId: 'owner',
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.text("This payment has changed, so your answer wasn't saved."),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
+    expect(container.read(appMutationErrorProvider), isNull);
+    await tester.pump(const Duration(seconds: 8));
+  });
+
   testWidgets('another account never sees the notice', (tester) async {
     final container = await pump(tester);
     container

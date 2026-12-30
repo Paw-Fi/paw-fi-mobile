@@ -68,10 +68,12 @@ Future<void> _offerReconnect(
   if (result?.confirmed == true && context.mounted) await reconnect();
 }
 
-/// English fallback until the string in translations.json is exported to the
-/// localization catalogs.
-extension _BankRefreshL10n on AppLocalizations {
-  String get bankRefreshNeedsReconnect =>
-      'This bank connection needs to be reconnected before Moneko can sync '
-      'it.';
+/// How long until a bank can be refreshed again.
+String formatBankRefreshWait(AppLocalizations l10n, Duration wait) {
+  final hours = wait.inHours;
+  final minutes = wait.inMinutes % 60;
+  if (wait.inMinutes <= 0) return l10n.lessThanOneMinuteShort;
+  if (hours == 0) return l10n.minutesShort('$minutes');
+  if (minutes == 0) return l10n.hoursShort('$hours');
+  return l10n.hoursMinutesShort('$hours', '$minutes');
 }

@@ -65,6 +65,14 @@ class ExpenseEntry {
   final bool? providerPending;
   final bool providerRecurring;
   final String? analyticsClass;
+
+  /// Who decided [analyticsClass]: the bank, the user or Moneko. Null until the
+  /// server has said it.
+  final String? classificationSource;
+
+  /// The user had recorded this payment and the bank reported it as well: both
+  /// are one transaction. Null when the reply did not say.
+  final bool? hasBankMatch;
   final bool analyticsIsFinal;
   final int? analyticsSpendingMultiplier;
   final bool? analyticsCountsTowardIncome;
@@ -118,6 +126,8 @@ class ExpenseEntry {
     this.providerPending,
     this.providerRecurring = false,
     this.analyticsClass,
+    this.classificationSource,
+    this.hasBankMatch,
     this.analyticsIsFinal = true,
     this.analyticsSpendingMultiplier,
     this.analyticsCountsTowardIncome,
@@ -145,6 +155,11 @@ class ExpenseEntry {
   /// Recorded before the series that counts it as paid: it stays an ordinary
   /// transaction, also when the series is deleted.
   bool get isLinkedToRecurring => recurringConfirmationSource == 'linked';
+
+  /// Reported by a bank, also when that bank is no longer connected.
+  bool get isBankPayment =>
+      bankAccountId?.trim().isNotEmpty == true ||
+      (classificationSource ?? 'manual') != 'manual';
 
   bool get isProviderPending =>
       bankAccountId?.trim().isNotEmpty == true &&
@@ -261,6 +276,8 @@ class ExpenseEntry {
       providerPending: providerPending,
       providerRecurring: json['provider_recurring'] == true,
       analyticsClass: json['analytics_class'] as String?,
+      classificationSource: json['classification_source'] as String?,
+      hasBankMatch: json['has_bank_match'] as bool?,
       analyticsIsFinal: analyticsIsFinal,
       analyticsSpendingMultiplier:
           (json['analytics_spending_multiplier'] as num?)?.toInt(),
@@ -323,6 +340,9 @@ class ExpenseEntry {
       'provider_pending': providerPending,
       'provider_recurring': providerRecurring,
       'analytics_class': analyticsClass,
+      if (classificationSource != null)
+        'classification_source': classificationSource,
+      if (hasBankMatch != null) 'has_bank_match': hasBankMatch,
       'analytics_is_final': analyticsIsFinal,
       'analytics_spending_multiplier': analyticsSpendingMultiplier,
       'analytics_counts_toward_income': analyticsCountsTowardIncome,
@@ -377,6 +397,8 @@ class ExpenseEntry {
     bool? providerPending,
     bool? providerRecurring,
     String? analyticsClass,
+    String? classificationSource,
+    bool? hasBankMatch,
     bool? analyticsIsFinal,
     int? analyticsSpendingMultiplier,
     bool? analyticsCountsTowardIncome,
@@ -438,6 +460,8 @@ class ExpenseEntry {
       providerPending: providerPending ?? this.providerPending,
       providerRecurring: providerRecurring ?? this.providerRecurring,
       analyticsClass: analyticsClass ?? this.analyticsClass,
+      classificationSource: classificationSource ?? this.classificationSource,
+      hasBankMatch: hasBankMatch ?? this.hasBankMatch,
       analyticsIsFinal: analyticsIsFinal ?? this.analyticsIsFinal,
       analyticsSpendingMultiplier:
           analyticsSpendingMultiplier ?? this.analyticsSpendingMultiplier,

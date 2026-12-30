@@ -124,6 +124,16 @@ List<String> _columns(String path) {
   }
 }
 
+/// What schema 18 added or lets the next sync read again; it has its own test
+/// in mobile_sync_service_test.dart.
+const _schema18Columns = {
+  'provider_pending',
+  'classification_source',
+  'has_bank_match',
+  'server_revision',
+  'verified_at',
+};
+
 /// Every row of every table, without the schema 17 column and without the
 /// feed cache completeness flag (the upgrade deliberately resets it).
 Map<String, List<String>> _contents(String path) {
@@ -142,6 +152,7 @@ Map<String, List<String>> _contents(String path) {
             jsonEncode({
               for (final entry in row.entries)
                 if (entry.key != 'transfer_fee_transfer_id' &&
+                    !_schema18Columns.contains(entry.key) &&
                     !(table == 'local_transaction_feed_cache' &&
                         entry.key == 'is_complete'))
                   entry.key: entry.value,
@@ -442,7 +453,7 @@ void main() {
 
       final db = _open(path);
       addTearDown(db.close);
-      expect(_version(path), 17);
+      expect(_version(path), 18);
       expect(_columns(path), contains('transfer_fee_transfer_id'));
       expect(
         _contents(path),
@@ -711,7 +722,7 @@ void main() {
       final upgraded = _contents(path);
       expect(upgraded, v16);
       await _open(path).close();
-      expect(_version(path), 17);
+      expect(_version(path), 18);
       expect(_contents(path), upgraded);
 
       // The upgrade step run again over a schema that already has the column.
@@ -719,7 +730,7 @@ void main() {
       raw.execute('PRAGMA user_version = 16');
       raw.dispose();
       await _open(path).close();
-      expect(_version(path), 17);
+      expect(_version(path), 18);
       expect(
         _columns(path).where((c) => c == 'transfer_fee_transfer_id'),
         hasLength(1),
@@ -756,7 +767,7 @@ void main() {
 
       final recovered = _open(interrupted);
       addTearDown(recovered.close);
-      expect(_version(interrupted), 17);
+      expect(_version(interrupted), 18);
       expect(_columns(interrupted), contains('transfer_fee_transfer_id'));
       expect(_contents(interrupted), interruptedBefore);
       expect(
@@ -766,11 +777,11 @@ void main() {
     },
   );
 
-  test('a fresh install creates schema 17 directly', () async {
+  test('a fresh install creates the current schema directly', () async {
     final path = '${folder.path}/fresh.sqlite';
     final db = _open(path);
     addTearDown(db.close);
-    expect(_version(path), 17);
+    expect(_version(path), 18);
     final columns = _columns(path);
     // Created with the table, next to transfer_time, not appended by ALTER.
     expect(

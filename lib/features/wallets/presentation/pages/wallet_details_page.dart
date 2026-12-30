@@ -570,7 +570,7 @@ class WalletDetailsPage extends HookConsumerWidget {
           context: context,
           title: context.l10n.syncUnavailable,
           description: context.l10n.youCannotSyncMoreThanOncePerDay(
-            _formatDurationCompact(context, remaining),
+            formatBankRefreshWait(context.l10n, remaining),
           ),
           confirmLabel: context.l10n.gotIt,
           showCancelButton: false,
@@ -754,72 +754,7 @@ class WalletDetailsPage extends HookConsumerWidget {
       await refreshWalletDetails();
     }
 
-    Future<void> onEdit() async {
-      final result = await showCreateEditWalletSheet(
-        context,
-        initial: latestWallet,
-      );
-      if (result == null) return;
-      if (!context.mounted) return;
-
-      final retargetedCurrentBalanceCents =
-          retargetWalletBalanceForOpeningChange(
-            previousOpeningBalanceCents: latestWallet.openingBalanceCents,
-            nextOpeningBalanceCents: result.openingBalanceCents,
-            currentBalanceCents: latestWallet.currentBalanceCents,
-          );
-
-      final optimisticAccount = _copyAccount(
-        latestWallet,
-        name: result.name,
-        icon: result.icon,
-        color: result.color,
-        logoUrl: result.logoUrl,
-        currency: latestWallet.currency,
-        goalAmountCents: result.goalAmountCents,
-        isDefault: result.isDefault,
-        excludeFromAnalytics: result.excludeFromAnalytics,
-        openingBalanceCents: result.openingBalanceCents,
-        currentBalanceCents: retargetedCurrentBalanceCents,
-      );
-
-      actions.setOptimisticWallet(optimisticAccount);
-
-      try {
-        await actions.updateAccount(
-          walletId: latestWallet.id,
-          name: result.name,
-          icon: result.icon,
-          color: result.color,
-          logoUrl: result.logoUrl,
-          // Only a logo the user changed: the server accepts only logos under
-          // the caller's own folder, and a Space wallet's logo may have been
-          // uploaded by another member. An omitted logo is kept as stored.
-          includeLogoUrl: result.logoUrl != latestWallet.logoUrl,
-          // A balance change made elsewhere moves the opening balance on the
-          // server: sent back unchanged, the one shown here would undo it.
-          openingBalanceCents:
-              result.openingBalanceCents == latestWallet.openingBalanceCents
-              ? null
-              : result.openingBalanceCents,
-          goalAmountCents: result.goalAmountCents,
-          includeGoalAmount: true,
-          isDefault: result.isDefault,
-          excludeFromAnalytics: result.excludeFromAnalytics,
-          invalidate: false,
-        );
-        if (context.mounted) {
-          AppToast.success(context, context.l10n.walletUpdatedSuccessfully);
-        }
-
-        actions.refreshAccountData();
-      } catch (error) {
-        actions.clearOptimisticWallet(latestWallet.id);
-        if (context.mounted) {
-          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
-        }
-      }
-    }
+    Future<void> onEdit() => editWallet(context, ref, latestWallet);
 
     Future<void> onArchive() async {
       final confirm = await MonekoAlertDialog.show(
@@ -1517,40 +1452,6 @@ List<ExpenseEntry> _mergeWalletDetailTransactions({
   return merged;
 }
 
-WalletEntity _copyAccount(
-  WalletEntity source, {
-  String? name,
-  String? icon,
-  String? color,
-  String? logoUrl,
-  String? currency,
-  int? openingBalanceCents,
-  int? goalAmountCents,
-  bool? isDefault,
-  bool? excludeFromAnalytics,
-  int? currentBalanceCents,
-}) {
-  return WalletEntity(
-    id: source.id,
-    userId: source.userId,
-    householdId: source.householdId,
-    name: name ?? source.name,
-    icon: icon ?? source.icon,
-    color: color ?? source.color,
-    logoUrl: logoUrl,
-    currency: currency ?? source.currency,
-    openingBalanceCents: openingBalanceCents ?? source.openingBalanceCents,
-    goalAmountCents: goalAmountCents,
-    isDefault: isDefault ?? source.isDefault,
-    isSystem: source.isSystem,
-    isArchived: source.isArchived,
-    currentBalanceCents: currentBalanceCents ?? source.currentBalanceCents,
-    hasProviderBalance: source.hasProviderBalance,
-    linkedBankAccountId: source.linkedBankAccountId,
-    excludeFromAnalytics: excludeFromAnalytics ?? source.excludeFromAnalytics,
-  );
-}
-
 BankAccount? _findLinkedBankAccount(
   List<BankAccount> bankAccounts,
   String linkedBankAccountId,
@@ -1649,8 +1550,8 @@ Future<BankConnection?> _selectManualSyncBankConnection(
       detailOf: (connection) => _manualSyncRemaining(connection, nowUtc) == null
           ? context.l10n.syncNowAvailable
           : context.l10n.availableInDuration(
-              _formatDurationCompact(
-                context,
+              formatBankRefreshWait(
+                context.l10n,
                 _manualSyncRemaining(connection, nowUtc)!,
               ),
             ),
@@ -1784,23 +1685,6 @@ String _bankConnectionActionDescription(
     newAccountsAvailable: context.l10n.newBankAccountsAvailableToReview,
     needsRepair: context.l10n.bankNeedsRepairBeforeSyncing,
   );
-}
-
-String _formatDurationCompact(BuildContext context, Duration duration) {
-  final totalMinutes = duration.inMinutes;
-  if (totalMinutes <= 0) {
-    return context.l10n.lessThanOneMinuteShort;
-  }
-
-  final hours = totalMinutes ~/ 60;
-  final minutes = totalMinutes % 60;
-  if (hours <= 0) {
-    return context.l10n.minutesShort(minutes.toString());
-  }
-  if (minutes == 0) {
-    return context.l10n.hoursShort(hours.toString());
-  }
-  return context.l10n.hoursMinutesShort(hours.toString(), minutes.toString());
 }
 
 class _WalletMetadataBadges extends StatelessWidget {

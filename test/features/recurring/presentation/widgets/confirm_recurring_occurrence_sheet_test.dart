@@ -6,6 +6,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
+import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/bank_payments/presentation/providers/stored_transaction_provider.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/presentation/providers/space_transaction_permissions_provider.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
@@ -15,6 +17,11 @@ import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
+
+class _SignedIn extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
+}
 
 void main() {
   for (final isEditing in [false, true]) {
@@ -258,6 +265,76 @@ void main() {
         find.text('Unconfirm payment'),
         canUndo ? findsOneWidget : findsNothing,
       );
+    });
+  }
+
+  for (final hasBankMatch in [true, false]) {
+    testWidgets(
+        'a bill the bank paid ${hasBankMatch ? 'can' : 'cannot'} be told apart '
+        'when it is ${hasBankMatch ? '' : 'not '}matched', (tester) async {
+      final day = DateTime(2026, 7, 1);
+      ExpenseEntry payment({bool? hasBankMatch}) => ExpenseEntry(
+            id: 'actual-id',
+            date: day,
+            amountCents: 10000,
+            currency: 'USD',
+            createdAt: day,
+            userId: 'owner',
+            hasBankMatch: hasBankMatch,
+          );
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_SignedIn.new),
+          walletsByCurrencyProvider.overrideWith((ref, query) async => []),
+          // The series does not say it, this device's own copy does.
+          storedTransactionProvider('actual-id').overrideWith(
+            (ref) async => payment(hasBankMatch: hasBankMatch),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: FilledButton(
+                onPressed: () => showConfirmRecurringOccurrenceSheet(
+                  context: context,
+                  recurringTransaction: RecurringTransaction(
+                    id: 'recurring-id',
+                    date: day,
+                    category: 'housing',
+                    amount: 100,
+                    currency: 'USD',
+                    ownerType: 'me',
+                    privacyScope: 'full',
+                    type: 'expense',
+                    attachments: const [],
+                    createdAt: day,
+                  ),
+                  scheduledOccurrenceDate: day,
+                  existingOccurrence: RecurringOccurrenceTimelineItem(
+                    scheduledOccurrenceDate: day,
+                    status: 'confirmed',
+                    confirmationSource: 'user',
+                    amountCents: 10000,
+                    actualTransaction: payment(),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Not the same payment'),
+        hasBankMatch ? findsOneWidget : findsNothing,
+      );
+      // Undoing the confirmation alone would match the same two again.
+      expect(find.text('Unconfirm payment'), findsOneWidget);
     });
   }
 

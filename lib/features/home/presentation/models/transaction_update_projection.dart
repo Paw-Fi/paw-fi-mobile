@@ -18,9 +18,8 @@ ExpenseEntry applyTransactionUpdate(
       updates.containsKey('account_id') &&
       updates['account_id'] != expense.walletId;
   final updatesCategory = updates.containsKey('category');
-  final analyticsClass = updatesCategory
-      ? _analyticsClassForCategory(expense, updates['category'])
-      : expense.analyticsClass;
+  final decision = _decisionOf(expense, updates);
+  final counting = decision?.counting;
 
   return ExpenseEntry(
     id: expense.id,
@@ -90,18 +89,20 @@ ExpenseEntry applyTransactionUpdate(
     type: expense.type,
     providerPending: expense.providerPending,
     providerRecurring: expense.providerRecurring,
-    analyticsClass: analyticsClass,
+    analyticsClass:
+        decision?.analyticsClass ??
+        expense.analyticsClass ??
+        // What the server stores for an entry it has not answered yet.
+        (updatesCategory
+            ? (expense.type == 'income' ? 'income' : 'consumer_spend')
+            : null),
+    classificationSource: decision?.source ?? expense.classificationSource,
+    hasBankMatch: expense.hasBankMatch,
     analyticsIsFinal: expense.analyticsIsFinal,
-    analyticsSpendingMultiplier: updatesCategory
-        ? switch (analyticsClass) {
-            'consumer_spend' => 1,
-            'refund_or_reversal' => -1,
-            _ => 0,
-          }
-        : expense.analyticsSpendingMultiplier,
-    analyticsCountsTowardIncome: updatesCategory
-        ? analyticsClass == 'income'
-        : expense.analyticsCountsTowardIncome,
+    analyticsSpendingMultiplier:
+        counting?.spendingMultiplier ?? expense.analyticsSpendingMultiplier,
+    analyticsCountsTowardIncome:
+        counting?.countsTowardIncome ?? expense.analyticsCountsTowardIncome,
     isRecurring: updates['is_recurring'] as bool? ?? expense.isRecurring,
     recurrenceRuleJson: updates.containsKey('recurrence_rule')
         ? (recurrenceRule is Map
@@ -114,23 +115,103 @@ ExpenseEntry applyTransactionUpdate(
   );
 }
 
-String _analyticsClassForCategory(ExpenseEntry expense, Object? category) {
-  final normalizedCategory = category?.toString().trim().toLowerCase() ?? '';
+typedef _Counting = ({int spendingMultiplier, bool countsTowardIncome});
+typedef _Decision = ({
+  String analyticsClass,
+  String source,
+  _Counting? counting,
+});
+
+/// What an edit says the payment is, null when it says nothing. The server
+/// decides the same (set_expense_analytics_classification_v1), so totals are
+/// right before it replies.
+_Decision? _decisionOf(ExpenseEntry expense, Map<String, dynamic> updates) {
   final isIncome = (expense.type ?? 'expense').toLowerCase() == 'income';
-  // As on the server, only bank rows use the bank classification contract.
-  if (expense.bankAccountId?.trim().isNotEmpty == true) {
-    switch (normalizedCategory) {
-      case 'transfers':
-        return isIncome ? 'transfer_in' : 'transfer_out';
-      case 'debt payments':
-        return 'debt_payment';
-      case 'bank fees' || 'fees & charges':
-        return 'bank_fee';
-    }
+  final isFinal =
+      expense.analyticsIsFinal &&
+      !(expense.isBankPayment && expense.isRecurring);
+
+  if (updates['analytics_class'] case final String answer) {
+    final analyticsClass = analyticsClassForDirection(
+      answer,
+      isIncome: isIncome,
+    );
+    return (
+      analyticsClass: analyticsClass,
+      source: 'user_override',
+      counting: _countingOf(analyticsClass, isFinal: isFinal),
+    );
   }
-  // A refund keeps being a refund in another category, as on the server.
-  if (expense.analyticsClass == 'refund_or_reversal') {
-    return 'refund_or_reversal';
+
+  final category = _normalized(updates['category']);
+  if (expense.isBankPayment &&
+      updates.containsKey('category') &&
+      category != _normalized(expense.category) &&
+      category.isNotEmpty &&
+      category != 'uncategorized') {
+    final analyticsClass = _analyticsClassForCategory(
+      category,
+      isIncome: isIncome,
+      isRefund: expense.analyticsClass == 'refund_or_reversal',
+    );
+    return (
+      analyticsClass: analyticsClass,
+      source: 'user_category',
+      counting: _countingOf(analyticsClass, isFinal: isFinal),
+    );
   }
-  return isIncome ? 'income' : 'consumer_spend';
+
+  // Left to the bank again. Only the server knows what it says.
+  return updates.containsKey('analytics_class')
+      ? (
+          analyticsClass: expense.analyticsClass ?? 'unknown',
+          source: 'bank',
+          counting: null,
+        )
+      : null;
 }
+
+String _normalized(Object? category) =>
+    category?.toString().trim().toLowerCase() ?? '';
+
+/// [analyticsClass] fitted to the way the money went, like the server's
+/// expense_class_for_direction_v1: a purchase that comes back is a refund.
+String analyticsClassForDirection(
+  String analyticsClass, {
+  required bool isIncome,
+}) => switch ((analyticsClass, isIncome)) {
+  ('consumer_spend' || 'bank_fee', true) => 'refund_or_reversal',
+  ('transfer_out', true) => 'transfer_in',
+  ('income' || 'refund_or_reversal', false) => 'consumer_spend',
+  ('transfer_in', false) => 'transfer_out',
+  ('loan_disbursement', false) => 'debt_payment',
+  _ => analyticsClass,
+};
+
+String _analyticsClassForCategory(
+  String category, {
+  required bool isIncome,
+  required bool isRefund,
+}) => switch (category) {
+  'transfers' => isIncome ? 'transfer_in' : 'transfer_out',
+  'debt payments' => 'debt_payment',
+  'bank fees' ||
+  'fees & charges' => isIncome ? 'refund_or_reversal' : 'bank_fee',
+  // A refund stays one in another category.
+  'refunds' when isIncome => 'refund_or_reversal',
+  _ when isIncome && isRefund => 'refund_or_reversal',
+  _ => isIncome ? 'income' : 'consumer_spend',
+};
+
+/// The server's expense_counting_v1. Only an answer can say 'unknown' here: it
+/// leaves the payment out of every total.
+_Counting _countingOf(String analyticsClass, {required bool isFinal}) => (
+  spendingMultiplier: !isFinal
+      ? 0
+      : switch (analyticsClass) {
+          'consumer_spend' || 'bank_fee' => 1,
+          'refund_or_reversal' => -1,
+          _ => 0,
+        },
+  countsTowardIncome: isFinal && analyticsClass == 'income',
+);

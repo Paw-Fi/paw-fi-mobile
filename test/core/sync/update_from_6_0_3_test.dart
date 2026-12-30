@@ -706,7 +706,7 @@ void main() {
     // The update: today's code opens the same file.
     final db = MonekoDatabase.fromExistingDatabaseForTesting(raw)
       ..bindTransactionSession(_owner);
-    expect(raw.select('PRAGMA user_version').single.values.single, 17);
+    expect(raw.select('PRAGMA user_version').single.values.single, 18);
     final queued = await db.getOutboxMutations();
     final payloads = {
       for (final row in queued)

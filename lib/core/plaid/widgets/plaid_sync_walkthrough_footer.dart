@@ -63,12 +63,17 @@ class PlaidSyncWalkthroughFooter extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        Text(
-                          loadingMessage ?? context.l10n.loading,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0,
+                        Flexible(
+                          child: Text(
+                            loadingMessage ?? context.l10n.loading,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              height: 1.2,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0,
+                            ),
                           ),
                         ),
                       ],

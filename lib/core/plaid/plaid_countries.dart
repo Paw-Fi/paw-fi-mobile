@@ -122,106 +122,113 @@ String plaidCountryLabel(BuildContext context, PlaidCountryOption option) {
   return option.label;
 }
 
-bool isPlaidSupportedTimezone(String? preferredTimezone) {
-  if (kDebugMode) {
-    return true;
-  }
+const _americanTimezones = <String>{
+  'america/new_york',
+  'america/detroit',
+  'america/kentucky/louisville',
+  'america/kentucky/monticello',
+  'america/indiana/indianapolis',
+  'america/indiana/vincennes',
+  'america/indiana/winamac',
+  'america/indiana/marengo',
+  'america/indiana/petersburg',
+  'america/indiana/vevay',
+  'america/chicago',
+  'america/indiana/tell_city',
+  'america/indiana/knox',
+  'america/menominee',
+  'america/north_dakota/center',
+  'america/north_dakota/new_salem',
+  'america/north_dakota/beulah',
+  'america/denver',
+  'america/boise',
+  'america/phoenix',
+  'america/los_angeles',
+  'america/anchorage',
+  'america/juneau',
+  'america/sitka',
+  'america/metlakatla',
+  'america/yakutat',
+  'america/nome',
+  'america/adak',
+  'pacific/honolulu',
+};
+
+const _canadianTimezones = <String>{
+  'america/st_johns',
+  'america/halifax',
+  'america/glace_bay',
+  'america/moncton',
+  'america/goose_bay',
+  'america/blanc-sablon',
+  'america/toronto',
+  'america/iqaluit',
+  'america/atikokan',
+  'america/winnipeg',
+  'america/rankin_inlet',
+  'america/resolute',
+  'america/regina',
+  'america/swift_current',
+  'america/edmonton',
+  'america/cambridge_bay',
+  'america/inuvik',
+  'america/creston',
+  'america/dawson_creek',
+  'america/fort_nelson',
+  'america/vancouver',
+  'america/whitehorse',
+  'america/dawson',
+};
+
+/// Minutes east of UTC of timezones that were stored as an offset.
+const _supportedOffsetMinutes = <int>{
+  -600,
+  -540,
+  -480,
+  -420,
+  -360,
+  -300,
+  -240,
+  -210,
+  -180,
+  -150,
+};
+
+/// Where a user in this timezone most likely has a bank. Null where connecting
+/// one is not offered.
+String? plaidCountryOfTimezone(String? preferredTimezone) {
   final rawTimezone = preferredTimezone?.trim();
   if (rawTimezone == null || rawTimezone.isEmpty) {
-    return false;
+    return null;
   }
-  final canonicalTimezone = canonicalTimezoneValue(rawTimezone)?.trim();
-  final timezoneCandidates = <String>{
+  final candidates = {
     rawTimezone,
-    if (canonicalTimezone != null && canonicalTimezone.isNotEmpty)
-      canonicalTimezone,
+    ?canonicalTimezoneValue(rawTimezone)?.trim(),
   };
-  final normalizedCandidates = timezoneCandidates
-      .map((timezone) => timezone.trim().toLowerCase())
-      .where((timezone) => timezone.isNotEmpty)
-      .toSet();
+  final names = candidates.map((timezone) => timezone.toLowerCase());
 
-  if (normalizedCandidates.any(
-    (timezone) => timezone.startsWith('us/') || timezone.startsWith('canada/'),
+  if (names.any(
+    (name) => name.startsWith('canada/') || _canadianTimezones.contains(name),
   )) {
-    return true;
+    return 'CA';
   }
-
-  const supportedLegacyOffsetMinutes = <int>{
-    -600,
-    -540,
-    -480,
-    -420,
-    -360,
-    -300,
-    -240,
-    -210,
-    -180,
-    -150,
-  };
-  if (timezoneCandidates
-      .map(_tryParseFlexibleTimezoneOffsetMinutes)
-      .any(supportedLegacyOffsetMinutes.contains)) {
-    return true;
+  if (names.any(
+    (name) => name.startsWith('us/') || _americanTimezones.contains(name),
+  )) {
+    return 'US';
   }
-
-  const supportedPlaidIanaTimezones = <String>{
-    'america/new_york',
-    'america/detroit',
-    'america/kentucky/louisville',
-    'america/kentucky/monticello',
-    'america/indiana/indianapolis',
-    'america/indiana/vincennes',
-    'america/indiana/winamac',
-    'america/indiana/marengo',
-    'america/indiana/petersburg',
-    'america/indiana/vevay',
-    'america/chicago',
-    'america/indiana/tell_city',
-    'america/indiana/knox',
-    'america/menominee',
-    'america/north_dakota/center',
-    'america/north_dakota/new_salem',
-    'america/north_dakota/beulah',
-    'america/denver',
-    'america/boise',
-    'america/phoenix',
-    'america/los_angeles',
-    'america/anchorage',
-    'america/juneau',
-    'america/sitka',
-    'america/metlakatla',
-    'america/yakutat',
-    'america/nome',
-    'america/adak',
-    'pacific/honolulu',
-    'america/st_johns',
-    'america/halifax',
-    'america/glace_bay',
-    'america/moncton',
-    'america/goose_bay',
-    'america/blanc-sablon',
-    'america/toronto',
-    'america/iqaluit',
-    'america/atikokan',
-    'america/winnipeg',
-    'america/rankin_inlet',
-    'america/resolute',
-    'america/regina',
-    'america/swift_current',
-    'america/edmonton',
-    'america/cambridge_bay',
-    'america/inuvik',
-    'america/creston',
-    'america/dawson_creek',
-    'america/fort_nelson',
-    'america/vancouver',
-    'america/whitehorse',
-    'america/dawson',
-  };
-
-  return normalizedCandidates.any(supportedPlaidIanaTimezones.contains);
+  for (final timezone in candidates) {
+    final offset = _tryParseFlexibleTimezoneOffsetMinutes(timezone);
+    if (_supportedOffsetMinutes.contains(offset)) {
+      // Only Newfoundland is half an hour off.
+      return offset! % 60 == 0 ? 'US' : 'CA';
+    }
+  }
+  return null;
 }
+
+bool isPlaidSupportedTimezone(String? preferredTimezone) =>
+    kDebugMode || plaidCountryOfTimezone(preferredTimezone) != null;
 
 int? _tryParseFlexibleTimezoneOffsetMinutes(String timezone) {
   final trimmed = timezone.trim();

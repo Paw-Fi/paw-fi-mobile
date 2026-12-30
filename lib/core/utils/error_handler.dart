@@ -340,6 +340,10 @@ class ErrorHandler {
       return _l10n.recurringHasHistoryCannotDelete;
     }
 
+    if (code == 'HOUSEHOLD_CONNECTION_REQUIRES_ADMIN') {
+      return _l10n.bankConnectionsSpaceManageRestricted;
+    }
+
     if (code == 'UNAUTHORIZED' || error.status == 401 || error.status == 403) {
       return _l10n.errorNoPermission;
     }

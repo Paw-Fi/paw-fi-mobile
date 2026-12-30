@@ -893,6 +893,13 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         1;
   }
 
+  /// Shows [entries] on every screen as this device has stored them. A copy
+  /// kept from an earlier edit would hide that.
+  Future<void> showStored(List<ExpenseEntry> entries) {
+    _removeLocalOptimisticTransactionsFromProviders(entries);
+    return _refreshAfterLocalTransactionMutation(ref.read(authProvider).uid);
+  }
+
   /// Returns the pending personal rows it removed, so a rollback can put
   /// back exactly those.
   List<ExpenseEntry> _applyOptimisticDeleteToProviders(

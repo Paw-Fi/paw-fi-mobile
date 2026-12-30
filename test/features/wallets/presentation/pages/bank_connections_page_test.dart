@@ -65,35 +65,38 @@ class _WalletFigures implements WalletsDataService {
 
   @override
   Future<WalletsMonthSnapshot> fetchMonthSnapshot(
-          WalletsMonthQuery query) async =>
-      WalletsMonthSnapshot(
-        monthStart: query.monthStart,
-        monthEndExclusive:
-            DateTime(query.monthStart.year, query.monthStart.month + 1),
-        incomeTotalCents: 0,
-        spentTotalCents: 0,
-        netWorthCents: balanceCents(),
-        walletBalances: {'w1': balanceCents()},
-      );
+    WalletsMonthQuery query,
+  ) async => WalletsMonthSnapshot(
+    monthStart: query.monthStart,
+    monthEndExclusive: DateTime(
+      query.monthStart.year,
+      query.monthStart.month + 1,
+    ),
+    incomeTotalCents: 0,
+    spentTotalCents: 0,
+    netWorthCents: balanceCents(),
+    walletBalances: {'w1': balanceCents()},
+  );
 }
 
 Widget _testApp(
   List<BankConnection> connections, {
   List<BankAccount> accounts = const [],
   String? preferredTimezone = 'America/New_York',
-}) =>
-    ProviderScope(
-      overrides: [
-        bankConnectionsProvider.overrideWith((ref) async => connections),
-        allVisibleBankAccountsProvider.overrideWith((ref) async => accounts),
-        appPreferredTimezoneProvider.overrideWithValue(preferredTimezone),
-      ],
-      child: const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: BankConnectionsPage(),
-      ),
-    );
+  Locale? locale,
+}) => ProviderScope(
+  overrides: [
+    bankConnectionsProvider.overrideWith((ref) async => connections),
+    allVisibleBankAccountsProvider.overrideWith((ref) async => accounts),
+    appPreferredTimezoneProvider.overrideWithValue(preferredTimezone),
+  ],
+  child: MaterialApp(
+    locale: locale,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: const BankConnectionsPage(),
+  ),
+);
 
 void main() {
   late http.Response Function(http.Request request) reply;
@@ -113,8 +116,9 @@ void main() {
     );
   });
 
-  testWidgets('supported region empty state routes to wallets add action',
-      (tester) async {
+  testWidgets('supported region empty state routes to wallets add action', (
+    tester,
+  ) async {
     await tester.pumpWidget(_testApp(const []));
     await tester.pumpAndSettle();
 
@@ -128,17 +132,19 @@ void main() {
   });
 
   testWidgets('revoked unassigned connection offers reconnect', (tester) async {
-    await tester.pumpWidget(_testApp(const [
-      BankConnection(
-        id: 'connection-1',
-        institutionName: 'Recovery Bank',
-        status: 'needs_reauth',
-        itemStatus: 'pending_relink',
-        relinkState: 'required',
-        canReconnect: true,
-        canDisconnect: true,
-      ),
-    ]));
+    await tester.pumpWidget(
+      _testApp(const [
+        BankConnection(
+          id: 'connection-1',
+          institutionName: 'Recovery Bank',
+          status: 'needs_reauth',
+          itemStatus: 'pending_relink',
+          relinkState: 'required',
+          canReconnect: true,
+          canDisconnect: true,
+        ),
+      ]),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Recovery Bank'), findsOneWidget);
@@ -147,34 +153,41 @@ void main() {
     expect(find.text('Disconnect Bank'), findsOneWidget);
   });
 
-  testWidgets('regular household member sees guidance without actions',
-      (tester) async {
-    await tester.pumpWidget(_testApp(const [
-      BankConnection(
-        id: 'connection-2',
-        householdId: 'household-1',
-        institutionName: 'Household Bank',
-        status: 'needs_reauth',
-        itemStatus: 'pending_relink',
-        relinkState: 'required',
-        linkedWalletCount: 1,
-        roleGuidance:
-            'A household owner or admin must manage this bank connection.',
-      ),
-    ]));
+  testWidgets('regular household member sees guidance without actions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _testApp(const [
+        BankConnection(
+          id: 'connection-2',
+          householdId: 'household-1',
+          institutionName: 'Household Bank',
+          status: 'needs_reauth',
+          itemStatus: 'pending_relink',
+          relinkState: 'required',
+          linkedWalletCount: 1,
+          roleGuidance:
+              'A household owner or admin must manage this bank connection.',
+        ),
+      ]),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Household Bank'), findsOneWidget);
+    // In the user's language, not in the server's words.
     expect(
-      find.text('A household owner or admin must manage this bank connection.'),
+      find.text(
+        'Only the Space owner or a Space admin can manage bank connections.',
+      ),
       findsOneWidget,
     );
     expect(find.text('Reconnect'), findsNothing);
     expect(find.text('Disconnect'), findsNothing);
   });
 
-  testWidgets('shows accounts under the connection-level disconnect boundary',
-      (tester) async {
+  testWidgets('shows accounts under the connection-level disconnect boundary', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _testApp(
         const [
@@ -213,27 +226,81 @@ void main() {
     expect(find.text('Disconnect Bank'), findsOneWidget);
   });
 
-  testWidgets('a refresh refused as too recent explains the wait',
-      (tester) async {
+  testWidgets('the accounts and the wait are told in the language of the app', (
+    tester,
+  ) async {
+    const kinds = [
+      ('depository', 'checking', 'CAD · 当座預金'),
+      ('depository', 'savings', 'CAD · 普通預金'),
+      ('credit', 'credit card', 'CAD · クレジットカード'),
+      ('loan', 'mortgage', 'CAD · ローン'),
+      ('depository', 'hsa', 'CAD'),
+    ];
+    await tester.pumpWidget(
+      _testApp(
+        [
+          BankConnection(
+            id: 'connection-5',
+            institutionName: 'Toronto Bank',
+            itemStatus: 'active',
+            itemHealthState: 'healthy',
+            nextManualRefreshEligibleAt: DateTime.now().add(
+              const Duration(hours: 5, minutes: 30, seconds: 30),
+            ),
+          ),
+        ],
+        accounts: [
+          for (final (type, subtype, _) in kinds)
+            BankAccount(
+              id: subtype,
+              name: 'Account',
+              bankConnectionId: 'connection-5',
+              currency: 'cad',
+              type: type,
+              subtype: subtype,
+            ),
+        ],
+        locale: const Locale('ja'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (_, _, text) in kinds) {
+      expect(find.text(text), findsOneWidget);
+    }
+
+    final l10n = lookupAppLocalizations(const Locale('ja'));
+    await tester.tap(find.text(l10n.syncBank));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(l10n.youCannotSyncMoreThanOncePerDay('5時間30分')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a refresh refused as too recent explains the wait', (
+    tester,
+  ) async {
     // plaid-item-control refuses with 409 and a reason, which
     // functions_client raises as FunctionException.
     reply = (request) => http.Response(
-          jsonEncode({
-            'error': 'Manual refresh is not available for this item right now',
-            'reason': 'recent_sync',
-          }),
-          409,
-          headers: {'content-type': 'application/json'},
-        );
-    await tester.pumpWidget(_testApp(const [
-      BankConnection(
-        id: 'connection-4',
-        institutionName: 'Fresh Bank',
-        itemStatus: 'active',
-        itemHealthState: 'healthy',
-        canDisconnect: true,
-      ),
-    ]));
+      jsonEncode({
+        'error': 'Manual refresh is not available for this item right now',
+        'reason': 'recent_sync',
+      }),
+      409,
+      headers: {'content-type': 'application/json'},
+    );
+    await tester.pumpWidget(
+      _testApp(const [
+        BankConnection(
+          id: 'connection-4',
+          institutionName: 'Fresh Bank',
+          itemStatus: 'active',
+          itemHealthState: 'healthy',
+          canDisconnect: true,
+        ),
+      ]),
+    );
     await tester.pumpAndSettle();
 
     final l10n = lookupAppLocalizations(const Locale('en'));
@@ -258,44 +325,47 @@ void main() {
     expect(cooldown, findsNothing);
   });
 
-  testWidgets('an expired bank login asks to reconnect and shows it',
-      (tester) async {
+  testWidgets('an expired bank login asks to reconnect and shows it', (
+    tester,
+  ) async {
     // plaid-item-control marks the connection as needing a reconnect and
     // answers 409 with reason reconnect_required.
     reply = (request) => http.Response(
-          jsonEncode({
-            'error': 'Bank re-authentication is required',
-            'errorCode': 'ITEM_LOGIN_REQUIRED',
-            'reason': 'reconnect_required',
-            'relinkState': 'required',
-          }),
-          409,
-          headers: {'content-type': 'application/json'},
-        );
+      jsonEncode({
+        'error': 'Bank re-authentication is required',
+        'errorCode': 'ITEM_LOGIN_REQUIRED',
+        'reason': 'reconnect_required',
+        'relinkState': 'required',
+      }),
+      409,
+      headers: {'content-type': 'application/json'},
+    );
     var connectionReads = 0;
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        bankConnectionsProvider.overrideWith((ref) async {
-          connectionReads++;
-          return const [
-            BankConnection(
-              id: 'connection-5',
-              institutionName: 'Expired Bank',
-              itemStatus: 'active',
-              itemHealthState: 'healthy',
-              canDisconnect: true,
-            ),
-          ];
-        }),
-        allVisibleBankAccountsProvider.overrideWith((ref) async => const []),
-        appPreferredTimezoneProvider.overrideWithValue('America/New_York'),
-      ],
-      child: const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: BankConnectionsPage(),
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bankConnectionsProvider.overrideWith((ref) async {
+            connectionReads++;
+            return const [
+              BankConnection(
+                id: 'connection-5',
+                institutionName: 'Expired Bank',
+                itemStatus: 'active',
+                itemHealthState: 'healthy',
+                canDisconnect: true,
+              ),
+            ];
+          }),
+          allVisibleBankAccountsProvider.overrideWith((ref) async => const []),
+          appPreferredTimezoneProvider.overrideWithValue('America/New_York'),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: BankConnectionsPage(),
+        ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     expect(connectionReads, 1);
 
@@ -316,8 +386,9 @@ void main() {
     expect(connectionReads, 2, reason: 'The card must show Reconnect.');
   });
 
-  testWidgets('a disconnect refreshes the wallets and what depends on them',
-      (tester) async {
+  testWidgets('a disconnect refreshes the wallets and what depends on them', (
+    tester,
+  ) async {
     var disconnected = false;
     reply = (request) {
       disconnected = true;
@@ -334,18 +405,23 @@ void main() {
       selectedCurrency: 'USD',
       currentMonthStart: month,
     );
-    final container = ProviderContainer(overrides: [
-      authProvider.overrideWith(_FakeAuth.new),
-      walletAuthHeadersProvider
-          .overrideWith((ref) => const {'Authorization': 'Bearer test'}),
-      analyticsProvider.overrideWith(_IdleAnalytics.new),
-      householdScopeProvider.overrideWithValue(const HouseholdScope(
-        viewMode: ViewMode.personal,
-        selected: SelectedHouseholdState(),
-        portfolioHouseholdIds: <String>{},
-      )),
-      walletsScopeQueryProvider.overrideWithValue(scope),
-      walletsByHouseholdIdProvider.overrideWith((ref, householdId) async => [
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_FakeAuth.new),
+        walletAuthHeadersProvider.overrideWith(
+          (ref) => const {'Authorization': 'Bearer test'},
+        ),
+        analyticsProvider.overrideWith(_IdleAnalytics.new),
+        householdScopeProvider.overrideWithValue(
+          const HouseholdScope(
+            viewMode: ViewMode.personal,
+            selected: SelectedHouseholdState(),
+            portfolioHouseholdIds: <String>{},
+          ),
+        ),
+        walletsScopeQueryProvider.overrideWithValue(scope),
+        walletsByHouseholdIdProvider.overrideWith(
+          (ref, householdId) async => [
             WalletEntity(
               id: 'w1',
               userId: 'u1',
@@ -363,10 +439,13 @@ void main() {
               hasProviderBalance: !disconnected,
               linkedBankAccountId: disconnected ? null : 'account-1',
             ),
-          ]),
-      walletsDataServiceProvider
-          .overrideWithValue(_WalletFigures(() => disconnected ? 5000 : 7000)),
-      bankConnectionsProvider.overrideWith((ref) async => [
+          ],
+        ),
+        walletsDataServiceProvider.overrideWithValue(
+          _WalletFigures(() => disconnected ? 5000 : 7000),
+        ),
+        bankConnectionsProvider.overrideWith(
+          (ref) async => [
             if (!disconnected)
               const BankConnection(
                 id: 'connection-6',
@@ -375,24 +454,28 @@ void main() {
                 itemHealthState: 'healthy',
                 canDisconnect: true,
               ),
-          ]),
-      bankAccountsProvider.overrideWith((ref) async => const []),
-      allVisibleBankAccountsProvider.overrideWith((ref) async => const []),
-      appPreferredTimezoneProvider.overrideWithValue('America/New_York'),
-    ]);
+          ],
+        ),
+        bankAccountsProvider.overrideWith((ref) async => const []),
+        allVisibleBankAccountsProvider.overrideWith((ref) async => const []),
+        appPreferredTimezoneProvider.overrideWithValue('America/New_York'),
+      ],
+    );
     addTearDown(container.dispose);
     // The Wallets page stays mounted below this page.
     container.listen(scopedWalletsProvider, (_, __) {});
     container.listen(walletsPageStateProvider(scope), (_, __) {});
 
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: BankConnectionsPage(),
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: BankConnectionsPage(),
+        ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     WalletEntity shownWallet() =>
         container.read(scopedWalletsProvider).requireValue.single;

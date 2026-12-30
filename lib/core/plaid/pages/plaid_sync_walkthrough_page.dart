@@ -1,4 +1,4 @@
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
@@ -6,17 +6,20 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/bank_sync/bank_provider_routing.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/navigation/main_menu_screen.dart';
-import 'package:moneko/core/plaid/models/bank_sync_review_session.dart';
+import 'package:moneko/core/plaid/models/connected_bank.dart';
+import 'package:moneko/core/plaid/pages/bank_connected_page.dart';
 import 'package:moneko/core/plaid/plaid_link_service.dart';
 import 'package:moneko/core/plaid/widgets/plaid_sync_country_selection_step.dart';
-import 'package:moneko/core/plaid/widgets/plaid_sync_review_page.dart';
 import 'package:moneko/core/plaid/widgets/plaid_sync_walkthrough_footer.dart';
 import 'package:moneko/core/plaid/widgets/plaid_sync_walkthrough_header.dart';
 import 'package:moneko/core/plaid/widgets/plaid_sync_walkthrough_step.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/bank_payments/presentation/providers/bank_import_provider.dart';
 import 'package:moneko/features/home/presentation/state/bank_connections_provider.dart';
+import 'package:moneko/features/home/presentation/state/bank_sync_result_provider.dart';
 import 'package:moneko/features/wallets/presentation/pages/bank_connections_page.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -161,13 +164,20 @@ class _PlaidSyncWalkthroughPageState
         return;
       }
       setState(() => _isConnecting = false);
-      AppToast.error(
-        context,
-        _extractFunctionError(
-          error,
-          fallback: context.l10n.couldNotConnectThisBankRightNow,
-        ),
-      );
+      switch (ErrorHandler.backendErrorCode(error)) {
+        case 'PLAID_SUBSCRIPTION_REQUIRED' || 'PLAID_CONNECTION_LIMIT_REACHED':
+          await PlusLockedSheet.show(
+            context,
+            highlightedFeature: PlusFeature.bankSync,
+          );
+        case 'HOUSEHOLD_CONNECTION_REQUIRES_ADMIN':
+          AppToast.error(context, ErrorHandler.getUserFriendlyMessage(error));
+        default:
+          AppToast.error(
+            context,
+            context.l10n.couldNotConnectThisBankRightNow,
+          );
+      }
     } finally {
       _stopExchangeStatusTimer();
     }
@@ -317,22 +327,21 @@ class _PlaidSyncWalkthroughPageState
       throw Exception(l10n.missingBankConnectionData);
     }
 
-    final session = BankSyncReviewSession.fromResponse(
-      data: exchangeData,
-      flowReason: widget.flowReason,
-      provider: 'plaid',
-      targetHouseholdId: widget.targetHouseholdId,
-      defaultAccountName: l10n.bankAccount,
+    final bank = ConnectedBank.fromJson(
+      exchangeData,
+      userId: userId,
+      name: linkResult.institutionName,
     );
-    if (!session.hasAccounts) {
-      throw Exception(l10n.noSupportedBankAccountsReturned);
-    }
-
     if (!mounted) return;
+    ref.read(bankSyncResultProvider.notifier).state = BankSyncResult(
+      // Home shows the currency of a new bank. A repaired one changes nothing.
+      currencyCode: _isReconnectFlow && !_isNewAccountsFlow
+          ? null
+          : bank.wallets.firstOrNull?.currency,
+    );
+    unawaited(ref.read(bankImportProvider(bank.connectionId).notifier).start());
     await Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (_) => PlaidSyncReviewPage(session: session),
-      ),
+      MaterialPageRoute<void>(builder: (_) => BankConnectedPage(bank: bank)),
     );
   }
 
