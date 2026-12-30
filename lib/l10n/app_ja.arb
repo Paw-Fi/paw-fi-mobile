@@ -4343,6 +4343,7 @@
   "yearReviewTitle": "{year}年の振り返り",
   "yearReviewOpen": "私の1年を見る",
   "yearReviewOpenAgain": "もう一度見る",
+  "yearReviewView": "{year}年の振り返りを見る",
   "yearReviewHide": "このカードを隠す",
   "yearReviewMoved": "「探す」からいつでも見られます。",
   "yearReviewOpenInBrowser": "ブラウザで開く",

@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -15,11 +17,23 @@ import 'year_review_fakes.dart';
 
 /// Also without a height, when there is nothing to find on screen.
 final _card = find.byType(YearReviewCard, skipOffstage: false);
+final _banner = find.byType(YearReviewBanner, skipOffstage: false);
+
+List<String> _languages() => [
+  for (final file in Directory('lib/l10n').listSync())
+    if (file.path.endsWith('.arb'))
+      file.path.split('app_').last.split('.').first,
+];
 
 void main() {
   late FakeYearReviewApi api;
 
-  setUpAll(loadPaywallTestFonts);
+  setUpAll(() async {
+    await loadPaywallTestFonts();
+    final rounded = FontLoader('Nunito')
+      ..addFont(rootBundle.load('lib/assets/fonts/Nunito.ttf'));
+    await rounded.load();
+  });
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     api = FakeYearReviewApi(newReview);
@@ -27,6 +41,7 @@ void main() {
 
   Future<List<String>> pumpHome(
     WidgetTester tester, {
+    Widget entry = const YearReviewCard(),
     String language = 'en',
     ThemeData? theme,
     double textScale = 1,
@@ -55,11 +70,11 @@ void main() {
             routes: [
               GoRoute(
                 path: '/',
-                builder: (_, _) => const Scaffold(
+                builder: (_, _) => Scaffold(
                   body: CustomScrollView(
                     slivers: [
-                      SliverToBoxAdapter(child: YearReviewCard()),
-                      SliverToBoxAdapter(child: Text('the rest of Home')),
+                      SliverToBoxAdapter(child: entry),
+                      const SliverToBoxAdapter(child: Text('the rest of Home')),
                     ],
                   ),
                 ),
@@ -127,11 +142,7 @@ void main() {
   testWidgets('every language fits, also in large text on a small phone', (
     tester,
   ) async {
-    final files = Directory('lib/l10n').listSync().map((file) => file.path);
-    final languages = [
-      for (final path in files)
-        if (path.endsWith('.arb')) path.split('app_').last.split('.').first,
-    ];
+    final languages = _languages();
     expect(languages, hasLength(15));
     for (final language in languages) {
       for (final (theme, scale, width) in [
@@ -169,4 +180,75 @@ void main() {
       }
     }
   });
+
+  testWidgets('the banner of Browse stays as long as there is a review', (
+    tester,
+  ) async {
+    // Opened before, and its card was put away.
+    api.status = const YearReviewStatus(
+      year: 2026,
+      isOpened: true,
+      isOnHome: false,
+    );
+    await pumpHome(tester, entry: const YearReviewBanner());
+    expect(find.text('View 2026 review'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    api.status = null;
+    await pumpHome(tester, entry: const YearReviewBanner());
+    expect(tester.getSize(_banner).height, 0);
+  });
+
+  testWidgets(
+    'the banner of Browse fits in every language and breaks no word',
+    (tester) async {
+      final languages = _languages();
+      expect(languages, hasLength(15));
+      for (final language in languages) {
+        for (final (theme, scale, width, hasPicture) in [
+          (AppTheme.lightTheme(), 1.0, 390.0, true),
+          (AppTheme.lightTheme(), 2.0, 360.0, true),
+          (AppTheme.darkTheme(), 1.0, 320.0, false),
+          (AppTheme.lightTheme(), 2.0, 320.0, false),
+        ]) {
+          await pumpHome(
+            tester,
+            entry: const YearReviewBanner(),
+            language: language,
+            theme: theme,
+            textScale: scale,
+            width: width,
+          );
+          final reason = '$language at $width with text x$scale';
+          expect(tester.takeException(), isNull, reason: reason);
+          final l10n = AppLocalizations.of(tester.element(_banner))!;
+          expect(l10n.localeName, language, reason: reason);
+          final label = find.text(l10n.yearReviewView('2026'));
+          final banner = tester.getRect(
+            find.descendant(of: _banner, matching: find.byType(InkWell)),
+          );
+          final text = tester.getRect(label);
+          expect(banner.contains(text.topLeft), isTrue, reason: reason);
+          expect(banner.contains(text.bottomRight), isTrue, reason: reason);
+          expect(banner.height, greaterThanOrEqualTo(76), reason: reason);
+          final paragraph = tester.renderObject<RenderParagraph>(label);
+          expect(
+            paragraph.getMinIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(paragraph.constraints.maxWidth),
+            reason: reason,
+          );
+          final picture = find.byType(Image);
+          expect(picture, hasPicture ? findsOneWidget : findsNothing);
+          if (hasPicture) {
+            expect(
+              text.overlaps(tester.getRect(picture)),
+              isFalse,
+              reason: reason,
+            );
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
+    },
+  );
 }

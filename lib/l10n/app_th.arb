@@ -4360,6 +4360,7 @@
   "yearReviewTitle": "สรุปปี {year} ของคุณ",
   "yearReviewOpen": "ดูปีของฉัน",
   "yearReviewOpenAgain": "ดูอีกครั้ง",
+  "yearReviewView": "ดูสรุปปี {year}",
   "yearReviewHide": "ซ่อนการ์ดนี้",
   "yearReviewMoved": "ดูได้ทุกเมื่อที่ “สำรวจ”",
   "yearReviewOpenInBrowser": "เปิดในเบราว์เซอร์",

@@ -4343,6 +4343,7 @@
   "yearReviewTitle": "Dein Jahresrückblick {year}",
   "yearReviewOpen": "Mein Jahr ansehen",
   "yearReviewOpenAgain": "Noch mal ansehen",
+  "yearReviewView": "Jahresrückblick {year} ansehen",
   "yearReviewHide": "Karte ausblenden",
   "yearReviewMoved": "Du findest ihn unter „Entdecken“.",
   "yearReviewOpenInBrowser": "Im Browser öffnen",

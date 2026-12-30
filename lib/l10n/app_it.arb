@@ -4290,6 +4290,7 @@
   "yearReviewTitle": "Il tuo riepilogo del {year}",
   "yearReviewOpen": "Guarda il mio anno",
   "yearReviewOpenAgain": "Guarda di nuovo",
+  "yearReviewView": "Guarda il riepilogo del {year}",
   "yearReviewHide": "Nascondi questa scheda",
   "yearReviewMoved": "Lo trovi in Esplora.",
   "yearReviewOpenInBrowser": "Apri nel browser",

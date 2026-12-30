@@ -4290,6 +4290,7 @@
   "yearReviewTitle": "Je jaaroverzicht van {year}",
   "yearReviewOpen": "Bekijk mijn jaar",
   "yearReviewOpenAgain": "Opnieuw bekijken",
+  "yearReviewView": "Bekijk je jaaroverzicht van {year}",
   "yearReviewHide": "Deze kaart verbergen",
   "yearReviewMoved": "Je vindt het bij Ontdekken.",
   "yearReviewOpenInBrowser": "Openen in browser",

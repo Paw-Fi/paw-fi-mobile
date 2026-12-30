@@ -12633,6 +12633,11 @@ class AppLocalizationsTh extends AppLocalizations {
   String get yearReviewOpenAgain => 'ดูอีกครั้ง';
 
   @override
+  String yearReviewView(String year) {
+    return 'ดูสรุปปี $year';
+  }
+
+  @override
   String get yearReviewHide => 'ซ่อนการ์ดนี้';
 
   @override

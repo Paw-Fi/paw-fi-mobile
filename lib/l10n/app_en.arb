@@ -4441,6 +4441,14 @@
   },
   "yearReviewOpen": "View my year",
   "yearReviewOpenAgain": "View again",
+  "yearReviewView": "View {year} review",
+  "@yearReviewView": {
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "yearReviewHide": "Hide this card",
   "yearReviewMoved": "You’ll find it in Browse.",
   "yearReviewOpenInBrowser": "Open in browser",

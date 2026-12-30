@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/insights/presentation/pages/browse_page.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
@@ -138,5 +139,57 @@ void main() {
     await tester.enterText(find.byType(TextField), 'review');
     await tester.pumpAndSettle();
     expect(title, findsNothing);
+  });
+
+  testWidgets('BrowsePage opens the review with the banner on top', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          subscriptionNotifierProvider.overrideWith(
+            () => _TestSubscriptionNotifier(),
+          ),
+          yearReviewStatusProvider.overrideWith(
+            () => _TestYearReview(
+              const YearReviewStatus(
+                year: 2026,
+                isOpened: false,
+                isOnHome: true,
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: GoRouter(
+            routes: [
+              GoRoute(path: '/', builder: (_, _) => const BrowsePage()),
+              GoRoute(
+                path: '/year-in-review/:year',
+                builder: (_, state) {
+                  opened.add('${state.uri}');
+                  return const Text('the review');
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final banner = find.text('View 2026 review');
+    expect(
+      tester.getRect(banner).bottom,
+      lessThan(tester.getRect(find.byType(TextField)).top),
+    );
+    // A tile in its group would open the same again. Only the search has it.
+    expect(find.byIcon(Icons.health_and_safety_rounded), findsOneWidget);
+    expect(find.text('Your 2026 in review'), findsNothing);
+    await tester.tap(banner);
+    await tester.pumpAndSettle();
+    expect(opened, ['/year-in-review/2026?from=insights']);
   });
 }

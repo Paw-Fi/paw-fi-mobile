@@ -4339,6 +4339,7 @@
   "yearReviewTitle": "你的 {year} 年度回顾",
   "yearReviewOpen": "查看我的一年",
   "yearReviewOpenAgain": "再看一次",
+  "yearReviewView": "查看 {year} 年度回顾",
   "yearReviewHide": "隐藏此卡片",
   "yearReviewMoved": "你可以在“探索”中找到它。",
   "yearReviewOpenInBrowser": "在浏览器中打开",
