@@ -3739,8 +3739,8 @@
   "walletOrderSaveFailed": "无法保存钱包顺序。请重试。",
   "aiConsentTitle": "选择 AI 使用方式",
   "aiConsentProviderDisclosure": "Moneko 通过 Google Cloud Vertex AI 使用 Google Gemini，分析你输入的内容，并通过 AI 帮助你管理财务。",
-  "aiConsentDataDisclosure": "使用 AI 功能时，Moneko 会将你的文本、原始录音、图片和文档，以及相关的财务和家庭信息发送给该服务提供商进行处理。这些内容可能包含个人信息。",
-  "aiConsentChoiceDisclosure": "AI 处理完全由你决定。即使不启用 AI，你仍然可以手动记录交易。选择「暂不开启」即可继续使用 Moneko，无需启用 AI 处理。",
+  "aiConsentDataDisclosure": "使用 AI 功能时，Moneko 会将你的文本、原始录音、图片和文档，以及相关的财务和家庭信息发送给该服务提供商进行处理。对于没有分类的银行交易，会发送商家或个人的名称以及银行的交易说明。这些内容可能包含个人信息。",
+  "aiConsentChoiceDisclosure": "AI 处理完全由你决定。即使不允许，你仍然可以手动记录交易，银行也会继续同步。你可以随时在设置中更改选择。",
   "aiConsentAllow": "允许 AI 处理",
   "aiConsentNotNow": "暂不开启",
   "aiConsentSaving": "正在保存你的选择...",
@@ -4525,5 +4525,9 @@
   "bankAccountKindChecking": "支票账户",
   "bankAccountKindSavings": "储蓄账户",
   "bankAccountKindCreditCard": "信用卡",
-  "bankAccountKindLoan": "贷款"
+  "bankAccountKindLoan": "贷款",
+  "aiProcessingTitle": "AI 处理",
+  "aiProcessingDescription": "用于收据、语音、聊天、邮件导入和建议。关闭后，银行仍会继续同步。",
+  "aiConsentDeny": "不允许",
+  "aiProcessingOff": "Moneko 的 AI 已关闭。要使用此功能，请在 Moneko 设置中开启 AI 处理。"
 }

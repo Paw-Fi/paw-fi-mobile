@@ -8,6 +8,7 @@ import 'package:moneko/features/bank_payments/presentation/widgets/bank_payment_
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 
+import '../../../../helpers/fake_ai_consent.dart';
 import '../../bank_payment_fixtures.dart';
 import '../../bank_screen_harness.dart';
 
@@ -17,7 +18,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester,
     Object? asked, {
-    FakeConsent? consent,
+    FakeAiConsent? consent,
     Locale locale = const Locale('en'),
     Size size = const Size(390, 844),
     double textScale = 1,
@@ -308,7 +309,7 @@ void main() {
     );
 
     testWidgets('is offered, and asks for consent first', (tester) async {
-      final consent = FakeConsent();
+      final consent = FakeAiConsent();
       await pump(tester, asked, consent: consent);
       expect(
         find.text(
@@ -327,13 +328,13 @@ void main() {
       await tester.pump();
       await tester.tap(allow);
       await tester.pumpAndSettle();
-      expect(consent.isGranted, isTrue);
+      expect(consent.saves, [true]);
       expect(questions.sortings, 1);
       expect(find.text('Sort with AI'), findsNothing);
     });
 
     testWidgets('is not mentioned where it runs by itself', (tester) async {
-      await pump(tester, asked, consent: FakeConsent(isGranted: true));
+      await pump(tester, asked, consent: FakeAiConsent(true));
       expect(find.text('Sort with AI'), findsNothing);
     });
 

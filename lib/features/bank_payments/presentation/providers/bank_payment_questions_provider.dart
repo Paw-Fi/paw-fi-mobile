@@ -89,7 +89,7 @@ class BankPaymentQuestionsNotifier
   }
 
   /// Lets AI name the category of payments whose bank gave none. Does nothing
-  /// on a device whose user has not agreed to AI.
+  /// for an account that has not agreed to AI.
   Future<void> sortWithAi() async {
     if (_isSorting) return;
     _isSorting = true;

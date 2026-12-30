@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 import 'package:intl/intl.dart';
 
 import 'package:moneko/core/core.dart';
@@ -21,6 +22,8 @@ import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/insights/presentation/widgets/insights_ui.dart';
 import 'package:moneko/features/insights/presentation/widgets/scenario_result_sheet.dart';
+import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/subtle_adaptive_button.dart';
@@ -518,6 +521,12 @@ class _ScenarioPlanningTabContentState
                                           context,
                                           context
                                               .l10n.enterQuestionAndPickDate);
+                                      return;
+                                    }
+                                    if (!preview.isActive &&
+                                        (!await ensureAiProcessingConsent(
+                                                context, ref) ||
+                                            !context.mounted)) {
                                       return;
                                     }
 
@@ -1200,6 +1209,12 @@ Exception scenarioPlannerRequestError(int statusCode, String bodyText) {
   if (statusCode == 403 &&
       _scenarioPlannerErrorCode(bodyText) == 'SUBSCRIPTION_REQUIRED') {
     return const ScenarioPlannerPlusRequired();
+  }
+  if (_scenarioPlannerErrorCode(bodyText) == aiProcessingOffCode) {
+    return FunctionException(
+      status: statusCode,
+      details: const {'code': aiProcessingOffCode},
+    );
   }
   return Exception(
     _extractScenarioPlannerError(

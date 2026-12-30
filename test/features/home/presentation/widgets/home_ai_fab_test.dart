@@ -30,11 +30,15 @@ import 'package:moneko/features/households/domain/repositories/household_reposit
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/transaction_category_avatar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import '../../../../helpers/fake_ai_consent.dart';
 
 class _TestAuth extends Auth {
   @override
@@ -133,6 +137,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('opening the menu reads what the account decided about AI', (
+    tester,
+  ) async {
+    final consent = FakeAiConsent();
+    final container = ProviderContainer(
+      overrides: [
+        authProvider.overrideWith(_SignedOutAuth.new),
+        aiConsentUserIdProvider.overrideWithValue('owner'),
+        aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
+      ],
+    );
+    addTearDown(container.dispose);
+    await pumpFab(tester, container);
+    expect(consent.reads, 0);
+    await tester.tap(fab);
+    expect(consent.reads, 1);
+    await tester.pumpAndSettle();
+    expect(manual, findsOneWidget);
+  });
+
   testWidgets('the shell and Pocket logging buttons coexist across routes', (
     tester,
   ) async {
@@ -196,6 +220,9 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           authProvider.overrideWith(_TestAuth.new),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(
+            FakeAiConsent(),
+          ),
           expenseActivityProvider('owner').overrideWith((ref) => events.stream),
         ],
       );

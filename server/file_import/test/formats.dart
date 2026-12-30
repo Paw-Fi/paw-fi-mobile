@@ -21,6 +21,7 @@ class FixtureBackend extends Backend {
   var analyses = 0;
   var failFirstAnalysis = false;
   bool needsReview = false;
+  var isAiOff = false;
 
   /// A row of the job was stored by a request nobody acknowledged.
   var savedRow = false;
@@ -70,6 +71,7 @@ class FixtureBackend extends Backend {
     check(name == 'analyze-expense', 'unexpected function');
     analyses++;
     if (needsReview) throw RemoteFailure(422, 'PDF_REVIEW_REQUIRED');
+    if (isAiOff) throw RemoteFailure(403, 'AI_PROCESSING_OFF');
     if (analyses == 1 && failFirstAnalysis) {
       throw RemoteFailure(400, 'PDF_PAGE_LIMIT');
     }
@@ -347,6 +349,30 @@ Future<void> main() async {
     check(flagged.objects.isEmpty, 'flagged PDF created a save plan');
   } finally {
     flagged.close();
+  }
+  // AI reads a PDF. While the account has it turned off the job stops at once,
+  // says why in the user's language and can be started again afterwards.
+  for (final (language, text) in const [
+    ('de', 'KI'),
+    ('de-AT', 'KI'),
+    ('zh_TW', '設定'),
+    ('ja', '設定'),
+    ('pt', 'AI is turned off'),
+  ]) {
+    final off = FixtureBackend(document)..isAiOff = true;
+    final stopped = job('pdf', document)..['language'] = language;
+    await worker.ImportWorker(off, stopped).run();
+    check(
+        stopped['status'] == 'failed' &&
+            stopped['retryable'] == true &&
+            off.analyses == 1 &&
+            off.objects.isEmpty &&
+            (stopped['error_message'] as String).contains(text),
+        'AI turned off, $language: $stopped');
+    off.isAiOff = false;
+    await worker.ImportWorker(off, stopped..['lease'] = 'lease').run();
+    check(stopped['status'] == 'completed', 'after AI was allowed: $stopped');
+    off.close();
   }
   final broken = Uint8List.fromList(
       utf8.encode('Column A,Column B\nnot a date,unreadable'));

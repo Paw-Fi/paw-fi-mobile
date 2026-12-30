@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/network/ai_analysis_wake.dart';
 import 'package:moneko/core/resources/lib/supabase.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
 export 'package:moneko/features/import/data/import_preparation.dart'
@@ -38,6 +39,7 @@ import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
+import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
@@ -136,7 +138,12 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     state = _initialStateFromScope();
   }
 
-  Future<void> pickFile({List<String>? allowedExtensions}) async {
+  /// Reads the file somebody picks. AI reads a PDF, so [mayUseAi] is asked
+  /// before one is sent.
+  Future<void> pickFile({
+    List<String>? allowedExtensions,
+    required Future<bool> Function() mayUseAi,
+  }) async {
     if (state.isParsing || state.isImporting) return;
 
     state = state.copyWith(
@@ -181,6 +188,15 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
       if (extension == 'pdf') {
         if (bytes.length > _maxPdfImportBytes) {
           throw _ImportBackendException(_l10n.importPdfTooLarge);
+        }
+        final isAllowed = await mayUseAi();
+        if (!mounted) return;
+        if (!isAllowed) {
+          state = state.copyWith(
+            isParsing: false,
+            clearParsingStatusMessage: true,
+          );
+          return;
         }
         table = await _analyzePdfToImportTable(
           bytes: bytes,
@@ -272,6 +288,12 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
   String _toImportErrorMessage(Object error) {
     // The excel package refuses the file, as it does every old .xls.
     if (error is UnsupportedError) return _l10n.importUnreadableExcelMessage;
+    if (aiProcessingOffCode ==
+        (error is _ImportBackendException
+            ? error.code
+            : ErrorHandler.backendErrorCode(error))) {
+      return _l10n.aiProcessingOff;
+    }
     if (error is _ImportBackendException) {
       final code = error.code?.toUpperCase();
       if (code == 'UNAUTHORIZED' ||

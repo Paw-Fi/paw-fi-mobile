@@ -3742,8 +3742,8 @@
   "walletOrderSaveFailed": "Không thể lưu thứ tự ví. Vui lòng thử lại.",
   "aiConsentTitle": "Chọn cách bạn muốn sử dụng AI",
   "aiConsentProviderDisclosure": "Moneko sử dụng Google Gemini thông qua Google Cloud Vertex AI để phân tích nội dung bạn nhập và hỗ trợ bạn quản lý tài chính bằng AI.",
-  "aiConsentDataDisclosure": "Khi bạn sử dụng các tính năng AI, Moneko sẽ gửi văn bản, bản ghi âm gốc, hình ảnh và tài liệu của bạn, cùng với thông tin liên quan về tài chính và hộ gia đình, đến nhà cung cấp này để xử lý. Những nội dung này có thể chứa thông tin cá nhân.",
-  "aiConsentChoiceDisclosure": "Việc xử lý bằng AI là tùy chọn. Bạn vẫn có thể ghi chép giao dịch thủ công như bình thường. Chọn \"Để sau\" để tiếp tục mà không bật tính năng xử lý bằng AI.",
+  "aiConsentDataDisclosure": "Khi bạn sử dụng các tính năng AI, Moneko sẽ gửi văn bản, bản ghi âm gốc, hình ảnh và tài liệu của bạn, cùng với thông tin liên quan về tài chính và hộ gia đình, đến nhà cung cấp này để xử lý. Với các giao dịch ngân hàng chưa có danh mục, Moneko gửi tên cửa hàng hoặc người liên quan và mô tả của ngân hàng. Những nội dung này có thể chứa thông tin cá nhân.",
+  "aiConsentChoiceDisclosure": "Việc xử lý bằng AI là tùy chọn. Không có AI, bạn vẫn có thể ghi chép giao dịch thủ công và ngân hàng của bạn vẫn đồng bộ. Bạn có thể thay đổi lựa chọn bất cứ lúc nào trong phần cài đặt.",
   "aiConsentAllow": "Cho phép xử lý bằng AI",
   "aiConsentNotNow": "Để sau",
   "aiConsentSaving": "Đang lưu lựa chọn của bạn...",
@@ -4528,5 +4528,9 @@
   "bankAccountKindChecking": "Tài khoản thanh toán",
   "bankAccountKindSavings": "Tài khoản tiết kiệm",
   "bankAccountKindCreditCard": "Thẻ tín dụng",
-  "bankAccountKindLoan": "Khoản vay"
+  "bankAccountKindLoan": "Khoản vay",
+  "aiProcessingTitle": "Xử lý bằng AI",
+  "aiProcessingDescription": "Dùng cho hóa đơn, giọng nói, trò chuyện, nhập từ email và gợi ý. Ngân hàng của bạn vẫn đồng bộ khi không có AI.",
+  "aiConsentDeny": "Không cho phép",
+  "aiProcessingOff": "AI đang tắt trong Moneko. Để dùng tính năng này, hãy bật xử lý bằng AI trong phần cài đặt của Moneko."
 }

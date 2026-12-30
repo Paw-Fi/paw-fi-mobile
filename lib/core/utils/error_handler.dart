@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/network/network_request_evidence.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
+import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -285,6 +286,8 @@ class ErrorHandler {
         code == 'CURRENCY_UNRESOLVED') {
       return _l10n.aiFileCurrencyMismatch;
     }
+
+    if (code == aiProcessingOffCode) return _l10n.aiProcessingOff;
 
     if (message.contains('timeout') ||
         message.contains('timed out') ||

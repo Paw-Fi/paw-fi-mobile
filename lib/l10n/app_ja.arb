@@ -3743,8 +3743,8 @@
   "walletOrderSaveFailed": "ウォレットの並び順を保存できませんでした。もう一度お試しください。",
   "aiConsentTitle": "AIの利用方法を選択",
   "aiConsentProviderDisclosure": "MonekoはGoogle Cloud Vertex AI経由でGoogle Geminiを利用し、入力された内容を分析して、AIによる家計管理のサポートを提供します。",
-  "aiConsentDataDisclosure": "AI機能を利用すると、入力したテキスト、録音した音声の元データ、画像、書類に加え、関連する家計や世帯の情報が、処理のためにこのプロバイダーに送信されます。送信される内容には個人情報が含まれる場合があります。",
-  "aiConsentChoiceDisclosure": "AIによる処理は任意です。AIを使わずに取引を手動で記録することもできます。AIによる処理を有効にせずに続ける場合は、「今はしない」を選択してください。",
+  "aiConsentDataDisclosure": "AI機能を利用すると、入力したテキスト、録音した音声の元データ、画像、書類に加え、関連する家計や世帯の情報が、処理のためにこのプロバイダーに送信されます。カテゴリのない銀行取引については、店舗や相手の名前と銀行の摘要が送信されます。送信される内容には個人情報が含まれる場合があります。",
+  "aiConsentChoiceDisclosure": "AIによる処理は任意です。許可しなくても、取引の手動記録や銀行の同期はこれまでどおり利用できます。選択は設定でいつでも変更できます。",
   "aiConsentAllow": "AIによる処理を許可",
   "aiConsentNotNow": "今はしない",
   "aiConsentSaving": "選択内容を保存しています...",
@@ -4529,5 +4529,9 @@
   "bankAccountKindChecking": "当座預金",
   "bankAccountKindSavings": "普通預金",
   "bankAccountKindCreditCard": "クレジットカード",
-  "bankAccountKindLoan": "ローン"
+  "bankAccountKindLoan": "ローン",
+  "aiProcessingTitle": "AIによる処理",
+  "aiProcessingDescription": "レシート、音声、チャット、メールの取り込み、提案に使います。銀行の同期はAIなしでも続きます。",
+  "aiConsentDeny": "許可しない",
+  "aiProcessingOff": "MonekoのAIはオフになっています。利用するには、Monekoの設定で「AIによる処理」をオンにしてください。"
 }

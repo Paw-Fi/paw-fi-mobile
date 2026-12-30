@@ -234,7 +234,8 @@ void main() {
               headers: {'content-type': 'application/json'});
         };
         final notifier = container.read(importWizardProvider.notifier);
-        await notifier.pickFile(allowedExtensions: ['pdf']);
+        await notifier.pickFile(
+            allowedExtensions: ['pdf'], mayUseAi: () async => true);
         expect(executionBridge.outcomes, ['review']);
         expect(savedBodies, isEmpty,
             reason: 'PDF analysis still requires explicit import review');
@@ -331,7 +332,8 @@ void main() {
       };
       final notifier = container.read(importWizardProvider.notifier);
       await http.runWithClient(
-          () => notifier.pickFile(allowedExtensions: ['pdf']),
+          () => notifier.pickFile(
+              allowedExtensions: ['pdf'], mayUseAi: () async => true),
           () => MockClient((request) => handler(request)));
       expect(requests, [
         'http://localhost/functions/v1/analyze-expense'
@@ -339,6 +341,56 @@ void main() {
       ]);
       expect(notifier.state.errorMessage,
           lookupAppLocalizations(const Locale('de')).importServiceUnavailable);
+    });
+  }
+
+  for (final isAllowed in [false, true]) {
+    test(
+        isAllowed
+            ? 'AI turned off on another device meanwhile is explained'
+            : 'without a yes to AI a PDF is not sent, and the file can be '
+                'chosen again', () async {
+      SharedPreferences.setMockInitialValues({localePreferenceStorageKey: 'ja'});
+      final preferences = await SharedPreferences.getInstance();
+      final container = ProviderContainer(overrides: [
+        authProvider.overrideWith(_Auth.new),
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        analyticsProvider.overrideWith(_Analytics.new),
+        aiBackgroundExecutionProvider.overrideWith((ref) {
+          final owner = AiBackgroundExecution(_PdfExecutionBridge());
+          ref.onDispose(() => unawaited(owner.dispose()));
+          return owner;
+        }),
+      ]);
+      addTearDown(container.dispose);
+      final keepAlive = container.listen(importWizardProvider, (_, __) {});
+      addTearDown(keepAlive.close);
+      container.read(localeProvider);
+      await pumpEventQueue();
+      var requests = 0;
+      handler = (request) async {
+        requests++;
+        return http.Response(
+            jsonEncode({
+              'success': false,
+              'error': 'AI is turned off for this account.',
+              'code': 'AI_PROCESSING_OFF',
+            }),
+            403,
+            headers: {'content-type': 'application/json'});
+      };
+      final notifier = container.read(importWizardProvider.notifier);
+      await notifier.pickFile(
+          allowedExtensions: ['pdf'], mayUseAi: () async => isAllowed);
+      expect(requests, isAllowed ? 1 : 0);
+      expect(notifier.state.isParsing, isFalse);
+      expect(notifier.state.parsingStatusMessage, isNull);
+      expect(notifier.state.table, isNull);
+      expect(
+          notifier.state.errorMessage,
+          isAllowed
+              ? lookupAppLocalizations(const Locale('ja')).aiProcessingOff
+              : isNull);
     });
   }
 
@@ -369,7 +421,7 @@ void main() {
 
     await container
         .read(importWizardProvider.notifier)
-        .pickFile(allowedExtensions: ['pdf']);
+        .pickFile(allowedExtensions: ['pdf'], mayUseAi: () async => true);
 
     expect(wakesWhenOpened, 1);
     expect(wake.calls, 1);

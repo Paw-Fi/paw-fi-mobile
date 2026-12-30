@@ -4,40 +4,18 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
-import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
-import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
-import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:mocktail/mocktail.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
+import 'package:moneko/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthClientOptions, SupabaseClient;
 
-class MockPreferences extends Mock implements SharedPreferences {}
-
-class FakeConsentRepository implements AiProcessingConsentRepository {
-  Future<Object?> Function() read = () async => consent(false);
-  Future<Object?> Function(bool) write = (granted) async => consent(granted);
-  int writes = 0;
-
-  @override
-  Future<Object?> getConsent(String userId) => read();
-
-  @override
-  Future<Object?> setConsent(String userId, bool granted) {
-    writes++;
-    return write(granted);
-  }
-}
-
-Map<String, Object?> consent(bool granted,
-        {String owner = 'A', String? version}) =>
-    {
-      'user_id': owner,
-      'granted': granted,
-      'disclosure_version': version ?? aiProcessingDisclosureVersion,
-      'granted_at': granted ? '2026-10-10T12:00:00Z' : null,
-      'revoked_at': granted ? null : '2026-10-10T13:00:00Z',
-    };
+import '../../helpers/fake_ai_consent.dart';
 
 class TestConsentAuth extends Auth {
   @override
@@ -46,648 +24,615 @@ class TestConsentAuth extends Auth {
   void setUser(String userId) => state = AppUser(uid: userId, email: '');
 }
 
+const _yes = AiProcessingConsent(isAllowed: true);
+const _no = AiProcessingConsent(isAllowed: false);
+const _outdatedYes = AiProcessingConsent(
+  isAllowed: true,
+  disclosureVersion: '2026-10-10.v1',
+);
+
 void main() {
-  late FakeConsentRepository repository;
+  late FakeAiConsent consent;
   late ProviderContainer container;
 
+  AiProcessingConsentState state() =>
+      container.read(aiProcessingConsentProvider);
+  AiProcessingConsentNotifier notifier() =>
+      container.read(aiProcessingConsentProvider.notifier);
   void setActor(String userId) =>
-      (container.read(authProvider.notifier) as TestConsentAuth)
-          .setUser(userId);
+      (container.read(authProvider.notifier) as TestConsentAuth).setUser(
+        userId,
+      );
+  // A read that is running behind has arrived.
+  Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-  setUp(() {
-    repository = FakeConsentRepository();
-    container = ProviderContainer(overrides: [
-      authProvider.overrideWith(TestConsentAuth.new),
-      aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
-      aiConsentSavingDelayProvider.overrideWithValue(() async {}),
-    ]);
-    container.listen(aiProcessingConsentProvider, (_, __) {});
-  });
-  tearDown(() => container.dispose());
-
-  Future<SharedPreferences> useLocalPreferences({bool mockDelay = true}) async {
-    SharedPreferences.setMockInitialValues({});
-    final preferences = await SharedPreferences.getInstance();
-    container.dispose();
-    container = ProviderContainer(overrides: [
-      authProvider.overrideWith(TestConsentAuth.new),
-      sharedPreferencesProvider.overrideWithValue(preferences),
-      if (mockDelay)
-        aiConsentSavingDelayProvider.overrideWithValue(() async {}),
-    ]);
-    container.listen(aiProcessingConsentProvider, (_, __) {});
-    return preferences;
-  }
-
-  test(
-      'local consent persists version and timestamps across containers per account',
-      () async {
-    final preferences = await useLocalPreferences();
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    expect(await notifier.setGranted(true), isTrue);
-    final key = SharedPreferencesAiProcessingConsentRepository.storageKey('A');
-    final stored = jsonDecode(preferences.getString(key)!) as Map;
-    expect(stored['user_id'], 'A');
-    expect(stored['disclosure_version'], aiProcessingDisclosureVersion);
-    expect(DateTime.tryParse(stored['granted_at'] as String), isNotNull);
-    expect(stored['revoked_at'], isNull);
-
-    container.dispose();
-    container = ProviderContainer(overrides: [
-      authProvider.overrideWith(TestConsentAuth.new),
-      sharedPreferencesProvider.overrideWithValue(preferences),
-      aiConsentSavingDelayProvider.overrideWithValue(() async {}),
-    ]);
-    container.listen(aiProcessingConsentProvider, (_, __) {});
-    expect(await container.read(aiProcessingConsentProvider.notifier).refresh(),
-        isTrue);
-    setActor('B');
-    expect(await container.read(aiProcessingConsentProvider.notifier).refresh(),
-        isFalse);
-    setActor('A');
-    final restored = container.read(aiProcessingConsentProvider.notifier);
-    expect(await restored.refresh(), isTrue);
-    expect(await restored.setGranted(false), isTrue);
-    final revoked = jsonDecode(preferences.getString(key)!) as Map;
-    expect(revoked['granted'], isFalse);
-    expect(revoked['granted_at'], stored['granted_at']);
-    expect(DateTime.tryParse(revoked['revoked_at'] as String), isNotNull);
-  });
-
-  test('corrupt stored consent fails closed', () async {
-    final preferences = await useLocalPreferences();
-    await preferences.setString(
-        SharedPreferencesAiProcessingConsentRepository.storageKey('A'),
-        'broken JSON');
-    expect(await container.read(aiProcessingConsentProvider.notifier).refresh(),
-        isFalse);
-    expect(container.read(aiProcessingConsentProvider).error, isNotNull);
-  });
-
-  test('failed local write retains the previous confirmed value', () async {
-    final preferences = MockPreferences();
-    final key = SharedPreferencesAiProcessingConsentRepository.storageKey('A');
-    final previous = jsonEncode(consent(true));
-    when(() => preferences.getString(key)).thenReturn(previous);
-    when(() => preferences.setString(key, any()))
-        .thenAnswer((_) async => false);
-    container.dispose();
-    container = ProviderContainer(overrides: [
-      authProvider.overrideWith(TestConsentAuth.new),
-      sharedPreferencesProvider.overrideWithValue(preferences),
-      aiConsentSavingDelayProvider.overrideWithValue(() async {}),
-    ]);
-    container.listen(aiProcessingConsentProvider, (_, __) {});
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    expect(await notifier.setGranted(false), isFalse);
-    expect(
-        container.read(aiProcessingConsentProvider).consent?.granted, isTrue);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-    verify(() => preferences.setString(key, previous)).called(1);
-  });
-
-  test('account switch during injected delay prevents persistence', () async {
-    await container.read(aiProcessingConsentProvider.notifier).refresh();
-    final delay = Completer<void>();
-    container.updateOverrides([
-      authProvider.overrideWith(TestConsentAuth.new),
-      aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
-      aiConsentSavingDelayProvider.overrideWithValue(() => delay.future),
-    ]);
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    final saved = notifier.setGranted(true);
-    expect(repository.writes, 0);
-    setActor('B');
-    container.read(aiProcessingConsentProvider);
-    delay.complete();
-    expect(await saved, isFalse);
-    expect(repository.writes, 0);
-  });
-
-  test('A to B to A during delay cannot revive a stale save', () async {
-    final delay = Completer<void>();
-    container.updateOverrides([
-      authProvider.overrideWith(TestConsentAuth.new),
-      aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
-      aiConsentSavingDelayProvider.overrideWithValue(() => delay.future),
-    ]);
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    final saved = notifier.setGranted(true);
-    setActor('B');
-    setActor('A');
-    delay.complete();
-    expect(await saved, isFalse);
-    expect(repository.writes, 0);
-  });
-
-  testWidgets('default save waits two seconds before writing local consent',
-      (tester) async {
-    final preferences = await useLocalPreferences(mockDelay: false);
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    final saved = notifier.setGranted(true);
-    final key = SharedPreferencesAiProcessingConsentRepository.storageKey('A');
-    expect(container.read(aiProcessingConsentProvider).isSaving, isTrue);
-    expect(preferences.containsKey(key), isFalse);
-    await tester.pump(const Duration(milliseconds: 1999));
-    expect(preferences.containsKey(key), isFalse);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(await saved, isTrue);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isTrue);
-    expect(preferences.containsKey(key), isTrue);
-  });
-
-  test('initial loading and read errors fail closed', () async {
-    repository.read = () async => throw StateError('offline');
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-    await container.read(aiProcessingConsentProvider.notifier).refresh();
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-    expect(container.read(aiProcessingConsentProvider).error, isNotNull);
-  });
-
-  test('restores local consent and rejects obsolete disclosure and wrong owner',
-      () async {
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    repository.read = () async => consent(true);
-    expect(await notifier.refresh(), isTrue);
-    repository.read = () async => consent(true, version: 'old');
-    expect(await notifier.refresh(), isFalse);
-    repository.read = () async => consent(true, owner: 'B');
-    expect(await notifier.refresh(), isFalse);
-  });
-
-  test('grant is pending until confirmed, duplicate writes cannot overlap',
-      () async {
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    final pending = Completer<Object?>();
-    repository.write = (_) => pending.future;
-    final result = notifier.setGranted(true);
-    expect(container.read(aiProcessingConsentProvider).isSaving, isTrue);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-    expect(await notifier.setGranted(false), isFalse);
-    pending.complete(consent(true));
-    expect(await result, isTrue);
-    expect(repository.writes, 1);
-  });
-
-  test('cancelled grant cannot persist or replace a newer pending grant',
-      () async {
-    final cancelledDelay = Completer<void>();
-    final newerDelay = Completer<void>();
-    var attempts = 0;
-    container.updateOverrides([
-      authProvider.overrideWith(TestConsentAuth.new),
-      aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
-      aiConsentSavingDelayProvider.overrideWithValue(
-        () => attempts++ == 0 ? cancelledDelay.future : newerDelay.future,
-      ),
-    ]);
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    final previous = container.read(aiProcessingConsentProvider);
-    final cancelled = notifier.setGranted(true);
-    notifier.cancelPendingGrant();
-    expect(identical(container.read(aiProcessingConsentProvider), previous),
-        isTrue);
-    final newer = notifier.setGranted(true);
-    cancelledDelay.complete();
-    expect(await cancelled, isFalse);
-    expect(repository.writes, 0);
-    expect(container.read(aiProcessingConsentProvider).isSaving, isTrue);
-    newerDelay.complete();
-    expect(await newer, isTrue);
-    expect(repository.writes, 1);
-  });
-
-  test('failed revocation retains confirmed value but cannot authorize AI',
-      () async {
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    repository.read = () async => consent(true);
-    await notifier.refresh();
-    repository.write = (_) async => throw StateError('offline');
-    expect(await notifier.setGranted(false), isFalse);
-    expect(
-        container.read(aiProcessingConsentProvider).consent?.granted, isTrue);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-  });
-
-  test('A response after switching to B cannot authorize B', () async {
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    final pending = Completer<Object?>();
-    repository.write = (_) => pending.future;
-    final result = notifier.setGranted(true);
-    setActor('B');
-    repository.read = () async => consent(false, owner: 'B');
-    container.read(aiProcessingConsentProvider);
-    pending.complete(consent(true));
-    expect(await result, isFalse);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-  });
-
-  test('cached refresh remains visible but cannot authorize while loading',
-      () async {
-    repository.read = () async => consent(true);
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    final pending = Completer<Object?>();
-    repository.read = () => pending.future;
-    final refreshed = notifier.refresh();
-    expect(
-        container.read(aiProcessingConsentProvider).consent?.isCurrent, isTrue);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-    pending.complete(consent(false));
-    expect(await refreshed, isFalse);
-  });
-
-  test('malformed and unconfirmed grants are rejected', () async {
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    await notifier.refresh();
-    for (final response in [
-      null,
-      {},
-      {...consent(true), 'granted_at': null},
-      {...consent(true), 'granted': 'true'},
-      consent(false)
-    ]) {
-      repository.write = (_) async => response;
-      expect(await notifier.setGranted(true), isFalse);
-      expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-    }
-  });
-
-  test('a fresh container restores the latest stored consent', () async {
-    repository.read = () async => consent(true);
-    expect(await container.read(aiProcessingConsentProvider.notifier).refresh(),
-        isTrue);
-    container.dispose();
-    repository.read = () async => consent(false);
-    container = ProviderContainer(overrides: [
-      authProvider.overrideWith(TestConsentAuth.new),
-      aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
-    ]);
-    container.listen(aiProcessingConsentProvider, (_, __) {});
-    expect(await container.read(aiProcessingConsentProvider.notifier).refresh(),
-        isFalse);
-    expect(
-        container.read(aiProcessingConsentProvider).consent?.granted, isFalse);
-  });
-
-  test('signed-out state does not write consent', () async {
-    setActor('');
-    final notifier = container.read(aiProcessingConsentProvider.notifier);
-    expect(await notifier.refresh(), isFalse);
-    expect(await notifier.setGranted(true), isFalse);
-    expect(repository.writes, 0);
-  });
-
-  Future<void> launch(WidgetTester tester, void Function(bool) result,
-      {double scale = 1}) async {
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
-          child: child!,
-        ),
-        home: Consumer(
-            builder: (context, ref, _) => Scaffold(
-                  body: TextButton(
-                      onPressed: () async =>
-                          result(await ensureAiProcessingConsent(context, ref)),
-                      child: const Text('AI')),
-                )),
-      ),
-    ));
-    await tester.tap(find.text('AI'));
-    await tester.pumpAndSettle();
-  }
-
-  testWidgets('dismissal is false and performs no write', (tester) async {
-    bool? result;
-    await launch(tester, (value) => result = value);
-    await tester.ensureVisible(find.text('Not now'));
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(result, isFalse);
-    expect(repository.writes, 0);
-  });
-
-  testWidgets('verified existing consent returns true without disclosure',
-      (tester) async {
-    repository.read = () async => consent(true);
-    bool? result;
-    await launch(tester, (value) => result = value);
-    expect(result, isTrue);
-    expect(find.byType(AiProcessingConsentDialog), findsNothing);
-    expect(repository.writes, 0);
-  });
-
-  testWidgets('read failure cannot open disclosure or authorize',
-      (tester) async {
-    repository.read = () async => throw StateError('offline');
-    bool? result;
-    await launch(tester, (value) => result = value);
-    expect(result, isFalse);
-    expect(find.byType(AiProcessingConsentDialog), findsNothing);
-    await tester.pump(const Duration(seconds: 8));
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('slow gate keeps its provider alive without any external watch',
-      (tester) async {
-    container.dispose();
-    container = ProviderContainer(overrides: [
-      authProvider.overrideWith(TestConsentAuth.new),
-      aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
-    ]);
-    final pending = Completer<Object?>();
-    repository.read = () => pending.future;
-    bool? result;
-    await launch(tester, (value) => result = value);
-    await tester.pump(const Duration(seconds: 1));
-    expect(result, isNull);
-    pending.complete(consent(true));
-    await tester.pumpAndSettle();
-    expect(result, isTrue);
-  });
-
-  testWidgets('failed grant stays open and retry requires local confirmation',
-      (tester) async {
-    repository.write = (_) async => throw StateError('offline');
-    bool? result;
-    await launch(tester, (value) => result = value);
-    await tester.ensureVisible(find.text('Allow AI processing'));
-    await tester.tap(find.text('Allow AI processing'));
-    await tester.pumpAndSettle();
-    expect(result, isNull);
-    expect(find.byType(AiProcessingConsentDialog), findsOneWidget);
-    repository.write = (_) async => consent(true);
-    await tester.ensureVisible(find.text('Allow AI processing'));
-    await tester.tap(find.text('Allow AI processing'));
-    await tester.pumpAndSettle();
-    expect(result, isTrue);
-  });
-
-  testWidgets(
-      'account change during grant cannot complete another account gate',
-      (tester) async {
-    final pending = Completer<Object?>();
-    repository.write = (_) => pending.future;
-    bool? result;
-    await launch(tester, (value) => result = value);
-    await tester.ensureVisible(find.text('Allow AI processing'));
-    await tester.tap(find.text('Allow AI processing'));
-    await tester.pump();
-    setActor('B');
-    await tester.pumpAndSettle();
-    pending.complete(consent(true));
-    await tester.pumpAndSettle();
-    expect(result, isFalse);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-  });
-
-  testWidgets('affirmative disclosure persists before returning true',
-      (tester) async {
-    bool? result;
-    final pending = Completer<Object?>();
-    repository.write = (_) => pending.future;
-    await launch(tester, (value) => result = value);
-    await tester.ensureVisible(find.text('Allow AI processing'));
-    await tester.tap(find.text('Allow AI processing'));
-    await tester.pump();
-    expect(result, isNull);
-    expect(find.text('Saving your choice...'), findsOneWidget);
-    pending.complete(consent(true));
-    await tester.pumpAndSettle();
-    expect(result, isTrue);
-  });
-
-  testWidgets('local disclosure shows saving for the default two-second delay',
-      (tester) async {
-    final preferences = await useLocalPreferences(mockDelay: false);
-    bool? result;
-    await launch(tester, (value) => result = value);
-    await tester.ensureVisible(find.text('Allow AI processing'));
-    await tester.tap(find.text('Allow AI processing'));
-    await tester.pump();
-    expect(find.text('Saving your choice...'), findsOneWidget);
-    expect(result, isNull);
-    final key = SharedPreferencesAiProcessingConsentRepository.storageKey('A');
-    await tester.pump(const Duration(milliseconds: 1999));
-    expect(result, isNull);
-    expect(preferences.containsKey(key), isFalse);
-    await tester.pump(const Duration(milliseconds: 1));
-    await tester.pumpAndSettle();
-    expect(result, isTrue);
-    expect(preferences.containsKey(key), isTrue);
-  });
-
-  for (final dismissal in ['Not now', 'back', 'barrier']) {
-    testWidgets(
-        'local commit blocks $dismissal until the original action succeeds',
-        (tester) async {
-      container.dispose();
-      container = ProviderContainer(overrides: [
+  void open(FakeAiConsent account) {
+    consent = account;
+    container = ProviderContainer(
+      overrides: [
         authProvider.overrideWith(TestConsentAuth.new),
-        aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
-      ]);
-      final pendingWrite = Completer<Object?>();
-      repository.write = (_) => pendingWrite.future;
-      bool? result;
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Consumer(
+        aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(aiProcessingConsentProvider, (_, __) {});
+  }
+
+  group('the account decides', () {
+    for (final (isAllowed, choice) in [
+      (true, true),
+      (false, false),
+      (null, null),
+    ]) {
+      test('a new device asks it first, and learns $isAllowed', () async {
+        open(FakeAiConsent(isAllowed));
+        expect(state().isKnown, isFalse);
+        expect(state().mayProcess, isFalse);
+
+        expect(await notifier().refresh(), isAllowed == true);
+        expect(state().isKnown, isTrue);
+        expect(state().choice, choice);
+        expect(consent.device['A']?.isAllowed, isAllowed);
+      });
+    }
+
+    test('a yes this device knows counts at once and without a connection, '
+        'while the account is read behind it', () async {
+      final answer = Completer<AiProcessingConsent?>();
+      open(
+        FakeAiConsent()
+          ..device['A'] = _yes
+          ..onRead = () => answer.future,
+      );
+      expect(state().mayProcess, isTrue);
+      expect(await notifier().refresh(), isTrue);
+      expect(consent.reads, 1);
+
+      answer.completeError(TimeoutException('offline'));
+      await settle();
+      expect(state().mayProcess, isTrue);
+      expect(state().isUnreadable, isFalse);
+    });
+
+    test('a no given on another device stops this one', () async {
+      open(FakeAiConsent(false)..device['A'] = _yes);
+      expect(await notifier().refresh(), isTrue);
+      await settle();
+      expect(state().mayProcess, isFalse);
+      expect(state().choice, isFalse);
+      expect(consent.device['A']?.isAllowed, isFalse);
+      expect(await notifier().refresh(), isFalse);
+    });
+
+    test('a yes given on another device is learned by a device that said no '
+        'before', () async {
+      open(FakeAiConsent(true)..device['A'] = _no);
+      expect(await notifier().refresh(), isFalse);
+      await settle();
+      expect(await notifier().refresh(), isTrue);
+    });
+
+    test('without the account and without a copy nothing may be sent, until it '
+        'can be read', () async {
+      open(FakeAiConsent(true)..onRead = () async => throw StateError('down'));
+      expect(await notifier().refresh(), isFalse);
+      expect(state().isUnreadable, isTrue);
+      expect(state().isKnown, isFalse);
+
+      consent.onRead = null;
+      expect(await notifier().refresh(), isTrue);
+      expect(state().isUnreadable, isFalse);
+    });
+
+    test('a yes to an earlier explanation asks again', () async {
+      open(
+        FakeAiConsent()
+          ..account = _outdatedYes
+          ..device['A'] = _outdatedYes,
+      );
+      expect(state().mayProcess, isFalse);
+      expect(await notifier().refresh(), isFalse);
+      await settle();
+      expect(state().choice, isNull);
+      expect(state().isKnown, isTrue);
+    });
+
+    test('every account has its own choice', () async {
+      open(FakeAiConsent(true));
+      expect(await notifier().refresh(), isTrue);
+
+      setActor('B');
+      consent.decide(null);
+      expect(state().mayProcess, isFalse);
+      expect(await notifier().refresh(), isFalse);
+
+      setActor('A');
+      consent.onRead = () async => throw StateError('offline');
+      expect(await notifier().refresh(), isTrue);
+    });
+
+    test('nobody is asked and nothing is saved while signed out', () async {
+      open(FakeAiConsent(true));
+      setActor('');
+      await settle();
+      final reads = consent.reads;
+      expect(await notifier().refresh(), isFalse);
+      expect(await notifier().setAllowed(true), isFalse);
+      expect(consent.reads, reads);
+      expect(consent.saves, isEmpty);
+    });
+  });
+
+  group('changing the choice', () {
+    test(
+      'a yes counts once the server has it, and only one change runs',
+      () async {
+        open(FakeAiConsent());
+        await notifier().refresh();
+        final saved = Completer<AiProcessingConsent>();
+        consent.onSave = (_) => saved.future;
+
+        final result = notifier().setAllowed(true);
+        expect(state().isSaving, isTrue);
+        expect(state().mayProcess, isFalse);
+        expect(await notifier().setAllowed(false), isFalse);
+
+        saved.complete(_yes);
+        expect(await result, isTrue);
+        expect(state().mayProcess, isTrue);
+        expect(state().isSaving, isFalse);
+        expect(consent.saves, [true]);
+        expect(consent.device['A']?.isAllowed, isTrue);
+      },
+    );
+
+    test('a yes the server did not get leaves AI off', () async {
+      open(
+        FakeAiConsent()
+          ..onSave = (_) async => throw TimeoutException('offline'),
+      );
+      await notifier().refresh();
+      expect(await notifier().setAllowed(true), isFalse);
+      expect(state().choice, isNull);
+      expect(state().isSaving, isFalse);
+      expect(consent.device, isEmpty);
+    });
+
+    test('a no stops this device at once', () async {
+      open(FakeAiConsent(true));
+      await notifier().refresh();
+      final saved = Completer<AiProcessingConsent>();
+      consent.onSave = (_) => saved.future;
+
+      final result = notifier().setAllowed(false);
+      expect(state().mayProcess, isFalse);
+      expect(state().choice, isFalse);
+      expect(await notifier().refresh(), isFalse);
+
+      saved.complete(_no);
+      expect(await result, isTrue);
+      expect(state().choice, isFalse);
+      expect(consent.device['A']?.isAllowed, isFalse);
+    });
+
+    test('a no the server did not get is taken back: it would go on using AI '
+        'everywhere else', () async {
+      open(FakeAiConsent(true));
+      await notifier().refresh();
+      consent.onSave = (_) async => throw TimeoutException('offline');
+      expect(await notifier().setAllowed(false), isFalse);
+      expect(state().choice, isTrue);
+      expect(state().isSaving, isFalse);
+      expect(consent.device['A']?.isAllowed, isTrue);
+    });
+
+    test('an answer read before a change does not undo it', () async {
+      open(FakeAiConsent(true));
+      await notifier().refresh();
+      final [duringSave, afterSave] = [
+        Completer<AiProcessingConsent?>(),
+        Completer<AiProcessingConsent?>(),
+      ];
+
+      // It arrives while the change is on its way.
+      consent.onRead = () => duringSave.future;
+      unawaited(notifier().refresh());
+      final saved = Completer<AiProcessingConsent>();
+      consent.onSave = (_) => saved.future;
+      final result = notifier().setAllowed(false);
+      duringSave.complete(_yes);
+      await settle();
+      expect(state().choice, isFalse);
+
+      // It is asked before the change is stored and arrives after it.
+      consent.onRead = () => afterSave.future;
+      unawaited(notifier().refresh());
+      saved.complete(_no);
+      expect(await result, isTrue);
+      afterSave.complete(_yes);
+      await settle();
+      expect(state().choice, isFalse);
+      expect(consent.device['A']?.isAllowed, isFalse);
+    });
+
+    test('an answer for A does not decide for B, nor for A signed in '
+        'again', () async {
+      for (final returns in [false, true]) {
+        open(FakeAiConsent());
+        await notifier().refresh();
+        final asked = notifier();
+        final saved = Completer<AiProcessingConsent>();
+        consent.onSave = (_) => saved.future;
+        final result = asked.setAllowed(true);
+        setActor('B');
+        if (returns) setActor('A');
+        saved.complete(_yes);
+        expect(await result, isFalse);
+        expect(asked.isCurrentActor, isFalse);
+        expect(consent.device, isEmpty);
+      }
+    });
+  });
+
+  group('what the account and this device keep', () {
+    late SharedPreferences preferences;
+    late List<http.Request> requests;
+    late http.Response Function(http.Request) answer;
+    late AiProcessingConsentRepository repository;
+    final key = AiProcessingConsentRepository.storageKey('A');
+    Map<String, Object?> row(bool isAllowed) => {
+      'user_id': 'A',
+      'is_allowed': isAllowed,
+      'disclosure_version': aiProcessingDisclosureVersion,
+      'decided_at': '2026-12-30T12:00:00Z',
+    };
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      preferences = await SharedPreferences.getInstance();
+      requests = [];
+      final client = SupabaseClient(
+        'http://localhost',
+        'test',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          requests.add(request);
+          return answer(request);
+        }),
+      );
+      addTearDown(client.dispose);
+      repository = AiProcessingConsentRepository(
+        () => client,
+        () => preferences,
+      );
+    });
+
+    http.Response json(http.Request request, Object? body, [int code = 200]) =>
+        http.Response(
+          jsonEncode(body),
+          code,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        );
+
+    test('the account is asked for its own row', () async {
+      answer = (request) => json(request, [row(true)]);
+      final choice = await repository.read('A');
+      expect(choice?.isCurrent, isTrue);
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.path, '/rest/v1/ai_processing_choices');
+      expect(requests.single.url.queryParameters['user_id'], 'eq.A');
+
+      answer = (request) => json(request, <Object>[]);
+      expect(await repository.read('A'), isNull);
+    });
+
+    test(
+      'the server dates the choice and gets the explanation it is about',
+      () async {
+        answer = (request) => json(request, row(false));
+        final choice = await repository.save(false);
+        expect(choice.isAllowed, isFalse);
+        expect(
+          requests.single.url.path,
+          '/rest/v1/rpc/set_ai_processing_choice_v1',
+        );
+        expect(jsonDecode(requests.single.body), {
+          'p_is_allowed': false,
+          'p_disclosure_version': aiProcessingDisclosureVersion,
+        });
+      },
+    );
+
+    test(
+      'a refusal or an answer that is no choice is not taken for one',
+      () async {
+        answer = (request) => json(request, {'message': 'denied'}, 403);
+        await expectLater(repository.read('A'), throwsA(anything));
+        await expectLater(repository.save(true), throwsA(anything));
+        answer = (request) => json(request, {'is_allowed': 'true'});
+        await expectLater(repository.save(true), throwsFormatException);
+      },
+    );
+
+    test('the copy survives a restart', () async {
+      await repository.store('A', _yes);
+      expect(repository.stored('A')?.isCurrent, isTrue);
+      expect(repository.stored('B'), isNull);
+      await repository.store('A', _no);
+      expect(repository.stored('A')?.isAllowed, isFalse);
+      await repository.store('A', null);
+      expect(repository.stored('A'), isNull);
+    });
+
+    test('what a device decided by itself up to 6.0.5 does not count, and '
+        'neither does a broken copy', () async {
+      for (final text in [
+        jsonEncode({
+          'user_id': 'A',
+          'granted': true,
+          'disclosure_version': aiProcessingDisclosureVersion,
+          'granted_at': '2026-10-10T12:00:00Z',
+          'revoked_at': null,
+        }),
+        'broken JSON',
+        'null',
+      ]) {
+        await preferences.setString(key, text);
+        expect(repository.stored('A'), isNull, reason: text);
+      }
+    });
+  });
+
+  group('the dialog', () {
+    final allow = find.text('Allow AI processing');
+    final notNow = find.text('Not now');
+    final deny = find.text("Don't allow");
+    final dialog = find.byType(AiProcessingConsentDialog);
+
+    Future<void> tap(WidgetTester tester, Finder button) async {
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+    }
+
+    Future<List<bool>> launch(
+      WidgetTester tester, {
+      bool canDeny = false,
+      double scale = 1,
+      Locale locale = const Locale('en'),
+    }) async {
+      final results = <bool>[];
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: locale,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Consumer(
               builder: (context, ref, _) => Scaffold(
-                    body: TextButton(
-                      onPressed: () async => result =
-                          await ensureAiProcessingConsent(context, ref),
-                      child: const Text('AI'),
+                body: TextButton(
+                  onPressed: () async => results.add(
+                    await ensureAiProcessingConsent(
+                      context,
+                      ref,
+                      canDeny: canDeny,
                     ),
-                  )),
+                  ),
+                  child: const Text('AI'),
+                ),
+              ),
+            ),
+          ),
         ),
-      ));
-      await tester.pumpAndSettle();
+      );
       await tester.tap(find.text('AI'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Allow AI processing'));
-      await tester.tap(find.text('Allow AI processing'));
-      await tester.pump();
-      expect(container.read(aiProcessingConsentProvider).isCommitting, isFalse);
-      expect(repository.writes, 0);
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pump();
-      expect(repository.writes, 1);
-      expect(container.read(aiProcessingConsentProvider).isCommitting, isTrue);
+      return results;
+    }
 
-      switch (dismissal) {
-        case 'Not now':
-          await tester.ensureVisible(find.text('Not now'));
-          await tester.tap(find.text('Not now'));
-        case 'back':
-          await tester.binding.handlePopRoute();
-        case 'barrier':
-          await tester.tapAt(const Offset(5, 5));
-      }
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byType(AiProcessingConsentDialog), findsOneWidget);
-      expect(result, isNull);
-      expect(container.read(aiProcessingConsentProvider).isCommitting, isTrue);
-      expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-      pendingWrite.complete(consent(true));
-      await tester.pumpAndSettle();
-      expect(result, isTrue);
-      expect(find.byType(AiProcessingConsentDialog), findsNothing);
-      expect(container.read(aiProcessingConsentProvider).isCommitting, isFalse);
-      expect(container.read(aiProcessingConsentProvider).mayProcess, isTrue);
+    testWidgets('does not open for an account that has said yes', (
+      tester,
+    ) async {
+      open(FakeAiConsent(true));
+      expect(await launch(tester), [true]);
+      expect(dialog, findsNothing);
+      expect(consent.saves, isEmpty);
     });
 
-    testWidgets('disclosure $dismissal cancels the pending two-second grant',
-        (tester) async {
-      final preferences = await useLocalPreferences(mockDelay: false);
-      final key =
-          SharedPreferencesAiProcessingConsentRepository.storageKey('A');
-      final previous = jsonEncode(consent(false));
-      await preferences.setString(key, previous);
-      final notifier = container.read(aiProcessingConsentProvider.notifier);
-      await notifier.refresh();
-      bool? result;
-      await launch(tester, (value) => result = value);
-      await tester.ensureVisible(find.text('Allow AI processing'));
-      await tester.tap(find.text('Allow AI processing'));
-      await tester.pump();
-      expect(container.read(aiProcessingConsentProvider).isSaving, isTrue);
-      await tester.pump(const Duration(milliseconds: 1000));
-
-      switch (dismissal) {
-        case 'Not now':
-          await tester.ensureVisible(find.text('Not now'));
-          await tester.tap(find.text('Not now'));
-        case 'back':
-          await tester.binding.handlePopRoute();
-        case 'barrier':
-          await tester.tapAt(const Offset(5, 5));
-      }
-
-      // Cancellation must restore state before dismissal animations finish.
-      expect(container.read(aiProcessingConsentProvider).isSaving, isFalse);
-      expect(
-          identical(
-              container.read(aiProcessingConsentProvider.notifier), notifier),
-          isTrue);
-      await tester.pump(const Duration(seconds: 2));
+    testWidgets('"Not now" stores nothing and asks again next time', (
+      tester,
+    ) async {
+      open(FakeAiConsent());
+      final results = await launch(tester);
+      expect(deny, findsNothing);
+      await tap(tester, notNow);
       await tester.pumpAndSettle();
-      expect(find.byType(AiProcessingConsentDialog), findsNothing);
-      expect(preferences.getString(key), previous);
-      expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-      expect(result, isFalse);
-      expect(tester.takeException(), isNull);
+      expect(results, [false]);
+      expect(consent.saves, isEmpty);
+
+      await tester.tap(find.text('AI'));
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
     });
-  }
 
-  testWidgets('failed local commit restores dialog dismissal', (tester) async {
-    final pendingWrite = Completer<Object?>();
-    repository.write = (_) => pendingWrite.future;
-    bool? result;
-    await launch(tester, (value) => result = value);
-    await tester.ensureVisible(find.text('Allow AI processing'));
-    await tester.tap(find.text('Allow AI processing'));
-    await tester.pump();
-    expect(container.read(aiProcessingConsentProvider).isCommitting, isTrue);
-    pendingWrite.completeError(StateError('local write failed'));
-    await tester.pumpAndSettle();
-    expect(container.read(aiProcessingConsentProvider).isCommitting, isFalse);
-    expect(result, isNull);
-    await tester.ensureVisible(find.text('Not now'));
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(result, isFalse);
-    expect(find.byType(AiProcessingConsentDialog), findsNothing);
-    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
-  });
+    testWidgets('a yes is saved before anything goes on', (tester) async {
+      open(FakeAiConsent());
+      final saved = Completer<AiProcessingConsent>();
+      consent.onSave = (_) => saved.future;
+      final results = await launch(tester);
+      await tap(tester, allow);
+      await tester.pump();
+      expect(results, isEmpty);
+      expect(find.text('Saving your choice...'), findsOneWidget);
+      saved.complete(_yes);
+      await tester.pumpAndSettle();
+      expect(results, [true]);
+      expect(consent.saves, [true]);
+      expect(dialog, findsNothing);
+    });
 
-  testWidgets('concurrent capture gates approve only the first caller',
-      (tester) async {
-    Future<bool>? first;
-    Future<bool>? duplicate;
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        home: Consumer(
-            builder: (context, ref, _) => Scaffold(
-                  body: TextButton(
-                    onPressed: () {
-                      first = ensureAiProcessingConsent(context, ref);
-                      duplicate = ensureAiProcessingConsent(context, ref);
-                    },
-                    child: const Text('Two captures'),
-                  ),
-                )),
-      ),
-    ));
-    await tester.tap(find.text('Two captures'));
-    await tester.pumpAndSettle();
-    expect(find.byType(AiProcessingConsentDialog), findsOneWidget);
-    expect(await duplicate, isFalse);
-    await tester.ensureVisible(find.text('Allow AI processing'));
-    await tester.tap(find.text('Allow AI processing'));
-    await tester.pumpAndSettle();
-    expect(await first, isTrue);
-    expect(await duplicate, isFalse);
-    expect(repository.writes, 1);
-  });
+    for (final isSaved in [true, false]) {
+      testWidgets('it cannot be left while the choice is on its way, which '
+          '${isSaved ? 'arrives' : 'fails'}', (tester) async {
+        open(FakeAiConsent());
+        final saved = Completer<AiProcessingConsent>();
+        consent.onSave = (_) => saved.future;
+        final results = await launch(tester);
+        await tap(tester, allow);
+        await tester.pump();
+        await tap(tester, notNow);
+        await tester.binding.handlePopRoute();
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(dialog, findsOneWidget);
+        expect(results, isEmpty);
 
-  testWidgets(
-      'switching account during local disclosure delay writes neither account',
-      (tester) async {
-    final preferences = await useLocalPreferences(mockDelay: false);
-    bool? result;
-    await launch(tester, (value) => result = value);
-    await tester.ensureVisible(find.text('Allow AI processing'));
-    await tester.tap(find.text('Allow AI processing'));
-    await tester.pump();
-    setActor('B');
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-    expect(result, isFalse);
-    expect(
-        preferences.containsKey(
-            SharedPreferencesAiProcessingConsentRepository.storageKey('A')),
-        isFalse);
-    expect(
-        preferences.containsKey(
-            SharedPreferencesAiProcessingConsentRepository.storageKey('B')),
-        isFalse);
-  });
+        if (isSaved) {
+          saved.complete(_yes);
+          await tester.pumpAndSettle();
+          expect(results, [true]);
+          return;
+        }
+        // It says so, and both buttons work again.
+        saved.completeError(TimeoutException('offline'));
+        await tester.pumpAndSettle();
+        final failure = find.textContaining('Could not verify or save');
+        expect(failure, findsOneWidget);
+        expect(results, isEmpty);
+        consent.onSave = null;
+        await tap(tester, allow);
+        await tester.pumpAndSettle();
+        expect(results, [true]);
+      });
+    }
 
-  testWidgets('account switch dismisses A disclosure without writing B',
-      (tester) async {
-    bool? result;
-    await launch(tester, (value) => result = value);
-    setActor('B');
-    await tester.pumpAndSettle();
-    expect(result, isFalse);
-    expect(repository.writes, 0);
-  });
+    testWidgets('Settings can store a no as well', (tester) async {
+      open(FakeAiConsent());
+      consent.onSave = (_) async => throw TimeoutException('offline');
+      final results = await launch(tester, canDeny: true);
+      expect(notNow, findsNothing);
+      await tap(tester, deny);
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget, reason: 'the server did not get it');
+      expect(state().choice, isNull);
 
-  testWidgets('disclosure controls remain reachable at large text',
-      (tester) async {
-    tester.view.physicalSize = const Size(320, 600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await launch(tester, (_) {}, scale: 2.5);
-    await tester.ensureVisible(find.text('Not now'));
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+      consent.onSave = null;
+      await tap(tester, deny);
+      await tester.pumpAndSettle();
+      expect(results, [false]);
+      expect(consent.saves, [false, false]);
+      expect(state().choice, isFalse);
+    });
+
+    testWidgets('it does not open while the choice cannot be read', (
+      tester,
+    ) async {
+      open(FakeAiConsent()..onRead = () async => throw StateError('down'));
+      expect(await launch(tester), [false]);
+      expect(dialog, findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('it waits for a slow answer although nothing else watches the '
+        'choice', (tester) async {
+      final answer = Completer<AiProcessingConsent?>();
+      consent = FakeAiConsent()..onRead = () => answer.future;
+      container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(TestConsentAuth.new),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
+        ],
+      );
+      addTearDown(container.dispose);
+      final results = await launch(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(results, isEmpty);
+      answer.complete(_yes);
+      await tester.pumpAndSettle();
+      expect(results, [true]);
+    });
+
+    testWidgets('two inputs started at once are asked once and only the first '
+        'goes on', (tester) async {
+      open(FakeAiConsent());
+      Future<bool>? first;
+      Future<bool>? duplicate;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Consumer(
+              builder: (context, ref, _) => Scaffold(
+                body: TextButton(
+                  onPressed: () {
+                    first = ensureAiProcessingConsent(context, ref);
+                    duplicate = ensureAiProcessingConsent(context, ref);
+                  },
+                  child: const Text('Two captures'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Two captures'));
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      expect(await duplicate, isFalse);
+      await tap(tester, allow);
+      await tester.pumpAndSettle();
+      expect(await first, isTrue);
+      expect(consent.saves, [true]);
+    });
+
+    for (final isSaving in [true, false]) {
+      testWidgets('signing in as somebody else closes it'
+          '${isSaving ? ' while it saves' : ''} and decides nothing for '
+          'them', (tester) async {
+        open(FakeAiConsent());
+        final saved = Completer<AiProcessingConsent>();
+        consent.onSave = (_) => saved.future;
+        final results = await launch(tester);
+        if (isSaving) {
+          await tap(tester, allow);
+          await tester.pump();
+        }
+        setActor('B');
+        await tester.pumpAndSettle();
+        expect(results, [false]);
+        expect(dialog, findsNothing);
+        saved.complete(_yes);
+        await tester.pumpAndSettle();
+        expect(state().mayProcess, isFalse);
+        expect(consent.device['B'], isNull);
+        expect(consent.saves, isSaving ? [true] : isEmpty);
+      });
+    }
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets('in $locale its buttons are reachable on a small phone with '
+          'large text', (tester) async {
+        tester.view.physicalSize = const Size(320, 600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        open(FakeAiConsent());
+        final results = await launch(tester, scale: 2.5, locale: locale);
+        final texts = lookupAppLocalizations(locale);
+        expect(find.text(texts.aiConsentDataDisclosure), findsOneWidget);
+        expect(find.text(texts.aiConsentChoiceDisclosure), findsOneWidget);
+        await tap(tester, find.text(texts.aiConsentNotNow));
+        await tester.pumpAndSettle();
+        expect(results, [false]);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

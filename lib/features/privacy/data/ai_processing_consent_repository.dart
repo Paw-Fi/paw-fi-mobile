@@ -3,133 +3,109 @@ import 'dart:convert';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-const aiProcessingDisclosureVersion = '2026-10-10.v1';
+/// What the consent dialog explains. A new version asks everybody again.
+const aiProcessingDisclosureVersion = '2026-12-30.v1';
+
+/// How the server refuses while the account has AI turned off.
+const aiProcessingOffCode = 'AI_PROCESSING_OFF';
 
 final aiProcessingConsentRepositoryProvider =
     Provider<AiProcessingConsentRepository>(
-        (ref) => SharedPreferencesAiProcessingConsentRepository(
-              () => ref.read(sharedPreferencesProvider),
-            ));
+      (ref) => AiProcessingConsentRepository(
+        () => Supabase.instance.client,
+        () => ref.read(sharedPreferencesProvider),
+      ),
+    );
 
-abstract interface class AiProcessingConsentRepository {
-  Future<Object?> getConsent(String userId);
-  Future<Object?> setConsent(String userId, bool granted);
-}
+/// Whether an account lets Moneko send its data to AI. The account decides for
+/// all its devices and for everything the server does for it. This device keeps
+/// a copy, which works at once and without a connection.
+class AiProcessingConsentRepository {
+  const AiProcessingConsentRepository(this._client, this._preferences);
 
-class SharedPreferencesAiProcessingConsentRepository
-    implements AiProcessingConsentRepository {
-  SharedPreferencesAiProcessingConsentRepository(this._preferences);
+  static const _timeout = Duration(seconds: 10);
 
+  final SupabaseClient Function() _client;
   final SharedPreferences Function() _preferences;
 
   static String storageKey(String userId) => 'ai_processing_consent_v1_$userId';
 
-  void _requireUser(String userId) {
-    if (userId.isEmpty) {
-      throw StateError('Consent requires an account');
-    }
-  }
-
-  @override
-  Future<Object?> getConsent(String userId) async {
-    _requireUser(userId);
-    final stored = _preferences().getString(storageKey(userId));
-    return stored == null
-        ? {
-            'user_id': userId,
-            'granted': false,
-            'disclosure_version': null,
-            'granted_at': null,
-            'revoked_at': null,
-          }
-        : jsonDecode(stored);
-  }
-
-  @override
-  Future<Object?> setConsent(String userId, bool granted) async {
-    _requireUser(userId);
-    final preferences = _preferences();
-    final key = storageKey(userId);
-    final previous = preferences.getString(key);
-    final previousConsent = previous == null
-        ? null
-        : AiProcessingConsent.fromResponse(jsonDecode(previous), userId);
-    final now = DateTime.now().toUtc().toIso8601String();
-    final response = {
-      'user_id': userId,
-      'granted': granted,
-      'disclosure_version': aiProcessingDisclosureVersion,
-      'granted_at':
-          granted ? now : previousConsent?.grantedAt?.toIso8601String(),
-      'revoked_at': granted ? null : now,
-    };
+  /// The copy on this device, null when there is none.
+  AiProcessingConsent? stored(String userId) {
+    final text = _preferences().getString(storageKey(userId));
+    if (text == null) return null;
     try {
-      if (!await preferences.setString(key, jsonEncode(response))) {
-        throw StateError('Consent preference could not be saved');
-      }
-    } catch (_) {
-      // SharedPreferences updates its memory cache before reporting failure.
-      if (previous == null) {
-        await preferences.remove(key);
-      } else {
-        await preferences.setString(key, previous);
-      }
-      rethrow;
+      return AiProcessingConsent.fromJson(jsonDecode(text));
+    } on FormatException {
+      // Up to version 6.0.5 every device decided for itself.
+      return null;
     }
-    return response;
+  }
+
+  Future<void> store(String userId, AiProcessingConsent? consent) async {
+    final key = storageKey(userId);
+    if (consent == null) {
+      await _preferences().remove(key);
+    } else {
+      await _preferences().setString(key, jsonEncode(consent.toJson()));
+    }
+  }
+
+  /// What the account has decided, null when it has never been asked.
+  Future<AiProcessingConsent?> read(String userId) async {
+    final row = await _client()
+        .from('ai_processing_choices')
+        .select()
+        .eq('user_id', userId)
+        .maybeSingle()
+        .timeout(_timeout);
+    return row == null ? null : AiProcessingConsent.fromJson(row);
+  }
+
+  /// Decides for the signed-in account.
+  Future<AiProcessingConsent> save(bool isAllowed) async {
+    final row = await _client()
+        .rpc(
+          'set_ai_processing_choice_v1',
+          params: {
+            'p_is_allowed': isAllowed,
+            'p_disclosure_version': aiProcessingDisclosureVersion,
+          },
+        )
+        .timeout(_timeout);
+    return AiProcessingConsent.fromJson(row);
   }
 }
 
 class AiProcessingConsent {
   const AiProcessingConsent({
-    required this.userId,
-    required this.granted,
-    required this.disclosureVersion,
-    required this.grantedAt,
-    required this.revokedAt,
+    required this.isAllowed,
+    this.disclosureVersion = aiProcessingDisclosureVersion,
   });
 
-  final String userId;
-  final bool granted;
-  final String? disclosureVersion;
-  final DateTime? grantedAt;
-  final DateTime? revokedAt;
+  factory AiProcessingConsent.fromJson(Object? json) => switch (json) {
+    {
+      'is_allowed': final bool isAllowed,
+      'disclosure_version': final String disclosureVersion,
+    } =>
+      AiProcessingConsent(
+        isAllowed: isAllowed,
+        disclosureVersion: disclosureVersion,
+      ),
+    _ => throw const FormatException('Invalid AI choice'),
+  };
 
+  final bool isAllowed;
+  final String disclosureVersion;
+
+  /// A yes to what the dialog explains today.
   bool get isCurrent =>
-      granted &&
-      disclosureVersion == aiProcessingDisclosureVersion &&
-      grantedAt != null &&
-      revokedAt == null;
+      isAllowed && disclosureVersion == aiProcessingDisclosureVersion;
 
-  factory AiProcessingConsent.fromResponse(Object? response, String userId) {
-    if (response is! Map ||
-        response['user_id'] != userId ||
-        response['granted'] is! bool ||
-        (response['disclosure_version'] != null &&
-            response['disclosure_version'] is! String)) {
-      throw const FormatException('Invalid consent response');
-    }
-    DateTime? timestamp(String key) {
-      final value = response[key];
-      if (value == null) return null;
-      if (value is! String || DateTime.tryParse(value) == null) {
-        throw const FormatException('Invalid consent timestamp');
-      }
-      return DateTime.parse(value);
-    }
-
-    final consent = AiProcessingConsent(
-      userId: userId,
-      granted: response['granted'] as bool,
-      disclosureVersion: response['disclosure_version'] as String?,
-      grantedAt: timestamp('granted_at'),
-      revokedAt: timestamp('revoked_at'),
-    );
-    if (consent.granted &&
-        (consent.grantedAt == null || consent.revokedAt != null)) {
-      throw const FormatException('Unconfirmed consent');
-    }
-    return consent;
-  }
+  Map<String, Object> toJson() => {
+    'is_allowed': isAllowed,
+    'disclosure_version': disclosureVersion,
+  };
 }

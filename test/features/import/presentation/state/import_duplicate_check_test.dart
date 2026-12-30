@@ -377,7 +377,10 @@ void main() {
 
       final picking = container
           .read(importWizardProvider.notifier)
-          .pickFile(allowedExtensions: ['csv']);
+          .pickFile(
+            allowedExtensions: ['csv'],
+            mayUseAi: () async => fail('AI does not read a CSV'),
+          );
       await _until(() => existing.ranges.isNotEmpty);
 
       // The file is read, its rows are not shown until the comparison ends.

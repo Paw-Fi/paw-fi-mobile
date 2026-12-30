@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/insights/presentation/widgets/tabs/scenario_planning_tab.dart';
+import 'package:moneko/l10n/app_localizations_en.dart';
 
 /// ai-scenario-planner is the authority on Plus: its refusal opens the Plus
 /// sheet; any other failure stays an analysis error.
@@ -11,6 +13,19 @@ void main() {
         '{"success":false,"code":"SUBSCRIPTION_REQUIRED","error":"Plus"}',
       ),
       isA<ScenarioPlannerPlusRequired>(),
+    );
+  });
+
+  test('AI that is turned off is explained as in the rest of the app', () {
+    expect(
+      ErrorHandler.getUserFriendlyMessage(
+        scenarioPlannerRequestError(
+          403,
+          '{"success":false,"code":"AI_PROCESSING_OFF","error":"off"}',
+        ),
+        context: BackendErrorContext.scenarioPlanner,
+      ),
+      AppLocalizationsEn().aiProcessingOff,
     );
   });
 

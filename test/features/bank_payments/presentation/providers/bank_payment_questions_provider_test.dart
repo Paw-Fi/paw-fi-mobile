@@ -22,6 +22,7 @@ import 'package:moneko/features/privacy/data/ai_processing_consent_repository.da
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../helpers/fake_ai_consent.dart';
 import '../../../../helpers/signed_in_session.dart';
 import '../../bank_payment_fixtures.dart';
 
@@ -34,25 +35,6 @@ class _Auth extends Auth {
 
   void switchTo(String userId) =>
       state = AppUser(uid: userId, email: '$userId@x.test');
-}
-
-class _Consent implements AiProcessingConsentRepository {
-  bool isGranted = false;
-
-  @override
-  Future<Object?> getConsent(String userId) async => {
-    'user_id': userId,
-    'granted': isGranted,
-    'disclosure_version': isGranted ? aiProcessingDisclosureVersion : null,
-    'granted_at': isGranted ? '2026-12-01T00:00:00Z' : null,
-    'revoked_at': null,
-  };
-
-  @override
-  Future<Object?> setConsent(String userId, bool granted) async {
-    isGranted = granted;
-    return getConsent(userId);
-  }
 }
 
 /// The open questions about bank payments: what the server asks, less what was
@@ -160,7 +142,7 @@ void main() {
 
   late MonekoDatabase db;
   late ProviderContainer container;
-  late _Consent consent;
+  late FakeAiConsent consent;
 
   ProviderContainer open() => ProviderContainer(
     overrides: [
@@ -195,7 +177,7 @@ void main() {
       transfers: [transferJson('sam')],
     );
     db = MonekoDatabase.inMemory();
-    consent = _Consent();
+    consent = FakeAiConsent();
     container = open();
     await container.read(networkReachabilityProvider.future);
   });
@@ -1060,7 +1042,7 @@ void main() {
     });
 
     test('sorts until nothing is left, then the rows are read', () async {
-      consent.isGranted = true;
+      consent.decide(true);
       sorting = [(200, 90, true), (200, 12, false)];
       await read();
       expect(calls(sort), 2);
@@ -1075,7 +1057,7 @@ void main() {
     });
 
     test('that finds nothing is left alone for a while', () async {
-      consent.isGranted = true;
+      consent.decide(true);
       sorting = [(200, 0, false)];
       await read();
       asked = listJson(hasUnsorted: true);
@@ -1086,7 +1068,7 @@ void main() {
     });
 
     test('stops when somebody else signs in', () async {
-      consent.isGranted = true;
+      consent.decide(true);
       sorting = [(200, 90, true), (200, 12, false)];
       whileSorting = () =>
           (container.read(authProvider.notifier) as _Auth).switchTo(_other);
@@ -1095,7 +1077,7 @@ void main() {
     });
 
     test('that fails changes nothing and says nothing', () async {
-      consent.isGranted = true;
+      consent.decide(true);
       sorting = [(500, 0, true)];
       await read();
       expect(calls(sort), 1);

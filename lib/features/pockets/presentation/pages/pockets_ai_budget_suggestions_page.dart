@@ -17,6 +17,8 @@ import 'package:moneko/features/pockets/presentation/constants/pocket_style_cons
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_ai_budget_suggestions.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
@@ -62,6 +64,9 @@ class PocketsAiBudgetSuggestionsPage extends HookConsumerWidget {
       feature: PlusFeature.aiMonthlyBudgetSuggestions,
     );
     if (!hasAccess || !context.mounted) return;
+    if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
+      return;
+    }
     await open(
       context,
       scopeParams: scopeParams,
@@ -1848,6 +1853,7 @@ String _suggestionsErrorMessage(AppLocalizations l10n, Object error) {
     'SUBSCRIPTION_REQUIRED' => l10n.plusLockedTitle,
     'POCKETS_REQUIRED' => l10n.pocketsAiNeedsSpendingHistory,
     'AI_SUGGESTION_POCKET_LIMIT' => l10n.pocketsAiTooManyPockets,
+    aiProcessingOffCode => l10n.aiProcessingOff,
     _ => l10n.pocketsAiSuggestionsUnavailable,
   };
 }
@@ -1855,8 +1861,11 @@ String _suggestionsErrorMessage(AppLocalizations l10n, Object error) {
 /// Asking again cannot change these refusals: the user has to act first.
 bool _canRetrySuggestions(Object error) =>
     error is! PocketsAiBudgetSuggestionsException ||
-    !const {'POCKETS_REQUIRED', 'AI_SUGGESTION_POCKET_LIMIT'}
-        .contains(error.code);
+    !const {
+      'POCKETS_REQUIRED',
+      'AI_SUGGESTION_POCKET_LIMIT',
+      aiProcessingOffCode,
+    }.contains(error.code);
 
 /// English fallback until the strings in translations.json are exported to
 /// the localization catalogs.

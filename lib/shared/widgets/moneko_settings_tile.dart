@@ -9,6 +9,7 @@ class MonekoSettingsTile extends StatelessWidget {
     this.customIcon,
     required this.label,
     this.labelColor,
+    this.description,
     this.value,
     this.valueWidget,
     this.trailing,
@@ -22,6 +23,9 @@ class MonekoSettingsTile extends StatelessWidget {
   final Widget? customIcon;
   final String label;
   final Color? labelColor;
+
+  /// What the setting does, below its [label].
+  final String? description;
   final String? value;
   final Widget? valueWidget;
   final Widget? trailing;
@@ -111,13 +115,25 @@ class MonekoSettingsTile extends StatelessWidget {
   }
 
   Widget _buildLabel(ColorScheme colorScheme) {
-    return Text(
+    final text = Text(
       label,
       style: TextStyle(
         fontSize: 14,
         fontWeight: FontWeight.w400,
         color: labelColor ?? colorScheme.onSurface,
       ),
+    );
+    if (description == null) return text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        text,
+        const SizedBox(height: 2),
+        Text(
+          description!,
+          style: TextStyle(fontSize: 12, color: colorScheme.mutedForeground),
+        ),
+      ],
     );
   }
 

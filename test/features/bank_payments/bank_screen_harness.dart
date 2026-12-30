@@ -10,7 +10,6 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
-import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -18,30 +17,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthClientOptions, SupabaseClient;
 
+import '../../helpers/fake_ai_consent.dart';
+
 class _Auth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
-}
-
-class FakeConsent implements AiProcessingConsentRepository {
-  FakeConsent({this.isGranted = false});
-
-  bool isGranted;
-
-  @override
-  Future<Object?> getConsent(String userId) async => {
-    'user_id': userId,
-    'granted': isGranted,
-    'disclosure_version': isGranted ? aiProcessingDisclosureVersion : null,
-    'granted_at': isGranted ? '2026-12-01T00:00:00Z' : null,
-    'revoked_at': null,
-  };
-
-  @override
-  Future<Object?> setConsent(String userId, bool granted) async {
-    isGranted = granted;
-    return getConsent(userId);
-  }
 }
 
 /// The notifier without its database and server. It lists what [asked] says,
@@ -140,7 +120,7 @@ Future<void> pumpBankScreen(
   WidgetTester tester,
   Widget child, {
   required FakeBankPaymentQuestions questions,
-  FakeConsent? consent,
+  FakeAiConsent? consent,
   List<WalletEntity> wallets = const [],
   List<Override> overrides = const [],
   Locale locale = const Locale('en'),
@@ -169,9 +149,8 @@ Future<void> pumpBankScreen(
           ),
         ),
         aiProcessingConsentRepositoryProvider.overrideWithValue(
-          consent ?? FakeConsent(),
+          consent ?? FakeAiConsent(),
         ),
-        aiConsentSavingDelayProvider.overrideWithValue(() async {}),
         preloadedUserHouseholdsProvider('owner').overrideWith(
           (ref) => [
             Household(

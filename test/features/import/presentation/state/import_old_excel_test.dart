@@ -103,7 +103,9 @@ void main() {
     );
     addTearDown(container.dispose);
     container.listen(importWizardProvider, (_, __) {});
-    await container.read(importWizardProvider.notifier).pickFile();
+    await container
+        .read(importWizardProvider.notifier)
+        .pickFile(mayUseAi: () async => fail('AI does not read Excel'));
     final state = container.read(importWizardProvider);
     expect(state.isParsing, isFalse);
     return state.errorMessage;

@@ -3155,6 +3155,8 @@ enum SiriShortcutIntentError: LocalizedError {
       return "I analyzed the expense, but failed to save it. Please try again."
     case .requestFailed:
       return "I could not complete that request in Moneko. Please try again."
+    case .backendError(_, "AI_PROCESSING_OFF"?):
+      return String(localized: "aiProcessingOff")
     case let .backendError(message, _):
       return message
     }

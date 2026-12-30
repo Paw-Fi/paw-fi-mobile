@@ -1849,6 +1849,101 @@
           }
         }
       }
+    },
+    "aiProcessingOff" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die KI ist in Moneko ausgeschaltet. Um das hier zu nutzen, schalte in den Einstellungen von Moneko die KI-Verarbeitung ein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI is turned off in Moneko. To use this, turn on AI processing in Moneko's settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La IA está desactivada en Moneko. Para usar esto, activa el procesamiento con IA en los ajustes de Moneko."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'IA est désactivée dans Moneko. Pour utiliser cette fonction, activez le traitement par IA dans les paramètres de Moneko."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'IA è disattivata in Moneko. Per usare questa funzione, attiva l'elaborazione tramite IA nelle impostazioni di Moneko."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MonekoのAIはオフになっています。利用するには、Monekoの設定で「AIによる処理」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko에서 AI가 꺼져 있어요. 이 기능을 쓰려면 Moneko 설정에서 AI 처리를 켜 주세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI staat uit in Moneko. Zet AI-verwerking aan in de instellingen van Moneko om dit te gebruiken."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ИИ в Moneko выключен. Чтобы воспользоваться этим, включите обработку с помощью ИИ в настройках Moneko."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI ใน Moneko ปิดอยู่ หากต้องการใช้ฟีเจอร์นี้ ให้เปิดการประมวลผลด้วย AI ในการตั้งค่าของ Moneko"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ШІ в Moneko вимкнено. Щоб скористатися цим, увімкніть обробку за допомогою ШІ в налаштуваннях Moneko."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko میں AI بند ہے۔ اسے استعمال کرنے کے لیے Moneko کی سیٹنگز میں AI پروسیسنگ آن کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI đang tắt trong Moneko. Để dùng tính năng này, hãy bật xử lý bằng AI trong phần cài đặt của Moneko."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko 的 AI 已关闭。要使用此功能，请在 Moneko 设置中开启 AI 处理。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moneko 的 AI 已關閉。要使用此功能，請在 Moneko 設定中開啟 AI 處理。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

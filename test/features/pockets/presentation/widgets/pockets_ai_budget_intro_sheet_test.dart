@@ -6,9 +6,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/pockets/presentation/pages/pockets_ai_budget_suggestions_page.dart';
 import 'package:moneko/features/pockets/presentation/state/monthly_intro_insights.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/pockets/presentation/widgets/pockets_ai_budget_intro_sheet.dart';
+import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -16,6 +19,7 @@ import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../helpers/fake_ai_consent.dart';
 import '../../../../helpers/toast_counting.dart';
 
 class _TestAuth extends Auth {
@@ -73,10 +77,12 @@ void main() {
 
   Future<void> openCopySheet(WidgetTester tester, _CopyPockets notifier,
       Future<DateTime?> history,
-      {ToastCounter? toasts}) async {
+      {ToastCounter? toasts, FakeAiConsent? consent}) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         authProvider.overrideWith(_TestAuth.new),
+        aiProcessingConsentRepositoryProvider
+            .overrideWithValue(consent ?? FakeAiConsent(true)),
         pocketsProvider(scope).overrideWith((ref) => notifier),
         latestPreviousPocketMonthProvider(scope).overrideWith((ref) => history),
         monthlyIntroInsightsProvider(MonthlyIntroInsightsParams(
@@ -223,6 +229,24 @@ void main() {
     await tester.tap(buildPlan);
     await tester.pumpAndSettle();
     expect(find.byType(PocketsAiBudgetIntroSheet), findsNothing);
+  });
+
+  testWidgets('a plan made by AI is not opened without a yes to AI',
+      (tester) async {
+    final consent = FakeAiConsent();
+    await openCopySheet(
+        tester, _CopyPockets(), Future.value(DateTime(2026, 7)),
+        consent: consent);
+    final buildPlan = find.text('Build My October Plan');
+    await tester.ensureVisible(buildPlan);
+    await tester.tap(buildPlan);
+    await tester.pumpAndSettle();
+    expect(find.byType(AiProcessingConsentDialog), findsOneWidget);
+    await tester.ensureVisible(find.text('Not now'));
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PocketsAiBudgetSuggestionsPage), findsNothing);
+    expect(consent.saves, isEmpty);
   });
 
   testWidgets(

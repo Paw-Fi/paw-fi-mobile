@@ -37,7 +37,8 @@ void main() {
     );
   });
 
-  test('an AI outage is explained in the language chosen in the app', () async {
+  test('an AI outage and AI that is turned off are explained in the language '
+      'chosen in the app', () async {
     SharedPreferences.setMockInitialValues({});
     final notifier = LocaleNotifier();
     addTearDown(notifier.dispose);
@@ -52,17 +53,32 @@ void main() {
         'status': 503,
       },
     );
+    const off = FunctionException(
+      status: 403,
+      details: {
+        'success': false,
+        'code': 'AI_PROCESSING_OFF',
+        'error': 'AI is turned off for this account.',
+      },
+    );
     for (final locale in AppLocalizations.supportedLocales) {
       await notifier.setLocale(locale);
-      expect(
-        ErrorHandler.getUserFriendlyMessage(
-          outage,
-          context: BackendErrorContext.analyzeExpense,
-        ),
-        lookupAppLocalizations(locale).errorAiUnavailable,
-        reason: '$locale',
-      );
+      final texts = lookupAppLocalizations(locale);
+      for (final (error, text) in [
+        (outage, texts.errorAiUnavailable),
+        (off, texts.aiProcessingOff),
+      ]) {
+        expect(
+          ErrorHandler.getUserFriendlyMessage(
+            error,
+            context: BackendErrorContext.analyzeExpense,
+          ),
+          text,
+          reason: '$locale',
+        );
+      }
     }
+    expect(ErrorHandler.isRetryable(off), isFalse);
     await notifier.setSystem();
   });
 

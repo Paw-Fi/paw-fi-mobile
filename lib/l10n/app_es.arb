@@ -3745,8 +3745,8 @@
   "walletOrderSaveFailed": "No se pudo guardar el orden de las carteras. Inténtalo de nuevo.",
   "aiConsentTitle": "Elige cómo quieres usar la IA",
   "aiConsentProviderDisclosure": "Moneko utiliza Google Gemini a través de Google Cloud Vertex AI para analizar lo que introduces y ofrecerte ayuda con tus finanzas mediante IA.",
-  "aiConsentDataDisclosure": "Cuando utilizas las funciones de IA, Moneko envía a este proveedor tus textos, grabaciones de audio originales, imágenes y documentos, junto con información relevante sobre tus finanzas y tu hogar, para su procesamiento. Este contenido puede incluir datos personales.",
-  "aiConsentChoiceDisclosure": "El procesamiento con IA es opcional. Puedes seguir registrando tus transacciones manualmente. Selecciona «Ahora no» para continuar sin activar el procesamiento con IA.",
+  "aiConsentDataDisclosure": "Cuando utilizas las funciones de IA, Moneko envía a este proveedor tus textos, grabaciones de audio originales, imágenes y documentos, junto con información relevante sobre tus finanzas y tu hogar, para su procesamiento. De los pagos bancarios sin categoría envía el nombre del comercio o de la persona y la descripción del banco. Este contenido puede incluir datos personales.",
+  "aiConsentChoiceDisclosure": "El procesamiento con IA es opcional. Sin él, puedes seguir registrando tus transacciones manualmente y tus bancos se siguen sincronizando. Puedes cambiar tu elección en cualquier momento en Ajustes.",
   "aiConsentAllow": "Permitir el procesamiento con IA",
   "aiConsentNotNow": "Ahora no",
   "aiConsentSaving": "Guardando tu elección...",
@@ -4531,5 +4531,9 @@
   "bankAccountKindChecking": "Cuenta corriente",
   "bankAccountKindSavings": "Cuenta de ahorros",
   "bankAccountKindCreditCard": "Tarjeta de crédito",
-  "bankAccountKindLoan": "Préstamo"
+  "bankAccountKindLoan": "Préstamo",
+  "aiProcessingTitle": "Procesamiento con IA",
+  "aiProcessingDescription": "Para recibos, voz, chats, importación por correo y sugerencias. Tus bancos se sincronizan igual sin IA.",
+  "aiConsentDeny": "No permitir",
+  "aiProcessingOff": "La IA está desactivada en Moneko. Para usar esto, activa el procesamiento con IA en los ajustes de Moneko."
 }

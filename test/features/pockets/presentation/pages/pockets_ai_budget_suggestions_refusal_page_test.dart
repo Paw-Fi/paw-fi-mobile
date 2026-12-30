@@ -87,6 +87,7 @@ void main() {
   final reasons = {
     'POCKETS_REQUIRED': l10n.pocketsAiNeedsSpendingHistory,
     'AI_SUGGESTION_POCKET_LIMIT': l10n.pocketsAiTooManyPockets,
+    'AI_PROCESSING_OFF': l10n.aiProcessingOff,
   };
   for (final MapEntry(key: code, value: reason) in reasons.entries) {
     testWidgets('a $code refusal explains why, with no Retry', (tester) async {

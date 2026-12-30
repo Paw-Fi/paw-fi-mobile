@@ -87,6 +87,7 @@ import 'package:moneko/features/wallets/presentation/pages/archived_wallets_page
 import 'package:moneko/features/app_lock/data/app_lock_config.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/app_lock/presentation/pages/app_lock_setup_page.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_choice_tile.dart';
 
 import 'package:in_app_review/in_app_review.dart';
 import 'package:crypto/crypto.dart';
@@ -1092,6 +1093,8 @@ class SettingsPage extends HookConsumerWidget {
                             onTap: handleAppLockTimeoutChange,
                           ),
                         ],
+                        if (authState.uid.isNotEmpty)
+                          const AiProcessingChoiceTile(),
                       ],
                     ),
 

@@ -2266,11 +2266,11 @@ Future<void> resumePendingAiInputs(
     return;
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
-  if (!await consentOwner.refresh() ||
-      !context.mounted ||
-      !consentOwner.isCurrentActor) {
-    return;
-  }
+  // An input opened by hand asks for the consent it needs.
+  final mayProcess = captureId != null
+      ? await ensureAiProcessingConsent(context, ref)
+      : await consentOwner.refresh();
+  if (!mayProcess || !context.mounted || !consentOwner.isCurrentActor) return;
   final container = ProviderScope.containerOf(context, listen: false);
   await container.read(aiInputCancellationProvider).reconcile();
   await reconcileAiInputFailures(container);
@@ -2420,11 +2420,15 @@ Future<void> _processExpense(
   if (user.uid != initiatingUserId) return;
   final preview = ref.read(previewModeProvider);
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
-  if (!preview.isActive &&
-      (!await consentOwner.refresh() ||
-          !context.mounted ||
-          !consentOwner.isCurrentActor)) {
-    return;
+  if (!preview.isActive) {
+    // Another device may have turned AI off since the entry point asked. What
+    // was just typed or taken is not dropped then: it asks again.
+    final mayProcess = pendingCapture == null && initiatingContext.mounted
+        ? await ensureAiProcessingConsent(initiatingContext, initiatingRef)
+        : await consentOwner.refresh();
+    if (!mayProcess || !context.mounted || !consentOwner.isCurrentActor) {
+      return;
+    }
   }
   final householdId = inputTarget.householdId;
   final isPortfolio = inputTarget.isPortfolio;
@@ -2474,7 +2478,7 @@ Future<void> _processExpense(
           (consentOwner.isCurrentActor &&
               providerContainer
                   .read(aiProcessingConsentProvider)
-                  .mayContinue)) &&
+                  .mayProcess)) &&
       executionLease?.isInterrupted != true &&
       (canPresent() || executionLease?.canRunInBackground == true);
   Future<void> pauseForInput([
@@ -4590,7 +4594,11 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
                       onSelected: _handleEntryAction,
                       builder: (toggleMenu) => AdaptiveFloatingActionButton(
                         tooltip: label,
-                        onPressed: toggleMenu,
+                        onPressed: () {
+                          // Read now, so that no AI entry has to wait for it.
+                          ref.read(aiProcessingConsentProvider);
+                          toggleMenu();
+                        },
                         backgroundColor: colors.primary,
                         foregroundColor: colors.primaryForeground,
                         child: const Icon(Icons.add),

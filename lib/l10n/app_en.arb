@@ -3787,8 +3787,8 @@
   "walletOrderSaveFailed": "Could not save wallet order. Please try again.",
   "aiConsentTitle": "Choose how you use AI",
   "aiConsentProviderDisclosure": "Moneko uses Google Gemini through Google Cloud Vertex AI to analyze your input and provide AI-powered financial assistance.",
-  "aiConsentDataDisclosure": "When you use AI features, Moneko sends your text, original audio recordings, images and documents, along with relevant financial and household context, to this provider for processing. This content may contain personal information.",
-  "aiConsentChoiceDisclosure": "AI processing is optional. You can continue logging transactions manually without it. Choose Not now to continue without enabling AI processing.",
+  "aiConsentDataDisclosure": "When you use AI features, Moneko sends your text, original audio recordings, images and documents, along with relevant financial and household context, to this provider for processing. For bank payments without a category, it sends the name of the shop or person and the bank's description. This content may contain personal information.",
+  "aiConsentChoiceDisclosure": "AI processing is optional. Without it, you can still log transactions manually and your banks keep syncing. You can change your choice anytime in Settings.",
   "aiConsentAllow": "Allow AI processing",
   "aiConsentNotNow": "Not now",
   "aiConsentSaving": "Saving your choice...",
@@ -4627,5 +4627,9 @@
   "bankAccountKindChecking": "Checking",
   "bankAccountKindSavings": "Savings",
   "bankAccountKindCreditCard": "Credit card",
-  "bankAccountKindLoan": "Loan"
+  "bankAccountKindLoan": "Loan",
+  "aiProcessingTitle": "AI processing",
+  "aiProcessingDescription": "For receipts, voice, chats, email import and suggestions. Your banks keep syncing without it.",
+  "aiConsentDeny": "Don't allow",
+  "aiProcessingOff": "AI is turned off in Moneko. To use this, turn on AI processing in Moneko's settings."
 }

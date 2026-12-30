@@ -21,8 +21,11 @@ import 'package:moneko/features/import/domain/import_models.dart';
 import 'backend.dart';
 
 class InvalidImport implements Exception {
-  const InvalidImport(this.message);
+  const InvalidImport(this.message, {this.retryable = false});
   final String message;
+
+  /// The user can start it again once they have changed what stopped it.
+  final bool retryable;
 }
 
 class LostLease implements Exception {}
@@ -43,6 +46,17 @@ class ImportWorker {
   final clock = Stopwatch()..start();
   String get prefix => "${job['user_id']}/${job['id']}";
   String get lease => job['lease'] as String;
+
+  /// In the job's language, as far as Moneko speaks it.
+  AppLocalizations get l10n {
+    final tag = job['language'].toString().replaceAll('-', '_');
+    final language = tag.split('_').first;
+    final locales = AppLocalizations.supportedLocales;
+    return lookupAppLocalizations(locales.firstWhere(
+        (locale) => locale.tag == tag,
+        orElse: () => locales.firstWhere((locale) => locale.tag == language,
+            orElse: () => WorkerLocale('en'))));
+  }
 
   Future<void> checkpoint(Json changes) async {
     final rows = await api.json('PATCH', 'rest/v1/file_import_jobs',
@@ -150,6 +164,9 @@ class ImportWorker {
           error.code == 'PDF_TEXT_EXTRACTION_EMPTY') {
         throw const InvalidImport(
             'The PDF could not be verified for automatic import. Choose Review before importing to check its extracted transactions.');
+      }
+      if (error.code == 'AI_PROCESSING_OFF') {
+        throw InvalidImport(l10n.aiProcessingOff, retryable: true);
       }
       rethrow;
     }
@@ -481,6 +498,7 @@ class ImportWorker {
       stderr.writeln(
           'Import ${job['id']} at row ${job['processed']}: ${e.runtimeType} ${e is RemoteFailure ? e.status : ''}\n${stack.toString().split('\n').take(4).join('\n')}');
       final permanent = e is InvalidImport;
+      final retryable = e is! InvalidImport || e.retryable;
       final failures = (job['failures'] as int) + 1;
       final now = DateTime.now().toUtc();
       final terminal = permanent || failures >= 5;
@@ -491,7 +509,7 @@ class ImportWorker {
         if (terminal) ...{
           'status': 'failed',
           'finished_at': now.toIso8601String(),
-          'retryable': !permanent,
+          'retryable': retryable,
           'error_message': permanent
               ? e.message
               : 'Processing stopped. Open Import Data and retry this job to resume safely. Previously saved transactions are protected.'

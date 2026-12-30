@@ -663,12 +663,22 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(captureFailureDialog(for: disabled, otherwise: "Not added"), dialogs[0])
   }
 
+  // The server refuses a sentence that needs AI while the account has it off.
+  func testAiThatIsTurnedOffIsExplainedInTheLanguageOfThePhone() {
+    let off = resolveWalletCaptureIntentError(statusCode: 422,
+      data: Data(#"{"success":false,"code":"AI_PROCESSING_OFF","error":"from the server"}"#.utf8))
+    XCTAssertEqual(off.localizedDescription, String(localized: "aiProcessingOff"))
+    XCTAssertFalse(isCatalogKey(off.localizedDescription))
+    XCTAssertFalse(off.canQueueCapture)
+  }
+
   func testEveryCaptureReplyIsWrittenInEveryLanguage() throws {
     let keys = ["capturePaymentSaved", "capturePaymentDuplicate", "capturePaymentOffline", "capturePaymentFailed",
       "captureNotificationSaved", "captureNotificationDuplicate", "captureNotificationIgnored",
       "captureNotificationOffline", "captureNotificationFailed", "captureNotSetUp", "capturePlusRequired",
       "captureDestinationInvalid", "captureCurrencyInvalid", "captureSavedNotAccessible",
-      "notificationCaptureMissingAttribution", "notificationCaptureUnresolvedCurrency", "notificationCaptureUnverified"]
+      "notificationCaptureMissingAttribution", "notificationCaptureUnresolvedCurrency", "notificationCaptureUnverified",
+      "aiProcessingOff"]
     let languages = Set(Bundle.main.localizations).subtracting(["Base"])
     XCTAssertEqual(languages.count, 15)
     for key in keys {

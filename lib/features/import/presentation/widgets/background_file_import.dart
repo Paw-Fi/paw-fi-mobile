@@ -15,6 +15,7 @@ import 'package:moneko/features/households/presentation/providers/household_scop
 import 'package:moneko/features/import/data/file_import_jobs.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 
 class BackgroundFileImport extends ConsumerStatefulWidget {
   const BackgroundFileImport(
@@ -78,6 +79,13 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
       if (!mounted || uid != ref.read(authProvider).uid) return;
       if (bytes.isEmpty || bytes.length > maxMB * 1024 * 1024) {
         throw FormatException(chooseFile(maxMB));
+      }
+      // AI reads a PDF.
+      if (format == 'pdf' &&
+          (!await ensureAiProcessingConsent(context, ref) ||
+              !mounted ||
+              uid != ref.read(authProvider).uid)) {
+        return;
       }
       final status = await service.upload(
           userId: uid,
@@ -189,6 +197,12 @@ class _BackgroundFileImportState extends ConsumerState<BackgroundFileImport> {
                                   row['files_removed'] != true
                               ? TextButton(
                                   onPressed: () async {
+                                    if (row['format'] == 'pdf' &&
+                                        (!await ensureAiProcessingConsent(
+                                                context, ref) ||
+                                            !mounted)) {
+                                      return;
+                                    }
                                     try {
                                       await ref
                                           .read(fileImportJobsProvider)

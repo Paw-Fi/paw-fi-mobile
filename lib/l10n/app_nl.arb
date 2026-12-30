@@ -3690,8 +3690,8 @@
   "walletOrderSaveFailed": "De volgorde van je wallets kon niet worden opgeslagen. Probeer het opnieuw.",
   "aiConsentTitle": "Kies hoe je AI wilt gebruiken",
   "aiConsentProviderDisclosure": "Moneko gebruikt Google Gemini via Google Cloud Vertex AI om je invoer te analyseren en je met AI te helpen bij het beheren van je financiën.",
-  "aiConsentDataDisclosure": "Wanneer je AI-functies gebruikt, stuurt Moneko je tekst, originele audio-opnamen, afbeeldingen en documenten, samen met relevante informatie over je financiën en huishouden, naar deze aanbieder voor verwerking. Deze inhoud kan persoonsgegevens bevatten.",
-  "aiConsentChoiceDisclosure": "AI-verwerking is optioneel. Je kunt je transacties gewoon handmatig blijven invoeren. Kies 'Niet nu' om verder te gaan zonder AI-verwerking in te schakelen.",
+  "aiConsentDataDisclosure": "Wanneer je AI-functies gebruikt, stuurt Moneko je tekst, originele audio-opnamen, afbeeldingen en documenten, samen met relevante informatie over je financiën en huishouden, naar deze aanbieder voor verwerking. Van bankbetalingen zonder categorie stuurt Moneko de naam van de winkel of persoon en de omschrijving van de bank. Deze inhoud kan persoonsgegevens bevatten.",
+  "aiConsentChoiceDisclosure": "AI-verwerking is optioneel. Ook zonder kun je je transacties handmatig invoeren en blijven je banken synchroniseren. Je kunt je keuze altijd wijzigen in de instellingen.",
   "aiConsentAllow": "AI-verwerking toestaan",
   "aiConsentNotNow": "Niet nu",
   "aiConsentSaving": "Je keuze wordt opgeslagen...",
@@ -4476,5 +4476,9 @@
   "bankAccountKindChecking": "Betaalrekening",
   "bankAccountKindSavings": "Spaarrekening",
   "bankAccountKindCreditCard": "Creditcard",
-  "bankAccountKindLoan": "Lening"
+  "bankAccountKindLoan": "Lening",
+  "aiProcessingTitle": "AI-verwerking",
+  "aiProcessingDescription": "Voor bonnen, spraak, chats, e-mailimport en suggesties. Je banken synchroniseren ook zonder AI.",
+  "aiConsentDeny": "Niet toestaan",
+  "aiProcessingOff": "AI staat uit in Moneko. Zet AI-verwerking aan in de instellingen van Moneko om dit te gebruiken."
 }

@@ -32,6 +32,8 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../helpers/fake_ai_consent.dart';
+
 class _Auth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'test@example.com');
@@ -175,9 +177,7 @@ void main() {
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      final consent =
-          SharedPreferencesAiProcessingConsentRepository(() => prefs);
-      await consent.setConsent('owner', true);
+      final consent = FakeAiConsent(true);
       final root = Directory.systemTemp.createTempSync('moneko-background-');
       final database = MonekoDatabase.inMemory();
       final repository =
@@ -243,6 +243,7 @@ void main() {
       final container = ProviderContainer(overrides: [
         authProvider.overrideWith(_Auth.new),
         sharedPreferencesProvider.overrideWithValue(prefs),
+        aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
         appUserContactProvider.overrideWithValue(null),
         localDatabaseProvider.overrideWith((ref) async => database),
         aiInputCaptureRepositoryProvider
@@ -393,9 +394,12 @@ void main() {
             const AppUser(uid: 'other', email: 'other@example.com');
       }
       if (scenario == 'consent') {
-        await consent.setConsent('owner', false);
-        await tester.runAsync(() =>
-            container.read(aiProcessingConsentProvider.notifier).refresh());
+        // On another device, which this one learns when it reads the account.
+        consent.decide(false);
+        await tester.runAsync(() async {
+          await container.read(aiProcessingConsentProvider.notifier).refresh();
+          await Future<void>.delayed(Duration.zero);
+        });
       }
       final payload = scenario.endsWith('clarification')
           ? {

@@ -39,6 +39,7 @@ class AppLocalizations {
   }
 
   String get account => _messages['account'] as String;
+  String get aiProcessingOff => _messages['aiProcessingOff'] as String;
   String get amount => _messages['amount'] as String;
   String get category => _messages['category'] as String;
   String get categoryAdsMarketing =>

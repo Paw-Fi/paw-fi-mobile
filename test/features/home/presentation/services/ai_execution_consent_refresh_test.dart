@@ -11,6 +11,8 @@ import 'package:moneko/features/home/presentation/services/ai_background_executi
 import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
 import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
 
+import '../../../../helpers/fake_ai_consent.dart';
+
 class _TestAuth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'owner@example.com');
@@ -48,31 +50,6 @@ class _Bridge extends AiExecutionBridge {
   Future<void> dispose() => _expired.close();
 }
 
-class _ConsentRepository implements AiProcessingConsentRepository {
-  bool granted = true;
-  Completer<void>? readGate;
-
-  Map<String, Object?> get _row => {
-    'user_id': 'owner',
-    'granted': granted,
-    'disclosure_version': aiProcessingDisclosureVersion,
-    'granted_at': '2026-10-10T12:00:00Z',
-    'revoked_at': granted ? null : '2026-10-10T13:00:00Z',
-  };
-
-  @override
-  Future<Object?> getConsent(String userId) async {
-    await readGate?.future;
-    return _row;
-  }
-
-  @override
-  Future<Object?> setConsent(String userId, bool granted) async {
-    this.granted = granted;
-    return _row;
-  }
-}
-
 const _messages = {
   'title': 'Moneko',
   'analyzing': 'Analyzing',
@@ -84,18 +61,17 @@ const _messages = {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late _ConsentRepository consent;
+  late FakeAiConsent consent;
   late ProviderContainer container;
 
   setUp(() async {
-    consent = _ConsentRepository();
+    consent = FakeAiConsent(true);
     container = ProviderContainer(
       overrides: [
         authProvider.overrideWith(_TestAuth.new),
         appLockControllerProvider.overrideWith((ref) => _DisabledAppLock()),
         aiExecutionBridgeProvider.overrideWithValue(_Bridge()),
         aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
-        aiConsentSavingDelayProvider.overrideWithValue(() async {}),
       ],
     );
     container.listen(aiProcessingConsentProvider, (_, __) {});
@@ -120,19 +96,16 @@ void main() {
       );
       expect(lease.canRunInBackground, isTrue);
 
-      consent.readGate = Completer<void>();
-      final recheck = container
-          .read(aiProcessingConsentProvider.notifier)
-          .refresh();
-      // While the stored grant is re-read, new work waits (privacy rule) but
-      // the capture already running continues.
-      final during = container.read(aiProcessingConsentProvider);
-      expect(during.mayProcess, isFalse);
-      expect(during.mayContinue, isTrue);
+      final answer = Completer<AiProcessingConsent?>();
+      consent.onRead = () => answer.future;
+      expect(
+        await container.read(aiProcessingConsentProvider.notifier).refresh(),
+        isTrue,
+      );
       expect(lease.isInterrupted, isFalse);
 
-      consent.readGate!.complete();
-      expect(await recheck, isTrue);
+      answer.complete(const AiProcessingConsent(isAllowed: true));
+      await Future<void>.delayed(Duration.zero);
       expect(container.read(aiProcessingConsentProvider).mayProcess, isTrue);
       expect(lease.isInterrupted, isFalse);
       expect(lease.canRunInBackground, isTrue);
@@ -150,33 +123,15 @@ void main() {
     expect(
       await container
           .read(aiProcessingConsentProvider.notifier)
-          .setGranted(false),
+          .setAllowed(false),
       isTrue,
     );
     expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
     expect(lease.isInterrupted, isTrue);
   });
 
-  test(
-    'a stored withdrawal found by a re-check stops a running capture',
-    () async {
-      final owner = container.read(aiBackgroundExecutionProvider);
-      final lease = await owner.start(
-        'capture-a',
-        userId: 'owner',
-        messages: _messages,
-      );
-
-      consent.granted = false;
-      expect(
-        await container.read(aiProcessingConsentProvider.notifier).refresh(),
-        isFalse,
-      );
-      expect(lease.isInterrupted, isTrue);
-    },
-  );
-
-  test('a consent re-read that fails stops a running capture', () async {
+  test('a withdrawal on another device found by a re-check stops a running '
+      'capture', () async {
     final owner = container.read(aiBackgroundExecutionProvider);
     final lease = await owner.start(
       'capture-a',
@@ -184,13 +139,29 @@ void main() {
       messages: _messages,
     );
 
-    consent.readGate = Completer<void>()
-      ..completeError(StateError('storage unavailable'));
+    consent.decide(false);
+    await container.read(aiProcessingConsentProvider.notifier).refresh();
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
+    expect(lease.isInterrupted, isTrue);
+  });
+
+  // The account is read over the network, and a capture waits offline until it
+  // can be sent. The server refuses it when AI was turned off meanwhile.
+  test('a re-check without a connection keeps a running capture', () async {
+    final owner = container.read(aiBackgroundExecutionProvider);
+    final lease = await owner.start(
+      'capture-a',
+      userId: 'owner',
+      messages: _messages,
+    );
+
+    consent.onRead = () async => throw StateError('offline');
     expect(
       await container.read(aiProcessingConsentProvider.notifier).refresh(),
-      isFalse,
+      isTrue,
     );
-    expect(container.read(aiProcessingConsentProvider).mayContinue, isFalse);
-    expect(lease.isInterrupted, isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(lease.isInterrupted, isFalse);
   });
 }

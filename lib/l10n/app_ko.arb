@@ -3556,8 +3556,8 @@
   "walletOrderSaveFailed": "지갑 순서를 저장하지 못했습니다. 다시 시도해 주세요.",
   "aiConsentTitle": "AI 사용 방식 선택",
   "aiConsentProviderDisclosure": "Moneko는 Google Cloud Vertex AI를 통해 Google Gemini를 사용하여 입력한 내용을 분석하고 AI 기반 금융 관리 기능을 제공합니다.",
-  "aiConsentDataDisclosure": "AI 기능을 사용하면 Moneko는 입력한 텍스트, 원본 음성 녹음, 이미지, 문서와 관련된 재정 및 가계 정보를 이 제공업체에 전송하여 처리합니다. 전송되는 내용에는 개인정보가 포함될 수 있습니다.",
-  "aiConsentChoiceDisclosure": "AI 처리는 선택 사항입니다. AI를 사용하지 않고도 거래 내역을 직접 기록할 수 있습니다. AI 처리를 활성화하지 않고 계속하려면 '나중에'를 선택하세요.",
+  "aiConsentDataDisclosure": "AI 기능을 사용하면 Moneko는 입력한 텍스트, 원본 음성 녹음, 이미지, 문서와 관련된 재정 및 가계 정보를 이 제공업체에 전송하여 처리합니다. 카테고리가 없는 은행 거래의 경우 상점이나 상대방의 이름과 은행의 거래 설명을 전송합니다. 전송되는 내용에는 개인정보가 포함될 수 있습니다.",
+  "aiConsentChoiceDisclosure": "AI 처리는 선택 사항입니다. 허용하지 않아도 거래 내역을 직접 기록할 수 있고 은행 동기화도 계속됩니다. 선택은 설정에서 언제든지 변경할 수 있습니다.",
   "aiConsentAllow": "AI 처리 허용",
   "aiConsentNotNow": "나중에",
   "aiConsentSaving": "선택 사항 저장 중...",
@@ -4342,5 +4342,9 @@
   "bankAccountKindChecking": "입출금 계좌",
   "bankAccountKindSavings": "저축 계좌",
   "bankAccountKindCreditCard": "신용카드",
-  "bankAccountKindLoan": "대출"
+  "bankAccountKindLoan": "대출",
+  "aiProcessingTitle": "AI 처리",
+  "aiProcessingDescription": "영수증, 음성, 채팅, 이메일 가져오기, 추천에 쓰여요. 은행 동기화는 AI 없이도 계속돼요.",
+  "aiConsentDeny": "허용 안 함",
+  "aiProcessingOff": "Moneko에서 AI가 꺼져 있어요. 이 기능을 쓰려면 Moneko 설정에서 AI 처리를 켜 주세요."
 }

@@ -8,138 +8,135 @@ final aiConsentUserIdProvider = Provider<String>(
   (ref) => ref.watch(authProvider.select((user) => user.uid)),
 );
 
-final aiConsentSavingDelayProvider = Provider<Future<void> Function()>(
-  (ref) => () => Future<void>.delayed(const Duration(seconds: 2)),
-);
-
-/// The cache belongs to the current auth lifetime and restores this device's
-/// per-account preference after restart. Consent is not synchronized remotely.
-final aiProcessingConsentProvider = StateNotifierProvider<
-    AiProcessingConsentNotifier, AiProcessingConsentState>((ref) {
-  final userId = ref.watch(aiConsentUserIdProvider);
-  final notifier = AiProcessingConsentNotifier(
-    userId,
-    ref.watch(aiProcessingConsentRepositoryProvider),
-    () => ref.read(aiConsentUserIdProvider) == userId,
-    ref.watch(aiConsentSavingDelayProvider),
-  );
-  ref.listen(authProvider.select((user) => user.uid), (_, next) {
-    if (next != userId) notifier._accountEnded = true;
-  });
-  unawaited(notifier.refresh());
-  return notifier;
-});
+/// Whether the signed-in account lets Moneko send its data to AI. The choice
+/// belongs to the current auth lifetime.
+final aiProcessingConsentProvider =
+    StateNotifierProvider<
+      AiProcessingConsentNotifier,
+      AiProcessingConsentState
+    >((ref) {
+      final userId = ref.watch(aiConsentUserIdProvider);
+      final notifier = AiProcessingConsentNotifier(
+        userId,
+        ref.watch(aiProcessingConsentRepositoryProvider),
+        () => ref.read(aiConsentUserIdProvider) == userId,
+      );
+      ref.listen(authProvider.select((user) => user.uid), (_, next) {
+        if (next != userId) notifier._accountEnded = true;
+      });
+      unawaited(notifier.refresh());
+      return notifier;
+    });
 
 class AiProcessingConsentState {
   const AiProcessingConsentState({
     this.consent,
-    this.isLoading = false,
+    this.isKnown = false,
+    this.isUnreadable = false,
     this.isSaving = false,
-    this.isCommitting = false,
-    this.error,
   });
 
+  /// Null until it is known, and while the account has never been asked.
   final AiProcessingConsent? consent;
-  final bool isLoading;
+
+  /// The account has told its choice, now or earlier on this device.
+  final bool isKnown;
+
+  /// The account could not be asked for its choice and it is not [isKnown].
+  final bool isUnreadable;
   final bool isSaving;
-  final bool isCommitting;
-  final Object? error;
 
-  bool get mayProcess =>
-      !isLoading &&
-      !isSaving &&
-      !isCommitting &&
-      error == null &&
-      consent?.isCurrent == true;
+  bool get mayProcess => consent?.isCurrent == true;
 
-  /// Work already authorized keeps running while the current grant is re-read
-  /// (every AI entry point re-checks consent); it stops once the choice is
-  /// withdrawn, being changed, or cannot be read. New work still needs
-  /// [mayProcess].
-  bool get mayContinue =>
-      mayProcess ||
-      (isLoading && !isSaving && error == null && consent?.isCurrent == true);
+  /// The choice that still counts, null when there is a need to ask.
+  bool? get choice => switch (consent) {
+    null => null,
+    final consent when consent.isAllowed && !consent.isCurrent => null,
+    final consent => consent.isAllowed,
+  };
 }
 
 class AiProcessingConsentNotifier
     extends StateNotifier<AiProcessingConsentState> {
   AiProcessingConsentNotifier(
-      this.userId, this.repository, this._isCurrentActor, this._savingDelay)
-      : super(const AiProcessingConsentState(isLoading: true));
+    this.userId,
+    this._repository,
+    this._isCurrentActor,
+  ) : super(_stored(userId, _repository));
+
+  static AiProcessingConsentState _stored(
+    String userId,
+    AiProcessingConsentRepository repository,
+  ) {
+    final consent = userId.isEmpty ? null : repository.stored(userId);
+    return AiProcessingConsentState(consent: consent, isKnown: consent != null);
+  }
 
   final String userId;
-  final AiProcessingConsentRepository repository;
+  final AiProcessingConsentRepository _repository;
   final bool Function() _isCurrentActor;
-  final Future<void> Function() _savingDelay;
-  Future<bool>? _read;
+  Future<void>? _reading;
   Future<bool>? disclosureRequest;
-  int _revision = 0;
   bool _accountEnded = false;
-  AiProcessingConsentState? _pendingGrantPrevious;
+
+  /// Counts what the account has told. An answer to an earlier question is out
+  /// of date.
+  int _revision = 0;
 
   bool get isCurrentActor =>
       mounted && !_accountEnded && userId.isNotEmpty && _isCurrentActor();
 
-  Future<bool> refresh() {
-    if (!isCurrentActor || state.isSaving) return Future.value(false);
-    return _read ??= _refresh().whenComplete(() => _read = null);
+  /// Whether AI may be used now. What is known counts at once, also without a
+  /// connection, and the account is read behind it: when it said no on another
+  /// device, what is running here stops. The server refuses in any case.
+  Future<bool> refresh() async {
+    if (!isCurrentActor) return false;
+    final reading = _reading ??= _read().whenComplete(() => _reading = null);
+    if (!state.isKnown) await reading;
+    return isCurrentActor && state.mayProcess;
   }
 
-  Future<bool> _refresh() async {
-    final revision = ++_revision;
-    state = AiProcessingConsentState(consent: state.consent, isLoading: true);
+  Future<void> _read() async {
+    final revision = _revision;
     try {
-      final response = await repository.getConsent(userId);
-      if (!isCurrentActor || revision != _revision) return false;
-      final consent = AiProcessingConsent.fromResponse(response, userId);
-      state = AiProcessingConsentState(consent: consent);
-      return state.mayProcess;
-    } catch (error) {
-      if (isCurrentActor && revision == _revision) {
-        state = AiProcessingConsentState(consent: state.consent, error: error);
+      final consent = await _repository.read(userId);
+      if (isCurrentActor && !state.isSaving && revision == _revision) {
+        _accept(consent);
       }
-      return false;
+    } catch (_) {
+      if (isCurrentActor && !state.isKnown) {
+        state = const AiProcessingConsentState(isUnreadable: true);
+      }
     }
   }
 
-  void cancelPendingGrant() {
-    final previous = _pendingGrantPrevious;
-    if (!mounted || previous == null || state.isCommitting) return;
-    ++_revision;
-    _pendingGrantPrevious = null;
-    if (isCurrentActor) state = previous;
-  }
-
-  /// Grants remain cancellable during mock progress, not during the local write.
-  Future<bool> setGranted(bool granted) async {
-    if (!isCurrentActor || state.isSaving || state.isLoading) return false;
-    final revision = ++_revision;
-    final previous = state.consent;
-    _pendingGrantPrevious = granted ? state : null;
-    state = AiProcessingConsentState(consent: previous, isSaving: true);
+  /// Decides for the account. A yes counts once the server has it. A no stops
+  /// this device at once and is taken back when the server did not get it: the
+  /// other devices and the chats would go on using AI.
+  Future<bool> setAllowed(bool isAllowed) async {
+    if (!isCurrentActor || state.isSaving) return false;
+    final previous = state;
+    state = AiProcessingConsentState(
+      consent: isAllowed
+          ? previous.consent
+          : const AiProcessingConsent(isAllowed: false),
+      isKnown: previous.isKnown,
+      isSaving: true,
+    );
     try {
-      await _savingDelay();
-      if (!isCurrentActor || revision != _revision) return false;
-      state = AiProcessingConsentState(
-        consent: previous,
-        isSaving: true,
-        isCommitting: true,
-      );
-      final response = await repository.setConsent(userId, granted);
-      if (!isCurrentActor || revision != _revision) return false;
-      final consent = AiProcessingConsent.fromResponse(response, userId);
-      if (consent.granted != granted || (granted && !consent.isCurrent)) {
-        throw const FormatException('Consent choice was not confirmed');
-      }
-      state = AiProcessingConsentState(consent: consent);
+      final consent = await _repository.save(isAllowed);
+      if (!isCurrentActor) return false;
+      _accept(consent);
       return true;
-    } catch (error) {
-      if (isCurrentActor && revision == _revision) {
-        state = AiProcessingConsentState(consent: previous, error: error);
-      }
+    } catch (_) {
+      if (isCurrentActor) state = previous;
       return false;
-    } finally {
-      if (revision == _revision) _pendingGrantPrevious = null;
     }
+  }
+
+  void _accept(AiProcessingConsent? consent) {
+    _revision++;
+    state = AiProcessingConsentState(consent: consent, isKnown: true);
+    unawaited(_repository.store(userId, consent));
   }
 }

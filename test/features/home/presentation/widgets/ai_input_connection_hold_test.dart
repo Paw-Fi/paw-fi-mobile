@@ -31,6 +31,8 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../helpers/fake_ai_consent.dart';
+
 class _Auth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'owner@example.com');
@@ -179,9 +181,6 @@ void main() {
   }) async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
-    await SharedPreferencesAiProcessingConsentRepository(
-      () => preferences,
-    ).setConsent('owner', true);
     final root = Directory.systemTemp.createTempSync('moneko-ai-hold-');
     final database = MonekoDatabase.inMemory();
     Future<Directory> directory() async => root;
@@ -199,6 +198,9 @@ void main() {
       overrides: [
         authProvider.overrideWith(_Auth.new),
         sharedPreferencesProvider.overrideWithValue(preferences),
+        aiProcessingConsentRepositoryProvider.overrideWithValue(
+          FakeAiConsent(true),
+        ),
         appUserContactProvider.overrideWithValue(null),
         localDatabaseProvider.overrideWith((ref) async => database),
         aiInputCaptureRepositoryProvider.overrideWith(

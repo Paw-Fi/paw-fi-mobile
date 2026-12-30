@@ -250,7 +250,7 @@ class _SortWithAi extends HookConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final consent = ref.watch(aiProcessingConsentProvider);
     final isBusy = useState(false);
-    final isOffered = isBusy.value || !consent.isLoading && !consent.mayProcess;
+    final isOffered = isBusy.value || consent.isKnown && !consent.mayProcess;
 
     Future<void> sort() async {
       isBusy.value = true;

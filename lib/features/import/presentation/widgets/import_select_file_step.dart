@@ -8,6 +8,7 @@ import 'package:moneko/features/import/domain/import_source_app.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
 import 'package:moneko/features/import/presentation/widgets/import_shared_widgets.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 
 /// The first wizard step: source selection and file pick.
 class SelectFileStep extends ConsumerWidget {
@@ -81,6 +82,7 @@ class SelectFileStep extends ConsumerWidget {
                   ? null
                   : () => notifier.pickFile(
                         allowedExtensions: sourceSpec?.allowedExtensions,
+                        mayUseAi: () => ensureAiProcessingConsent(context, ref),
                       ),
             ),
           ],

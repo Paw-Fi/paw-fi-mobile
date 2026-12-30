@@ -35,6 +35,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../helpers/fake_ai_consent.dart';
+
 class _Auth extends Auth {
   @override
   AppUser build() => const AppUser(uid: 'owner', email: 'owner@example.com');
@@ -108,9 +110,6 @@ class _App {
 
   Future<void> start({String? chosen, bool isChosen = true}) async {
     preferences = await SharedPreferences.getInstance();
-    await SharedPreferencesAiProcessingConsentRepository(
-      () => preferences,
-    ).setConsent('owner', true);
     database = MonekoDatabase.fromExistingDatabaseForTesting(
       sqlite.sqlite3.open('${root.path}/capture.sqlite'),
     );
@@ -122,6 +121,9 @@ class _App {
       overrides: [
         authProvider.overrideWith(_Auth.new),
         sharedPreferencesProvider.overrideWithValue(preferences),
+        aiProcessingConsentRepositoryProvider.overrideWithValue(
+          FakeAiConsent(true),
+        ),
         appUserContactProvider.overrideWithValue(contact),
         localDatabaseProvider.overrideWith((ref) async => database),
         aiInputCaptureRepositoryProvider.overrideWith(

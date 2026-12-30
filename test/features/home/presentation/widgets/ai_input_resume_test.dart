@@ -41,6 +41,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+import '../../../../helpers/fake_ai_consent.dart';
+
 /// A save looks up its Space in the background without waiting for it. That
 /// read has to end within the test: one that fails after the test disposed its
 /// container is reported as an error of the finished test.
@@ -251,9 +253,6 @@ void main() {
       (tester) async {
         SharedPreferences.setMockInitialValues({});
         final preferences = await SharedPreferences.getInstance();
-        await SharedPreferencesAiProcessingConsentRepository(
-          () => preferences,
-        ).setConsent('owner', true);
         final root = Directory.systemTemp.createTempSync(
           'moneko-shared-input-',
         );
@@ -273,6 +272,9 @@ void main() {
           overrides: [
             authProvider.overrideWith(_Auth.new),
             sharedPreferencesProvider.overrideWithValue(preferences),
+            aiProcessingConsentRepositoryProvider.overrideWithValue(
+              FakeAiConsent(true),
+            ),
             appUserContactProvider.overrideWithValue(null),
             householdScopeProvider.overrideWithValue(
               const HouseholdScope(
@@ -437,15 +439,11 @@ void main() {
     ) async {
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
-      final consentRepository = SharedPreferencesAiProcessingConsentRepository(
-        () => preferences,
-      );
-      if (scenario != 'no-consent') {
-        await consentRepository.setConsent('owner', true);
-      }
-      if (scenario == 'revoked-consent') {
-        await consentRepository.setConsent('owner', false);
-      }
+      final consent = FakeAiConsent(switch (scenario) {
+        'no-consent' => null,
+        'revoked-consent' => false,
+        _ => true,
+      });
       final root = Directory.systemTemp.createTempSync('moneko-ai-cancel-');
       final reopenAfterCancel =
           scenario == 'receipt-cancel' || scenario == 'clarification-cancel';
@@ -576,6 +574,7 @@ void main() {
         overrides: [
           authProvider.overrideWith(_Auth.new),
           sharedPreferencesProvider.overrideWithValue(preferences),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
           appUserContactProvider.overrideWithValue(null),
           localDatabaseProvider.overrideWith((ref) async => database),
           aiInputCaptureRepositoryProvider.overrideWith(
@@ -790,12 +789,11 @@ void main() {
         }
         if (scenario == 'receipt-consent-revoked') {
           await tester.runAsync(() async {
-            await consentRepository.setConsent('owner', false);
             expect(
               await container
                   .read(aiProcessingConsentProvider.notifier)
-                  .refresh(),
-              isFalse,
+                  .setAllowed(false),
+              isTrue,
             );
           });
           await tester.pump();
@@ -949,9 +947,6 @@ void main() {
         (tester) async {
           SharedPreferences.setMockInitialValues({});
           final preferences = await SharedPreferences.getInstance();
-          await SharedPreferencesAiProcessingConsentRepository(
-            () => preferences,
-          ).setConsent('owner', true);
           // Its own answer, not the one the previous test left behind.
           requestHandler = (request) async => http.Response(
             '[]',
@@ -1048,6 +1043,9 @@ void main() {
             overrides: [
               authProvider.overrideWith(_Auth.new),
               sharedPreferencesProvider.overrideWithValue(preferences),
+              aiProcessingConsentRepositoryProvider.overrideWithValue(
+                FakeAiConsent(true),
+              ),
               appUserContactProvider.overrideWithValue(null),
               localDatabaseProvider.overrideWith((ref) async => database),
               aiInputCaptureRepositoryProvider.overrideWith(
@@ -1219,9 +1217,6 @@ void main() {
       (tester) async {
         SharedPreferences.setMockInitialValues({});
         final preferences = await SharedPreferences.getInstance();
-        await SharedPreferencesAiProcessingConsentRepository(
-          () => preferences,
-        ).setConsent('owner', true);
         final root = Directory.systemTemp.createTempSync('moneko-ai-receipt-');
         final previousPaths = PathProviderPlatform.instance;
         PathProviderPlatform.instance = _Paths(root.path);
@@ -1275,6 +1270,9 @@ void main() {
           overrides: [
             authProvider.overrideWith(_Auth.new),
             sharedPreferencesProvider.overrideWithValue(preferences),
+            aiProcessingConsentRepositoryProvider.overrideWithValue(
+              FakeAiConsent(true),
+            ),
             appUserContactProvider.overrideWithValue(null),
             localDatabaseProvider.overrideWith((ref) async => database),
             aiInputCaptureRepositoryProvider.overrideWith(
@@ -1347,158 +1345,154 @@ void main() {
   }
 
   for (final otherSpace in [false, true]) {
-    testWidgets(
-      'a capture with a Pocket adds only its eligible expenses '
-      '(destination in another Space: $otherSpace)',
-      (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        final preferences = await SharedPreferences.getInstance();
-        await SharedPreferencesAiProcessingConsentRepository(
-          () => preferences,
-        ).setConsent('owner', true);
-        final root = Directory.systemTemp.createTempSync('moneko-ai-pocket-');
-        // Reads other than the save (households, Pockets) answer empty.
-        requestHandler = (_) async => http.Response(
-          '[]',
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-        final database = MonekoDatabase.fromExistingDatabaseForTesting(
-          sqlite.sqlite3.open('${root.path}/capture.sqlite'),
-        );
-        final repository = AiInputCaptureRepository(
-          database,
-          directory: () async => root,
-        );
-        final householdId = otherSpace ? 'shared-space' : null;
-        var capture = (await tester.runAsync(
-          () => repository.capture(
-            userId: 'owner',
-            body: {'userId': 'owner', 'text': '買い物５０円、給料２０ドル'},
-            target: const AiInputTarget(
-              accountType: ActiveWalletType.personal,
-              householdId: null,
-              isPortfolio: false,
-              accountId: null,
-              accountCurrency: null,
-              isSpaceLocked: true,
-              pocket: AiInputPocket(id: 'lineage-g', name: 'Groceries'),
-            ).toCaptureJson(),
-            preferredTimezone: 'Asia/Tokyo',
-            capturedAt: DateTime.utc(2026, 10, 2, 23, 30),
-            isOnboarding: true,
-          ),
-        ))!;
-        final items = [
-          _item('JPY', 'jpy-wallet'),
-          _item('USD', 'usd-wallet', income: true),
-        ];
-        for (final item in items) {
-          (item['destination'] as Map)['householdId'] = householdId;
-        }
-        capture = await repository.checkpoint(capture, {
-          'readyResponse': {
-            'success': true,
-            'data': {
-              'interactiveVersion': 1,
-              'requireCorrection': false,
-              'preferredTimezone': 'Asia/Tokyo',
-              'items': items,
-            },
-          },
-          'destinationKeys': items
-              .map(
-                (item) => jsonEncode([
-                  householdId,
-                  false,
-                  (item['destination'] as Map)['accountId'],
-                  (item['destination'] as Map)['accountCurrency'],
-                ]),
-              )
-              .toSet()
-              .toList(),
-          'completedDestinations': <String>[],
-        });
-        final container = ProviderContainer(
-          overrides: [
-            authProvider.overrideWith(_Auth.new),
-            sharedPreferencesProvider.overrideWithValue(preferences),
-            appUserContactProvider.overrideWithValue(null),
-            localDatabaseProvider.overrideWith((ref) async => database),
-            aiInputCaptureRepositoryProvider.overrideWith(
-              (ref) async => repository,
-            ),
-            networkReachabilityProvider.overrideWith(
-              (ref) => Stream.value(true),
-            ),
-            mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
-            appLockControllerProvider.overrideWith(
-              (ref) => AppLockController(
-                userId: 'owner',
-                repository: AppLockRepository(store: _Store()),
-                hasher: AppLockPasscodeHasher(),
-                biometricService: _Biometrics(),
-                isEnabledFlagSet: false,
-                setEnabledFlag: (_) async {},
-              ),
-            ),
-          ],
-        );
-        addTearDown(() async {
-          container.dispose();
-          await database.close();
-          root.deleteSync(recursive: true);
-        });
-        late BuildContext mountedContext;
-        late WidgetRef mountedRef;
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: Consumer(
-                builder: (context, ref, _) {
-                  mountedContext = context;
-                  mountedRef = ref;
-                  return const Scaffold(body: SizedBox());
-                },
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-        await container.read(networkReachabilityProvider.future);
-        await tester.runAsync(
-          () => resumePendingAiInputs(mountedContext, mountedRef),
-        );
-        await tester.pump(const Duration(seconds: 2));
-        expect(tester.takeException(), isNull);
-
-        final mutations = (await database.getOutboxMutations())
-            .where((row) => row.entityType == 'transaction')
-            .toList();
-        expect(mutations, hasLength(2));
-        Map requestFor(String function) {
-          final row = mutations
-              .map((row) => jsonDecode(row.payloadJson) as Map)
-              .singleWhere((row) => row['functionName'] == function);
-          return row['requestBody'] as Map;
-        }
-        final expenseRequest = requestFor('save-expense');
-        final incomeRequest = requestFor('save-income');
-        expect(expenseRequest['pocketId'], otherSpace ? null : 'lineage-g');
-        expect(incomeRequest.containsKey('pocketId'), isFalse);
-        final pending = pendingPocketAssignmentsFromOutbox(
-          mutations,
+    testWidgets('a capture with a Pocket adds only its eligible expenses '
+        '(destination in another Space: $otherSpace)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final root = Directory.systemTemp.createTempSync('moneko-ai-pocket-');
+      // Reads other than the save (households, Pockets) answer empty.
+      requestHandler = (_) async => http.Response(
+        '[]',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+      final database = MonekoDatabase.fromExistingDatabaseForTesting(
+        sqlite.sqlite3.open('${root.path}/capture.sqlite'),
+      );
+      final repository = AiInputCaptureRepository(
+        database,
+        directory: () async => root,
+      );
+      final householdId = otherSpace ? 'shared-space' : null;
+      var capture = (await tester.runAsync(
+        () => repository.capture(
           userId: 'owner',
-        );
-        expect(pending.map((item) => item.pocketId), [
-          if (!otherSpace) 'lineage-g',
-        ]);
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
+          body: {'userId': 'owner', 'text': '買い物５０円、給料２０ドル'},
+          target: const AiInputTarget(
+            accountType: ActiveWalletType.personal,
+            householdId: null,
+            isPortfolio: false,
+            accountId: null,
+            accountCurrency: null,
+            isSpaceLocked: true,
+            pocket: AiInputPocket(id: 'lineage-g', name: 'Groceries'),
+          ).toCaptureJson(),
+          preferredTimezone: 'Asia/Tokyo',
+          capturedAt: DateTime.utc(2026, 10, 2, 23, 30),
+          isOnboarding: true,
+        ),
+      ))!;
+      final items = [
+        _item('JPY', 'jpy-wallet'),
+        _item('USD', 'usd-wallet', income: true),
+      ];
+      for (final item in items) {
+        (item['destination'] as Map)['householdId'] = householdId;
+      }
+      capture = await repository.checkpoint(capture, {
+        'readyResponse': {
+          'success': true,
+          'data': {
+            'interactiveVersion': 1,
+            'requireCorrection': false,
+            'preferredTimezone': 'Asia/Tokyo',
+            'items': items,
+          },
+        },
+        'destinationKeys': items
+            .map(
+              (item) => jsonEncode([
+                householdId,
+                false,
+                (item['destination'] as Map)['accountId'],
+                (item['destination'] as Map)['accountCurrency'],
+              ]),
+            )
+            .toSet()
+            .toList(),
+        'completedDestinations': <String>[],
+      });
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_Auth.new),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(
+            FakeAiConsent(true),
+          ),
+          appUserContactProvider.overrideWithValue(null),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          aiInputCaptureRepositoryProvider.overrideWith(
+            (ref) async => repository,
+          ),
+          networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+          mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
+          appLockControllerProvider.overrideWith(
+            (ref) => AppLockController(
+              userId: 'owner',
+              repository: AppLockRepository(store: _Store()),
+              hasher: AppLockPasscodeHasher(),
+              biometricService: _Biometrics(),
+              isEnabledFlagSet: false,
+              setEnabledFlag: (_) async {},
+            ),
+          ),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+        root.deleteSync(recursive: true);
+      });
+      late BuildContext mountedContext;
+      late WidgetRef mountedRef;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Consumer(
+              builder: (context, ref, _) {
+                mountedContext = context;
+                mountedRef = ref;
+                return const Scaffold(body: SizedBox());
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await container.read(networkReachabilityProvider.future);
+      await tester.runAsync(
+        () => resumePendingAiInputs(mountedContext, mountedRef),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.takeException(), isNull);
+
+      final mutations = (await database.getOutboxMutations())
+          .where((row) => row.entityType == 'transaction')
+          .toList();
+      expect(mutations, hasLength(2));
+      Map requestFor(String function) {
+        final row = mutations
+            .map((row) => jsonDecode(row.payloadJson) as Map)
+            .singleWhere((row) => row['functionName'] == function);
+        return row['requestBody'] as Map;
+      }
+
+      final expenseRequest = requestFor('save-expense');
+      final incomeRequest = requestFor('save-income');
+      expect(expenseRequest['pocketId'], otherSpace ? null : 'lineage-g');
+      expect(incomeRequest.containsKey('pocketId'), isFalse);
+      final pending = pendingPocketAssignmentsFromOutbox(
+        mutations,
+        userId: 'owner',
+      );
+      expect(pending.map((item) => item.pocketId), [
+        if (!otherSpace) 'lineage-g',
+      ]);
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets(
@@ -1506,9 +1500,6 @@ void main() {
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
-      await SharedPreferencesAiProcessingConsentRepository(
-        () => preferences,
-      ).setConsent('owner', true);
       final root = Directory.systemTemp.createTempSync('moneko-ai-policy-');
       final database = MonekoDatabase.inMemory();
       final repository = AiInputCaptureRepository(
@@ -1524,6 +1515,9 @@ void main() {
         overrides: [
           authProvider.overrideWith(_Auth.new),
           sharedPreferencesProvider.overrideWithValue(preferences),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(
+            FakeAiConsent(true),
+          ),
           appUserContactProvider.overrideWithValue(null),
           householdScopeProvider.overrideWithValue(
             const HouseholdScope(

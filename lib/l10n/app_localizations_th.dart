@@ -10668,10 +10668,10 @@ class AppLocalizationsTh extends AppLocalizations {
   String get aiConsentProviderDisclosure => 'Moneko ใช้ Google Gemini ผ่าน Google Cloud Vertex AI เพื่อวิเคราะห์ข้อมูลที่คุณป้อนและช่วยคุณจัดการการเงินด้วย AI';
 
   @override
-  String get aiConsentDataDisclosure => 'เมื่อคุณใช้ฟีเจอร์ AI Moneko จะส่งข้อความ ไฟล์บันทึกเสียงต้นฉบับ รูปภาพ และเอกสารของคุณ พร้อมข้อมูลทางการเงินและข้อมูลครัวเรือนที่เกี่ยวข้องไปยังผู้ให้บริการรายนี้เพื่อประมวลผล โดยข้อมูลที่ส่งอาจมีข้อมูลส่วนบุคคลรวมอยู่ด้วย';
+  String get aiConsentDataDisclosure => 'เมื่อคุณใช้ฟีเจอร์ AI Moneko จะส่งข้อความ ไฟล์บันทึกเสียงต้นฉบับ รูปภาพ และเอกสารของคุณ พร้อมข้อมูลทางการเงินและข้อมูลครัวเรือนที่เกี่ยวข้องไปยังผู้ให้บริการรายนี้เพื่อประมวลผล สำหรับรายการจากธนาคารที่ไม่มีหมวดหมู่ จะส่งชื่อร้านค้าหรือบุคคลและคำอธิบายจากธนาคาร โดยข้อมูลที่ส่งอาจมีข้อมูลส่วนบุคคลรวมอยู่ด้วย';
 
   @override
-  String get aiConsentChoiceDisclosure => 'การประมวลผลด้วย AI เป็นทางเลือก คุณยังสามารถบันทึกรายการธุรกรรมด้วยตนเองได้ตามปกติ เลือก \"ไว้ก่อน\" เพื่อใช้งานต่อโดยไม่เปิดใช้การประมวลผลด้วย AI';
+  String get aiConsentChoiceDisclosure => 'การประมวลผลด้วย AI เป็นทางเลือก แม้ไม่อนุญาต คุณก็ยังบันทึกรายการธุรกรรมด้วยตนเองได้ และธนาคารของคุณจะซิงค์ต่อไปตามปกติ คุณเปลี่ยนตัวเลือกนี้ได้ทุกเมื่อในการตั้งค่า';
 
   @override
   String get aiConsentAllow => 'อนุญาตให้ประมวลผลด้วย AI';
@@ -13232,4 +13232,16 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get bankAccountKindLoan => 'เงินกู้';
+
+  @override
+  String get aiProcessingTitle => 'การประมวลผลด้วย AI';
+
+  @override
+  String get aiProcessingDescription => 'ใช้กับใบเสร็จ เสียง แชต การนำเข้าจากอีเมล และคำแนะนำ ธนาคารของคุณยังซิงค์ได้แม้ไม่ใช้ AI';
+
+  @override
+  String get aiConsentDeny => 'ไม่อนุญาต';
+
+  @override
+  String get aiProcessingOff => 'AI ใน Moneko ปิดอยู่ หากต้องการใช้ฟีเจอร์นี้ ให้เปิดการประมวลผลด้วย AI ในการตั้งค่าของ Moneko';
 }

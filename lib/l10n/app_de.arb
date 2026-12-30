@@ -3743,8 +3743,8 @@
   "walletOrderSaveFailed": "Die Reihenfolge der Wallets konnte nicht gespeichert werden. Bitte versuche es erneut.",
   "aiConsentTitle": "Entscheide, wie du KI nutzen möchtest",
   "aiConsentProviderDisclosure": "Moneko nutzt Google Gemini über Google Cloud Vertex AI, um deine Eingaben zu analysieren und dich mithilfe von KI bei deinen Finanzen zu unterstützen.",
-  "aiConsentDataDisclosure": "Wenn du KI-Funktionen nutzt, sendet Moneko deine Texte, Original-Audioaufnahmen, Bilder und Dokumente sowie relevante Informationen zu deinen Finanzen und deinem Haushalt zur Verarbeitung an diesen Anbieter. Diese Inhalte können personenbezogene Daten enthalten.",
-  "aiConsentChoiceDisclosure": "Die KI-Verarbeitung ist freiwillig. Du kannst deine Transaktionen weiterhin manuell erfassen. Wähle „Jetzt nicht“, um Moneko ohne KI-Verarbeitung zu nutzen.",
+  "aiConsentDataDisclosure": "Wenn du KI-Funktionen nutzt, sendet Moneko deine Texte, Original-Audioaufnahmen, Bilder und Dokumente sowie relevante Informationen zu deinen Finanzen und deinem Haushalt zur Verarbeitung an diesen Anbieter. Bei Bankzahlungen ohne Kategorie sind es der Name des Geschäfts oder der Person und der Buchungstext der Bank. Diese Inhalte können personenbezogene Daten enthalten.",
+  "aiConsentChoiceDisclosure": "Die KI-Verarbeitung ist freiwillig. Auch ohne sie kannst du Transaktionen manuell erfassen, und deine Banken werden weiter synchronisiert. In den Einstellungen kannst du deine Auswahl jederzeit ändern.",
   "aiConsentAllow": "KI-Verarbeitung erlauben",
   "aiConsentNotNow": "Jetzt nicht",
   "aiConsentSaving": "Deine Auswahl wird gespeichert...",
@@ -4529,5 +4529,9 @@
   "bankAccountKindChecking": "Girokonto",
   "bankAccountKindSavings": "Sparkonto",
   "bankAccountKindCreditCard": "Kreditkarte",
-  "bankAccountKindLoan": "Kredit"
+  "bankAccountKindLoan": "Kredit",
+  "aiProcessingTitle": "KI-Verarbeitung",
+  "aiProcessingDescription": "Für Belege, Sprache, Chats, E-Mail-Import und Vorschläge. Deine Banken werden auch ohne KI synchronisiert.",
+  "aiConsentDeny": "Nicht erlauben",
+  "aiProcessingOff": "Die KI ist in Moneko ausgeschaltet. Um das hier zu nutzen, schalte in den Einstellungen von Moneko die KI-Verarbeitung ein."
 }
