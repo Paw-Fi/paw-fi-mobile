@@ -6382,7 +6382,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get startSetup => 'เริ่มการตั้งค่า';
 
   @override
-  String get transactionDataStoredSecurely => 'ข้อมูลธุรกรรมของคุณถูกเก็บไว้อย่างปลอดภัยในบัญชีของคุณ และจะไม่มีการขายหรือแชร์ให้กับบุคคลที่สาม';
+  String get transactionDataStoredSecurely => 'ข้อมูลธุรกรรมของคุณถูกเก็บไว้อย่างปลอดภัยในบัญชีของคุณ และจะไม่ถูกขายเด็ดขาด';
 
   @override
   String get signInAgainToEnableNotificationCapture => 'กรุณาลงชื่อเข้าใช้อีกครั้งเพื่อเปิดใช้งานการบันทึกจากการแจ้งเตือน';
@@ -6467,9 +6467,6 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get grantAccess => 'อนุญาตการเข้าถึง';
-
-  @override
-  String get onlyYouCanAccessItMonekoNeverSellsOrSharesYourFinancialData => 'มีเพียงคุณเท่านั้นที่เข้าถึงได้ Moneko จะไม่มีการขายหรือแชร์ข้อมูลทางการเงินของคุณ';
 
   @override
   String get yourTransactionsAreAddedAutomatically => 'ธุรกรรมของคุณจะถูกบันทึกโดยอัตโนมัติ';
@@ -8526,7 +8523,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get bankDisconnectPending => 'รอการยกเลิกการเชื่อมต่อธนาคาร';
 
   @override
-  String get bankDisconnectQueuedDescription => 'กำลังยกเลิกการเชื่อมต่อธนาคาร อาจใช้เวลาสักครู่';
+  String get bankDisconnectQueuedDescription => 'กำลังยกเลิกการเชื่อมต่อธนาคาร อาจใช้เวลาสองสามนาที';
 
   @override
   String get bankDisconnectedSyncsDisabled => 'ยกเลิกการเชื่อมต่อธนาคารแล้ว รายการของคุณยังอยู่ใน Moneko';
@@ -8686,7 +8683,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get lessThanOneMinuteShort => 'น้อยกว่า 1 นาที';
 
   @override
-  String get manualPlaidRefreshPaidUsersOnly => 'ระหว่างทดลองใช้ฟรี ธนาคารของคุณจะอัปเดตเอง หากใช้แพ็กเกจแบบชำระเงิน คุณจะรีเฟรชเองได้ด้วย';
+  String get manualPlaidRefreshPaidUsersOnly => 'ระหว่างทดลองใช้ฟรี รายการจากธนาคารจะอัปเดตเอง หากใช้แพ็กเกจแบบชำระเงิน คุณจะรีเฟรชเองได้ด้วย';
 
   @override
   String get manualSyncPullsLatestTransactions => 'การซิงค์ด้วยตนเองจะดึงข้อมูลธุรกรรมล่าสุดที่พร้อมใช้งานสำหรับธนาคารที่เชื่อมต่อหนึ่งแห่ง';
@@ -10668,7 +10665,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get aiConsentProviderDisclosure => 'Moneko ใช้ Google Gemini ผ่าน Google Cloud Vertex AI เพื่อวิเคราะห์ข้อมูลที่คุณป้อนและช่วยคุณจัดการการเงินด้วย AI';
 
   @override
-  String get aiConsentDataDisclosure => 'เมื่อคุณใช้ฟีเจอร์ AI Moneko จะส่งข้อความ ไฟล์บันทึกเสียงต้นฉบับ รูปภาพ และเอกสารของคุณ พร้อมข้อมูลทางการเงินและข้อมูลครัวเรือนที่เกี่ยวข้องไปยังผู้ให้บริการรายนี้เพื่อประมวลผล สำหรับรายการจากธนาคารที่ไม่มีหมวดหมู่ จะส่งชื่อร้านค้าหรือบุคคลและคำอธิบายจากธนาคาร โดยข้อมูลที่ส่งอาจมีข้อมูลส่วนบุคคลรวมอยู่ด้วย';
+  String get aiConsentDataDisclosure => 'เมื่อคุณใช้ฟีเจอร์ AI Moneko จะส่งข้อความ ไฟล์บันทึกเสียงต้นฉบับ รูปภาพ และเอกสารของคุณ รวมถึงการแจ้งเตือนที่คุณอนุญาตให้อ่าน พร้อมข้อมูลทางการเงินและข้อมูลครัวเรือนที่เกี่ยวข้องไปยังผู้ให้บริการรายนี้เพื่อประมวลผล สำหรับรายการจากธนาคารที่ไม่มีหมวดหมู่ จะส่งชื่อร้านค้าหรือบุคคลและคำอธิบายจากธนาคาร โดยข้อมูลที่ส่งอาจมีข้อมูลส่วนบุคคลรวมอยู่ด้วย';
 
   @override
   String get aiConsentChoiceDisclosure => 'การประมวลผลด้วย AI เป็นทางเลือก แม้ไม่อนุญาต คุณก็ยังบันทึกรายการธุรกรรมด้วยตนเองได้ และธนาคารของคุณจะซิงค์ต่อไปตามปกติ คุณเปลี่ยนตัวเลือกนี้ได้ทุกเมื่อในการตั้งค่า';
@@ -13098,14 +13095,14 @@ class AppLocalizationsTh extends AppLocalizations {
   String get transactionsByOthersTitle => 'ธุรกรรมของสมาชิกคนอื่น';
 
   @override
-  String get bankPaymentsToCheck => 'รายการที่รอตรวจสอบ';
+  String get bankPaymentsToCheck => 'รายการที่ต้องตรวจสอบ';
 
   @override
   String bankPaymentsToCheckCount(num count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'มี $count รายการรอตรวจสอบ',
+      other: 'มี $count รายการที่ต้องตรวจสอบ',
     );
     return '$_temp0';
   }
@@ -13163,7 +13160,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get bankTransfersNotCountedHint => 'เงินที่แค่ย้าย กู้ยืม หรือชำระคืน แตะรายการหากเป็นอย่างอื่น';
 
   @override
-  String get bankPaymentDebt => 'ชำระบัตรหรือเงินกู้';
+  String get bankPaymentDebt => 'จ่ายบัตรเครดิตหรือเงินกู้';
 
   @override
   String get bankPaymentLoan => 'เงินจากการกู้';
@@ -13237,11 +13234,17 @@ class AppLocalizationsTh extends AppLocalizations {
   String get aiProcessingTitle => 'การประมวลผลด้วย AI';
 
   @override
-  String get aiProcessingDescription => 'ใช้กับใบเสร็จ เสียง แชต การนำเข้าจากอีเมล และคำแนะนำ ธนาคารของคุณยังซิงค์ได้แม้ไม่ใช้ AI';
+  String get aiProcessingDescription => 'ใช้กับใบเสร็จ เสียง แชต การบันทึกจากการแจ้งเตือน การนำเข้าจากอีเมล และคำแนะนำ ธนาคารของคุณยังซิงค์ได้แม้ไม่ใช้ AI';
 
   @override
   String get aiConsentDeny => 'ไม่อนุญาต';
 
   @override
   String get aiProcessingOff => 'AI ใน Moneko ปิดอยู่ หากต้องการใช้ฟีเจอร์นี้ ให้เปิดการประมวลผลด้วย AI ในการตั้งค่าของ Moneko';
+
+  @override
+  String get captureNeedsAi => 'Moneko อ่านการแจ้งเตือนด้วย AI หากปิดการประมวลผลด้วย AI จะไม่มีการเพิ่มรายการใด ๆ';
+
+  @override
+  String get capturePrivacyNote => 'AI อ่านเฉพาะการแจ้งเตือนของแอปที่คุณเลือก Moneko ไม่ขายข้อมูลของคุณเด็ดขาด';
 }

@@ -28,6 +28,8 @@ import 'package:moneko/features/home/presentation/pages/home_page.dart';
 import 'package:moneko/features/insights/presentation/pages/browse_page.dart';
 import 'package:moneko/features/recurring/pages/recurring_transactions_page.dart';
 import 'package:moneko/features/pockets/presentation/pages/pockets_page.dart';
+import 'package:moneko/features/home/presentation/widgets/connect_social_banner.dart'
+    show walletCaptureEnabledProvider;
 import 'package:moneko/features/home/presentation/widgets/home_header_sliver.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
@@ -85,6 +87,7 @@ import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 import 'package:moneko/shared/widgets/reconcile_progress_bar.dart';
 import 'package:moneko/shared/widgets/trial_welcome_dialog.dart';
 import 'package:moneko/features/onboarding/data/onboarding_heard_about.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/username_prompt_dialog.dart';
 import 'package:moneko/features/year_review/year_review_status.dart';
@@ -1184,6 +1187,12 @@ class MainShell extends HookConsumerWidget {
               ref: ref,
               userId: auth.uid,
             );
+            // Notifications were read by AI before Moneko asked.
+            if (context.mounted &&
+                await ref.read(walletCaptureEnabledProvider.future) &&
+                context.mounted) {
+              await askAboutAiProcessing(context, ref);
+            }
           } finally {
             if (context.mounted && ref.read(authProvider).uid == auth.uid) {
               openingPopupsDoneFor.value = auth.uid;

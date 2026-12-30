@@ -3178,6 +3178,8 @@ func captureFailureDialog(for error: Error, otherwise fallback: String) -> Strin
     return String(localized: "captureCurrencyInvalid")
   case .savedNotAccessible:
     return String(localized: "captureSavedNotAccessible")
+  case .backendError(_, "AI_PROCESSING_OFF"?):
+    return String(localized: "aiProcessingOff")
   default:
     return fallback
   }

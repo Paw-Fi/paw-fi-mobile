@@ -531,6 +531,47 @@ void main() {
       expect(state().choice, isFalse);
     });
 
+    testWidgets('only an account that has not decided is asked in passing', (
+      tester,
+    ) async {
+      Future<void> ask(FakeAiConsent account) async {
+        open(account);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            key: UniqueKey(),
+            container: container,
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Consumer(
+                builder: (context, ref, _) => TextButton(
+                  onPressed: () => askAboutAiProcessing(context, ref),
+                  child: const Text('AI'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('AI'));
+        await tester.pumpAndSettle();
+      }
+
+      for (final decided in [true, false]) {
+        await ask(FakeAiConsent(decided));
+        expect(dialog, findsNothing);
+      }
+      // It stays quiet when nobody can tell, instead of asking by mistake.
+      await ask(FakeAiConsent()..onRead = () async => throw StateError('down'));
+      expect(dialog, findsNothing);
+      expect(find.textContaining('Could not verify'), findsNothing);
+
+      await ask(FakeAiConsent());
+      expect(dialog, findsOneWidget);
+      await tap(tester, deny);
+      await tester.pumpAndSettle();
+      expect(consent.saves, [false]);
+    });
+
     testWidgets('it does not open while the choice cannot be read', (
       tester,
     ) async {

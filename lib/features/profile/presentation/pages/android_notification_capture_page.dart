@@ -14,9 +14,12 @@ import 'package:moneko/core/services/notification_capture_service.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
+import 'package:moneko/features/profile/presentation/widgets/capture_notice.dart';
 import 'package:moneko/features/profile/presentation/widgets/capture_setting_failure.dart';
 import 'package:moneko/features/profile/presentation/capture_destination.dart';
 import 'package:moneko/features/profile/presentation/notification_capture_l10n.dart';
@@ -32,8 +35,8 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final authState = ref.watch(authProvider);
+    final aiConsent = ref.watch(aiProcessingConsentProvider);
 
     // Local state
     final config =
@@ -285,7 +288,12 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
           ref,
           feature: PlusFeature.messagingAppCapture,
         );
-        if (!hasAccess || !canContinueSetup(userId, generation)) return;
+        if (!context.mounted || !hasAccess) return;
+        // AI reads what is captured.
+        if (!await ensureAiProcessingConsent(context, ref) ||
+            !canContinueSetup(userId, generation)) {
+          return;
+        }
       }
 
       final previous = config.value;
@@ -593,6 +601,8 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
       }
     }
 
+    const noticePadding = EdgeInsets.symmetric(horizontal: 16, vertical: 12);
+
     if (isLoading.value) {
       return StatusBarOverlayRegion(
           child: AdaptiveScaffold(
@@ -669,57 +679,31 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
                                 },
                         ),
                       ),
-                      if (config.value.enabled &&
-                          !hasNotificationPermission.value)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? colorScheme.warning.withValues(alpha: 0.1)
-                                : colorScheme.warning.withValues(alpha: 0.05),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(Icons.info_outline_rounded,
-                                  color: colorScheme.warning, size: 18),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      context.l10n.enableNotificationsSummary,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: isDark
-                                            ? colorScheme.foreground
-                                            : colorScheme.foreground
-                                                .withValues(alpha: 0.8),
-                                        height: 1.3,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    GestureDetector(
-                                      onTap: () => openAppSettings(),
-                                      behavior: HitTestBehavior.opaque,
-                                      child: Text(
-                                        context.l10n.openSettingsToEnable,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: colorScheme.primary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 180),
+                        child: Column(
+                          children: [
+                            if (config.value.enabled &&
+                                aiConsent.isKnown &&
+                                !aiConsent.mayProcess)
+                              CaptureNotice(
+                                text: context.l10n.captureNeedsAi,
+                                action: context.l10n.aiConsentAllow,
+                                onTap: () =>
+                                    ensureAiProcessingConsent(context, ref),
+                                padding: noticePadding,
                               ),
-                            ],
-                          ),
+                            if (config.value.enabled &&
+                                !hasNotificationPermission.value)
+                              CaptureNotice(
+                                text: context.l10n.enableNotificationsSummary,
+                                action: context.l10n.openSettingsToEnable,
+                                onTap: openAppSettings,
+                                padding: noticePadding,
+                              ),
+                          ],
                         ),
+                      ),
                       _SettingsTile(
                         icon: Icons.folder_rounded,
                         iconColor: Colors.white,
@@ -1124,8 +1108,7 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              context.l10n
-                  .onlyYouCanAccessItMonekoNeverSellsOrSharesYourFinancialData,
+              context.l10n.capturePrivacyNote,
               style: TextStyle(
                 fontSize: 14,
                 color: colorScheme.mutedForeground,

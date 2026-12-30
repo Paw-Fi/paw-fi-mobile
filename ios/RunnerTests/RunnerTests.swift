@@ -670,6 +670,8 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(off.localizedDescription, String(localized: "aiProcessingOff"))
     XCTAssertFalse(isCatalogKey(off.localizedDescription))
     XCTAssertFalse(off.canQueueCapture)
+    // An automation says the same about a notification it could not read.
+    XCTAssertEqual(captureFailureDialog(for: off, otherwise: "Not added"), off.localizedDescription)
   }
 
   func testEveryCaptureReplyIsWrittenInEveryLanguage() throws {

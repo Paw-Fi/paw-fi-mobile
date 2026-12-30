@@ -2462,7 +2462,7 @@
   "logTransactionsTo": "Log Transactions To",
   "applePaySync": "Apple Pay Sync",
   "startSetup": "Start Setup",
-  "transactionDataStoredSecurely": "Your transaction data is stored securely in your account and is never sold or shared with third parties.",
+  "transactionDataStoredSecurely": "Your transaction data is stored securely in your account and is never sold.",
   "signInAgainToEnableNotificationCapture": "Sign in again to enable notification capture.",
   "couldNotPrepareNotificationCaptureOnThisDevice": "Could not prepare notification capture on this device.",
   "failedToEnableNotificationCapture": "Failed to enable notification capture",
@@ -2491,7 +2491,6 @@
   "followTheseScreensToTurnOnNotificationAccessForMoneko": "Follow these screens to turn on notification access for Moneko.",
   "tapGrantAccessOrOpenAndroidSettingsSoMonekoCanReadNotificationsInTheBackground": "Tap Grant Access or open Android Settings so Moneko can read notifications in the background.",
   "grantAccess": "Grant Access",
-  "onlyYouCanAccessItMonekoNeverSellsOrSharesYourFinancialData": "Only you can access it. Moneko never sells or shares your financial data.",
   "yourTransactionsAreAddedAutomatically": "Your transactions are added automatically.",
   "test": "test",
   "openTheShortcutsApp": "Open the Shortcuts app",
@@ -3787,7 +3786,7 @@
   "walletOrderSaveFailed": "Could not save wallet order. Please try again.",
   "aiConsentTitle": "Choose how you use AI",
   "aiConsentProviderDisclosure": "Moneko uses Google Gemini through Google Cloud Vertex AI to analyze your input and provide AI-powered financial assistance.",
-  "aiConsentDataDisclosure": "When you use AI features, Moneko sends your text, original audio recordings, images and documents, along with relevant financial and household context, to this provider for processing. For bank payments without a category, it sends the name of the shop or person and the bank's description. This content may contain personal information.",
+  "aiConsentDataDisclosure": "When you use AI features, Moneko sends your text, original audio recordings, images, documents and captured notifications, along with relevant financial and household context, to this provider for processing. For bank payments without a category, it sends the name of the shop or person and the bank's description. This content may contain personal information.",
   "aiConsentChoiceDisclosure": "AI processing is optional. Without it, you can still log transactions manually and your banks keep syncing. You can change your choice anytime in Settings.",
   "aiConsentAllow": "Allow AI processing",
   "aiConsentNotNow": "Not now",
@@ -4629,7 +4628,9 @@
   "bankAccountKindCreditCard": "Credit card",
   "bankAccountKindLoan": "Loan",
   "aiProcessingTitle": "AI processing",
-  "aiProcessingDescription": "For receipts, voice, chats, email import and suggestions. Your banks keep syncing without it.",
+  "aiProcessingDescription": "For receipts, voice, chats, captured notifications, email import and suggestions. Your banks keep syncing without it.",
   "aiConsentDeny": "Don't allow",
-  "aiProcessingOff": "AI is turned off in Moneko. To use this, turn on AI processing in Moneko's settings."
+  "aiProcessingOff": "AI is turned off in Moneko. To use this, turn on AI processing in Moneko's settings.",
+  "captureNeedsAi": "Moneko reads notifications with AI. Nothing is added while AI processing is off.",
+  "capturePrivacyNote": "AI reads only the notifications of the apps you choose. Moneko never sells your data."
 }

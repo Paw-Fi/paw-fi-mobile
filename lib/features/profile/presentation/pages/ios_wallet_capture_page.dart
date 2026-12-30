@@ -24,11 +24,13 @@ import 'package:moneko/core/services/siri_shortcut_auth_service.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/features/profile/presentation/capture_destination.dart';
+import 'package:moneko/features/profile/presentation/widgets/capture_notice.dart';
 import 'package:moneko/features/profile/presentation/widgets/wallet_sync_setup_sheet.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/features/profile/presentation/widgets/capture_setting_failure.dart';
@@ -276,6 +278,9 @@ class IosWalletCapturePage extends HookConsumerWidget {
           feature: PlusFeature.messagingAppCapture,
         );
         if (!hasAccess || !context.mounted) return;
+        // AI reads captured notifications. Card payments are saved without it.
+        await askAboutAiProcessing(context, ref);
+        if (!context.mounted) return;
       }
 
       final previous = config.value;
@@ -895,61 +900,11 @@ class IosWalletCapturePage extends HookConsumerWidget {
                           if (isNotificationPermissionDisabled.value ==
                               true) ...[
                             const SizedBox(height: 16),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? colorScheme.warning.withValues(alpha: 0.1)
-                                    : colorScheme.warning.withValues(
-                                        alpha: 0.05,
-                                      ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Icon(
-                                    Icons.info_outline_rounded,
-                                    color: colorScheme.warning,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          context
-                                              .l10n
-                                              .enableNotificationsSummary,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: isDark
-                                                ? colorScheme.foreground
-                                                : colorScheme.foreground
-                                                      .withValues(alpha: 0.8),
-                                            height: 1.3,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        GestureDetector(
-                                          onTap: () => openAppSettings(),
-                                          behavior: HitTestBehavior.opaque,
-                                          child: Text(
-                                            context.l10n.openSettingsToEnable,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                              color: colorScheme.primary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            CaptureNotice(
+                              text: context.l10n.enableNotificationsSummary,
+                              action: context.l10n.openSettingsToEnable,
+                              onTap: openAppSettings,
+                              borderRadius: BorderRadius.circular(10),
                             ),
                           ],
                           const SizedBox(height: 24),

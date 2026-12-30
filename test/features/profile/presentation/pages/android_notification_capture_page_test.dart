@@ -18,6 +18,9 @@ import 'package:moneko/core/ui/notifications/issue_report.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
+import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
 import 'package:moneko/features/profile/presentation/pages/android_notification_capture_page.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
@@ -26,6 +29,8 @@ import 'package:moneko/features/wallets/presentation/providers/wallet_providers.
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../../helpers/fake_ai_consent.dart';
 
 const _actor = '11111111-1111-4111-8111-111111111111';
 const _otherActor = '22222222-2222-4222-8222-222222222222';
@@ -110,6 +115,7 @@ class _CaptureFixture {
   Completer<void>? saveRelease;
   Completer<void>? accessCheckRelease;
   Completer<void>? enableWriteRelease;
+  final ai = FakeAiConsent(true);
 
   Future<Object?> native(MethodCall call) async {
     nativeCalls.add(call.method);
@@ -223,6 +229,7 @@ class _CaptureFixture {
       overrides: [
         authProvider.overrideWith(_Auth.new),
         subscriptionNotifierProvider.overrideWith(_PlusSubscription.new),
+        aiProcessingConsentRepositoryProvider.overrideWithValue(ai),
         for (final actor in [_actor, _otherActor])
           userHouseholdsProvider(actor).overrideWith((ref) =>
               UserHouseholdsNotifier(_HouseholdRepository(), actor, ref,
@@ -231,7 +238,8 @@ class _CaptureFixture {
         walletsByHouseholdIdProvider.overrideWith((ref, _) async =>
             wallets.where((wallet) => wallet.currency == 'EUR').toList()),
         shortcutDestinationWalletsByHouseholdIdProvider.overrideWith(
-            (ref, _) async => failWallets ? throw Exception('offline') : wallets),
+            (ref, _) async =>
+                failWallets ? throw Exception('offline') : wallets),
       ],
       child: plusRoute
           ? MaterialApp.router(
@@ -272,6 +280,15 @@ class _CaptureFixture {
     await tester.ensureVisible(captureSwitch);
     await tester.pumpAndSettle();
     await tester.tap(captureSwitch);
+    await settle(tester);
+  }
+
+  Future<void> answerAi(WidgetTester tester, String answer) async {
+    final button = find.descendant(
+        of: find.byType(AiProcessingConsentDialog),
+        matching: find.text(answer));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
     await settle(tester);
   }
 
@@ -379,6 +396,54 @@ void main() {
     fixture.expectEnabledOnce(tester);
   });
 
+  testWidgets('turning capture on explains AI first and needs a yes',
+      (tester) async {
+    fixture
+      ..access = true
+      ..ai.decide(null);
+    await fixture.mount(tester);
+    await fixture.tapEnable(tester);
+    expect(find.byType(AiProcessingConsentDialog), findsOneWidget);
+    fixture.expectDisabled(tester);
+
+    await fixture.answerAi(tester, 'Not now');
+    fixture.expectDisabled(tester);
+    expect(fixture.ai.saves, isEmpty);
+
+    await fixture.tapEnable(tester);
+    await fixture.answerAi(tester, 'Allow AI processing');
+    expect(fixture.ai.saves, [true]);
+    fixture.expectEnabledOnce(tester);
+  });
+
+  testWidgets('capture that is on says when AI is off, and lets it be allowed',
+      (tester) async {
+    final notice = find.text('Moneko reads notifications with AI. Nothing is '
+        'added while AI processing is off.');
+    fixture.access = true;
+    await fixture.mount(tester);
+    await fixture.tapEnable(tester);
+    expect(notice, findsNothing);
+
+    // Turned off in Settings or on another device.
+    fixture.ai.decide(false);
+    await ProviderScope.containerOf(
+      tester.element(find.byType(AndroidNotificationCapturePage)),
+    ).read(aiProcessingConsentProvider.notifier).refresh();
+    await fixture.settle(tester);
+    expect(notice, findsOneWidget);
+
+    final allow = find.text('Allow AI processing');
+    await tester.ensureVisible(allow);
+    await tester.tap(allow);
+    await fixture.settle(tester);
+    await fixture.answerAi(tester, 'Allow AI processing');
+    expect(fixture.ai.saves, [true]);
+    expect(notice, findsNothing);
+    // Capture itself was on all the time.
+    fixture.expectEnabledOnce(tester);
+  });
+
   testWidgets(
       'grant on return completes Enable Auto Capture without a second tap',
       (tester) async {
@@ -456,8 +521,8 @@ void main() {
     expect(calls.indexOf('setConfig'),
         greaterThan(calls.indexOf('syncAuthContext')));
     // What was read for nobody is read again.
-    expect(calls.sublist(calls.indexOf('syncAuthContext')),
-        contains('getConfig'));
+    expect(
+        calls.sublist(calls.indexOf('syncAuthContext')), contains('getConfig'));
   });
 
   testWidgets('a chosen wallet that is gone shows No wallet and stays chosen',
@@ -501,7 +566,8 @@ void main() {
     expect(find.text('Everyday (EUR)'), findsOneWidget);
   });
 
-  testWidgets('the chosen wallet stays named when its list cannot be read again',
+  testWidgets(
+      'the chosen wallet stays named when its list cannot be read again',
       (tester) async {
     fixture
       ..wallets = [_wallet('primary', 'Everyday', isDefault: true)]

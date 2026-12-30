@@ -29,6 +29,17 @@ Future<bool> ensureAiProcessingConsent(
   ).whenComplete(() => notifier.disclosureRequest = null);
 }
 
+/// Asks an account that has not decided about AI yet. What comes next works
+/// with either answer.
+Future<void> askAboutAiProcessing(BuildContext context, WidgetRef ref) async {
+  await ref.read(aiProcessingConsentProvider.notifier).refresh();
+  if (!context.mounted) return;
+  final consent = ref.read(aiProcessingConsentProvider);
+  if (consent.isKnown && consent.choice == null) {
+    await ensureAiProcessingConsent(context, ref, canDeny: true);
+  }
+}
+
 Future<bool> _ensure(
   BuildContext context,
   WidgetRef ref,
