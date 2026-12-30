@@ -10,7 +10,6 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
-import 'package:moneko/features/households/presentation/household_membership_l10n.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/invite_link_utils.dart';
 import 'package:moneko/features/households/presentation/utils/household_ui_utils.dart';
@@ -18,16 +17,15 @@ import 'package:moneko/features/households/presentation/utils/household_member_p
 import 'package:moneko/features/households/presentation/utils/space_failure_text.dart';
 import 'household_invite_composer.dart';
 import 'household_invite_qr_sheet.dart';
+import 'space_settings_section.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 
 class HouseholdMembersSection extends ConsumerStatefulWidget {
   final String householdId;
-  final String? householdName;
 
   const HouseholdMembersSection({
     super.key,
     required this.householdId,
-    this.householdName,
   });
 
   @override
@@ -107,9 +105,7 @@ class _HouseholdMembersSectionState
   Widget _buildInviteMembersSection(BuildContext context,
       {bool enabled = true}) {
     final scheme = Theme.of(context).colorScheme;
-    return _buildSettingsSection(
-      context,
-      title: context.l10n.inviteMembers,
+    return SpaceSettingsSection(title: context.l10n.inviteMembers,
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
@@ -180,9 +176,7 @@ class _HouseholdMembersSectionState
   ) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return _buildSettingsSection(
-      context,
-      title: context.l10n.members,
+    return SpaceSettingsSection(title: context.l10n.members,
       headerTrailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
@@ -213,10 +207,9 @@ class _HouseholdMembersSectionState
             currentUserId: currentUserId,
           );
 
-          return _buildSettingsTile(
-            context: context,
-            leading: MemberAvatar(
+          return SpaceSettingsTile(leading: MemberAvatar(
               role: member.role,
+              userId: member.userId,
               avatarUrl: member.avatarUrl,
               name: member.userName,
               email: member.userEmail,
@@ -253,7 +246,7 @@ class _HouseholdMembersSectionState
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  _memberRoleLabel(context, member.role),
+                  householdRoleLabel(context, member.role),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
@@ -281,9 +274,7 @@ class _HouseholdMembersSectionState
               (invite.expiresAt != null &&
                   !invite.expiresAt!.isAfter(DateTime.now()));
 
-          return _buildSettingsTile(
-            context: context,
-            leading: _buildIconBadge(
+          return SpaceSettingsTile(leading: _buildIconBadge(
               context,
               icon: CupertinoIcons.mail,
               iconColor: colorScheme.mutedForeground,
@@ -297,7 +288,7 @@ class _HouseholdMembersSectionState
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: Text('${_memberRoleLabel(context, invite.invitedRole)} · '
+            subtitle: Text('${householdRoleLabel(context, invite.invitedRole)} · '
                 '${invite.expiresAt == null ? context.l10n.inviteNeverExpires : _formatExpiryDate(invite.expiresAt, context)}'),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -338,14 +329,10 @@ class _HouseholdMembersSectionState
         highlightColor: colorScheme.skeletonHighlight,
       ),
       child: Column(children: [
-        _buildSettingsSection(
-          context,
-          title: context.l10n.members,
+        SpaceSettingsSection(title: context.l10n.members,
           headerTrailing: const Bone(width: 32, height: 24),
           children: [
-            _buildSettingsTile(
-              context: context,
-              leading: const Bone.circle(size: 40),
+            SpaceSettingsTile(leading: const Bone.circle(size: 40),
               title: const Bone.text(words: 2, fontSize: 15),
               subtitle: const Bone.text(words: 3, fontSize: 13),
               trailing: Text(
@@ -357,9 +344,7 @@ class _HouseholdMembersSectionState
                 ),
               ),
             ),
-            _buildSettingsTile(
-              context: context,
-              leading: const Bone.circle(size: 40),
+            SpaceSettingsTile(leading: const Bone.circle(size: 40),
               title: const Bone.text(words: 2, fontSize: 15),
               subtitle: const Bone.text(words: 3, fontSize: 13),
               trailing: Text(
@@ -378,143 +363,6 @@ class _HouseholdMembersSectionState
     );
   }
 
-  Widget _buildSettingsSection(
-    BuildContext context, {
-    required String title,
-    required List<Widget> children,
-    Widget? headerTrailing,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Expanded(
-                child: Text(
-              title.toUpperCase(),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                letterSpacing: 1.0,
-                color: colorScheme.mutedForeground,
-              ),
-            )),
-            if (headerTrailing != null) ...[
-              const SizedBox(width: 12),
-              headerTrailing,
-            ],
-          ]),
-          const SizedBox(height: 12),
-          Container(
-            decoration: BoxDecoration(
-              color: colorScheme.cardSurface,
-              borderRadius: BorderRadius.circular(28),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              children: _withSectionDividers(context, children),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSettingsTile({
-    required BuildContext context,
-    required Widget title,
-    Widget? subtitle,
-    Widget? leading,
-    Widget? trailing,
-    VoidCallback? onTap,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final hasSubtitle = subtitle != null;
-
-    return Material(
-      color: colorScheme.surface.withValues(alpha: 0.0),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: hasSubtitle ? 58 : 50),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            child: Row(
-              crossAxisAlignment: hasSubtitle
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.center,
-              children: [
-                if (leading != null) ...[
-                  leading,
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: hasSubtitle
-                        ? MainAxisAlignment.start
-                        : MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DefaultTextStyle.merge(
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.foreground,
-                        ),
-                        child: title,
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 4),
-                        DefaultTextStyle.merge(
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w400,
-                            color: colorScheme.mutedForeground,
-                          ),
-                          child: subtitle,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 12),
-                  trailing,
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _withSectionDividers(
-    BuildContext context,
-    List<Widget> children,
-  ) {
-    if (children.isEmpty) return [];
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return List<Widget>.generate(children.length * 2 - 1, (index) {
-      if (index.isEven) {
-        return children[index ~/ 2];
-      }
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Divider(
-          height: 1,
-          thickness: 0.5,
-          color: colorScheme.border.withValues(alpha: 0.22),
-        ),
-      );
-    });
-  }
-
   Widget _buildIconBadge(
     BuildContext context, {
     required IconData icon,
@@ -530,17 +378,6 @@ class _HouseholdMembersSectionState
       ),
       child: Icon(icon, size: 20, color: iconColor),
     );
-  }
-
-  String _memberRoleLabel(BuildContext context, HouseholdRole role) {
-    switch (role) {
-      case HouseholdRole.owner:
-        return context.l10n.owner;
-      case HouseholdRole.admin:
-        return context.l10n.admin;
-      case HouseholdRole.member:
-        return context.l10n.member;
-    }
   }
 
   Widget _buildInlinePill(

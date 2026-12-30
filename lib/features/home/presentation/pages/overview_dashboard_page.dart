@@ -262,14 +262,6 @@ class OverviewDashboardPage extends ConsumerWidget {
                 return householdId;
               }
 
-              String normalizeCategoryId(String? categoryId) {
-                final trimmed = categoryId?.trim();
-                final normalized = (trimmed == null || trimmed.isEmpty)
-                    ? 'uncategorized'
-                    : trimmed;
-                return normalizeCategory(normalized);
-              }
-
               final activeSpaces = <String>{};
               final activeCurrencies = <String>{};
               for (final tx in myAllTransactions) {
@@ -652,7 +644,6 @@ class OverviewDashboardPage extends ConsumerWidget {
                                 ),
                                 _SpaceDetail(
                                   spaceId: key,
-                                  spaceName: stats['name'] as String,
                                   transactions: spaceTransactions,
                                   amountResolver: resolveCachedAmount,
                                   spendingEffectResolver:
@@ -771,7 +762,6 @@ class OverviewDashboardPage extends ConsumerWidget {
                               _AverageDetail(
                                 avgDaily: allTimeAvgDaily,
                                 daysTracked: allTimeDaysInRange,
-                                totalExpense: allTimeTotalExpense,
                                 transactions: myExpenseTransactions,
                                 amountResolver: resolveCachedExpenseAmount,
                                 currencyCode: displayCurrency,
@@ -850,7 +840,6 @@ class OverviewDashboardPage extends ConsumerWidget {
                               _InsightDetail(
                                 categoryName: topCategoryName,
                                 categoryId: topCategory?.key,
-                                percent: topCategoryPercent,
                                 amount: topCategory?.value ?? 0,
                                 transactions: myExpenseTransactions,
                                 amountResolver: resolveCachedExpenseAmount,
@@ -1349,7 +1338,6 @@ class _NetFlowDetail extends StatelessWidget {
 class _AverageDetail extends StatelessWidget {
   final double avgDaily;
   final int daysTracked;
-  final double totalExpense;
   final List<ConsolidatedTransaction> transactions;
   final double Function(ConsolidatedTransaction tx)? amountResolver;
   final String currencyCode;
@@ -1358,7 +1346,6 @@ class _AverageDetail extends StatelessWidget {
   const _AverageDetail({
     required this.avgDaily,
     required this.daysTracked,
-    required this.totalExpense,
     required this.transactions,
     this.amountResolver,
     required this.currencyCode,
@@ -1519,7 +1506,6 @@ class _AccountsDetail extends StatelessWidget {
 class _InsightDetail extends StatelessWidget {
   final String categoryName;
   final String? categoryId;
-  final double percent;
   final double amount;
   final List<ConsolidatedTransaction> transactions;
   final double Function(ConsolidatedTransaction tx)? amountResolver;
@@ -1528,7 +1514,6 @@ class _InsightDetail extends StatelessWidget {
   const _InsightDetail({
     required this.categoryName,
     required this.categoryId,
-    required this.percent,
     required this.amount,
     required this.transactions,
     this.amountResolver,
@@ -1538,12 +1523,6 @@ class _InsightDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    String normalizeCategoryId(String? categoryId) {
-      final trimmed = categoryId?.trim();
-      final normalized =
-          (trimmed == null || trimmed.isEmpty) ? 'uncategorized' : trimmed;
-      return normalizeCategory(normalized);
-    }
 
     final filtered = categoryId == null
         ? transactions
@@ -1654,14 +1633,12 @@ class _AccountAccumulator {
   double income;
   double expense;
   // Monthly expense series for trend charts.
-  final List<double> dailyExpenses;
 
   _AccountAccumulator({
     required this.id,
     required this.name,
     required this.income,
     required this.expense,
-    required this.dailyExpenses,
   });
 }
 
@@ -1737,7 +1714,6 @@ List<AccountChartData> _buildAccountChartData({
       name: 'Personal',
       income: 0,
       expense: 0,
-      dailyExpenses: List<double>.filled(monthsCount, 0.0),
     ),
   };
 
@@ -1747,7 +1723,6 @@ List<AccountChartData> _buildAccountChartData({
       name: household.name,
       income: 0,
       expense: 0,
-      dailyExpenses: List<double>.filled(monthsCount, 0.0),
     );
   }
 
@@ -1771,7 +1746,6 @@ List<AccountChartData> _buildAccountChartData({
       final expenseAmount =
           amountResolver(tx).abs() * tx.entry.effectiveSpendingMultiplier;
       space.expense += expenseAmount;
-      space.dailyExpenses[monthIndex] += expenseAmount;
     }
   }
 
@@ -1783,7 +1757,6 @@ List<AccountChartData> _buildAccountChartData({
       name: personal.name,
       expense: personal.expense,
       income: personal.income,
-      dailyExpenses: personal.dailyExpenses,
     ));
   }
 
@@ -1795,7 +1768,6 @@ List<AccountChartData> _buildAccountChartData({
       name: acc.name,
       expense: acc.expense,
       income: acc.income,
-      dailyExpenses: acc.dailyExpenses,
     ));
   }
 
@@ -1804,7 +1776,6 @@ List<AccountChartData> _buildAccountChartData({
 
 class _SpaceDetail extends StatelessWidget {
   final String spaceId;
-  final String spaceName;
   final List<ConsolidatedTransaction> transactions;
   final double Function(ConsolidatedTransaction tx)? amountResolver;
   final double Function(ConsolidatedTransaction tx)? spendingEffectResolver;
@@ -1812,7 +1783,6 @@ class _SpaceDetail extends StatelessWidget {
 
   const _SpaceDetail({
     required this.spaceId,
-    required this.spaceName,
     required this.transactions,
     this.amountResolver,
     this.spendingEffectResolver,

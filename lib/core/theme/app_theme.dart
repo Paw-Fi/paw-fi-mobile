@@ -119,8 +119,8 @@ extension AppColorScheme on ColorScheme {
       ? const Color(0xFFCC72AB)
       : const Color(0xFFFFAE43);
   String get planSelectionHeroAsset => brightness == Brightness.dark
-      ? 'lib/assets/images/paywall/plan_selection/plus-dark.png'
-      : 'lib/assets/images/paywall/plan_selection/plus-light.png';
+      ? 'lib/assets/images/paywall/plan_selection/plus-dark.webp'
+      : 'lib/assets/images/paywall/plan_selection/plus-light.webp';
   String get planSelectionBackgroundAsset => brightness == Brightness.dark
       ? 'lib/assets/images/paywall/plan_selection/bg-dark.svg'
       : 'lib/assets/images/paywall/plan_selection/bg-light.svg';

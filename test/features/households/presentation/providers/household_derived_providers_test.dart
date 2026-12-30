@@ -8,23 +8,13 @@ import 'package:moneko/features/households/presentation/providers/household_deri
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 
 const _retainedSummary = HouseholdSummary(
-  householdId: 'household-1',
   currency: 'USD',
-  period: DatePeriod(
-    startDate: '2026-08-01T00:00:00.000',
-    endDate: '2026-08-31T00:00:00.000',
-  ),
   totals: Totals(
     totalExpensesCents: 2000,
-    totalIncomeCents: 0,
-    netCents: -2000,
     transactionCount: 1,
-    splitCount: 1,
   ),
   memberContributions: <MemberContribution>[],
-  categoryBreakdown: <CategoryBreakdown>[],
   budgets: <BudgetStatus>[],
-  balances: <String, int>{},
 );
 
 void main() {

@@ -11,6 +11,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.time.Duration
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -352,6 +361,157 @@ class NotificationCaptureDispatcherTest {
         }
         assertEquals(1, sent)
         assertTrue(config.getPendingCaptures().isEmpty())
+    }
+
+    @Test
+    fun functionsRunNextToTheDatabaseUntilThatRegionFails() {
+        val answers = ArrayDeque<String>()
+        val regions = mutableListOf<String?>()
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            thread(isDaemon = true) {
+                runCatching {
+                    while (true) server.accept().use { socket ->
+                        val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                        val headers = generateSequence { input.readLine()?.ifEmpty { null } }
+                            .drop(1).associate { it.substringBefore(": ").lowercase() to it.substringAfter(": ") }
+                        repeat(headers.getValue("content-length").toInt()) { input.read() }
+                        regions.add(headers["x-region"])
+                        socket.getOutputStream().write(
+                            "HTTP/1.1 ${answers.removeFirst()}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                                .toByteArray())
+                    }
+                }
+            }
+            config.syncAuthContext("http://127.0.0.1:${server.localPort}", "anon", "valid", "actor-1",
+                System.currentTimeMillis() / 1000 + 3600)
+            fun attempt(answer: String) {
+                answers.add(answer)
+                NotificationCaptureDispatcher.drain(config, "actor-1")
+            }
+            // An error of the function itself and too many calls keep the region.
+            attempt("503 Error\r\nx-deno-execution-id: run-1")
+            attempt("429 Too Many Requests")
+            // Supabase answered in place of the function: the next calls name none.
+            attempt("503 Service Unavailable")
+            attempt("503 Error\r\nx-deno-execution-id: run-1")
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(11))
+            attempt("503 Error\r\nx-deno-execution-id: run-1")
+        }
+        assertEquals(listOf("us-east-1", "us-east-1", "us-east-1", null, "us-east-1"), regions)
+        assertEquals(1, config.getPendingCaptures().size)
+    }
+
+    /** The text of a captured notification, and a second one that waits next to the one from setUp. */
+    private fun textOf(body: JSONObject) = body.getJSONObject("notification").getString("text")
+    private fun captureSecond() = assertTrue(config.enqueuePendingCapture(JSONObject().apply {
+        put("userId", "actor-1")
+        put("notification", JSONObject().put("text", "second"))
+    }, "second-event"))
+    private fun submit(drain: () -> Map<String, Any>): Future<Map<String, Any>> =
+        NotificationCaptureDispatcher.executor.submit(drain)
+
+    @Test
+    fun aNotificationIsSentWhileAnEarlierOneIsStillOnItsWay() {
+        signIn("valid", 3600)
+        captureSecond()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val firstOnItsWay = CountDownLatch(1)
+        val answerFirst = CountDownLatch(1)
+        fun live() = submit {
+            NotificationCaptureDispatcher.drain(config, "actor-1", waitForOthers = false,
+                sendRequest = { _, _, _, body ->
+                    order.add("sent " + textOf(body))
+                    if (textOf(body) != "second") {
+                        firstOnItsWay.countDown()
+                        assertTrue(answerFirst.await(20, TimeUnit.SECONDS))
+                    }
+                    order.add("answered " + textOf(body))
+                    200 to """{"success":true,"data":{"id":"row"}}"""
+                })
+        }
+        val first = live()
+        assertTrue(firstOnItsWay.await(20, TimeUnit.SECONDS))
+        val second = live()
+        try {
+            second.get(5, TimeUnit.SECONDS)
+        } finally {
+            answerFirst.countDown()
+        }
+        first.get(20, TimeUnit.SECONDS)
+        val earlier = "تم استلام ١٠ ر.س من أحمد"
+        assertEquals(listOf("sent $earlier", "sent second", "answered second", "answered $earlier"), order)
+        assertTrue(config.getPendingCaptures().isEmpty())
+        assertEquals(2L, config.captureRevision)
+    }
+
+    @Test
+    fun aNotificationOnItsWayIsNotSentAgainAndItsResultIsWaitedFor() {
+        signIn("valid", 3600)
+        val id = config.getPendingCaptures().single()["id"] as String
+        val onItsWay = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        var sends = 0
+        fun request(url: String, key: String, token: String, body: JSONObject): Pair<Int, String> {
+            sends += 1
+            onItsWay.countDown()
+            assertTrue(answer.await(20, TimeUnit.SECONDS))
+            return send(url, key, token, body)
+        }
+        val live = submit {
+            NotificationCaptureDispatcher.drain(config, "actor-1", sendRequest = ::request, waitForOthers = false)
+        }
+        assertTrue(onItsWay.await(20, TimeUnit.SECONDS))
+        // The next live notification leaves it alone; the retry worker, sign-out
+        // and the app coming back wait until it is through.
+        val next = submit {
+            NotificationCaptureDispatcher.drain(config, "actor-1", sendRequest = ::request, waitForOthers = false)
+        }
+        assertEquals(1, next.get(5, TimeUnit.SECONDS)["remaining"])
+        val worker = submit { NotificationCaptureDispatcher.drain(config, "actor-1", id, sendRequest = ::request) }
+        Thread.sleep(200)
+        assertFalse(worker.isDone)
+        answer.countDown()
+        assertEquals(1, live.get(20, TimeUnit.SECONDS)["synced"])
+        val result = worker.get(20, TimeUnit.SECONDS)
+        assertEquals(0, result["synced"])
+        assertEquals(0, result["remaining"])
+        assertEquals(1, sends)
+        assertEquals(1L, config.captureRevision)
+    }
+
+    @Test
+    fun notificationsSentSideBySideRenewTheSessionOnce() {
+        for ((token, seconds) in listOf("ended" to -60L, "rejected" to 3600L)) {
+            setUp()
+            refreshes.clear()
+            signIn(token, seconds)
+            captureSecond()
+            // Both are refused before either renews, or both find the session ended.
+            val bothRefused = CountDownLatch(2)
+            val tokens = Collections.synchronizedList(mutableListOf<String>())
+            val runs = config.getPendingCaptures().map { record ->
+                submit {
+                    NotificationCaptureDispatcher.drain(config, "actor-1", record["id"] as String,
+                        recoverAccessToken = { cfg, actor, force ->
+                            Thread.sleep(200)
+                            recover(cfg, actor, force)
+                        },
+                        sendRequest = { _, _, used, _ ->
+                            tokens.add(used)
+                            if (used == "fresh") 200 to """{"success":true,"data":{"id":"row"}}"""
+                            else {
+                                bothRefused.countDown()
+                                assertTrue(bothRefused.await(5, TimeUnit.SECONDS))
+                                401 to "{}"
+                            }
+                        })
+                }
+            }
+            runs.forEach { assertEquals(token, 1, it.get(20, TimeUnit.SECONDS)["synced"]) }
+            assertEquals(token, listOf(token == "rejected"), refreshes)
+            assertEquals(token, 2, tokens.count { it == "fresh" })
+            assertTrue(token, config.getPendingCaptures().isEmpty())
+        }
     }
 
     @Test

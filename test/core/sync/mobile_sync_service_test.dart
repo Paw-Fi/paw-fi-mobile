@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +64,7 @@ class _Server {
     rows.remove(_id(n));
     removals.add((revision: clock++, id: _id(n), transfer: false));
   }
+
   /// Drops every removal note, as the retention job does after 90 days.
   void pruneRemovals() {
     for (final removal in removals) {
@@ -72,7 +74,6 @@ class _Server {
     }
     removals.clear();
   }
-
 
   void putTransfer(int n, {String? household, int amount = 500}) {
     transfers[_id(n)] = {
@@ -383,6 +384,122 @@ void main() {
     },
   );
 
+  test('the next page is asked for while the last one is stored', () async {
+    for (var n = 1; n <= 6; n++) {
+      server.put(n);
+    }
+    final heldWhenAsked = <int>[];
+    server.beforeReply = () => heldWhenAsked.add(
+      database
+          .localSyncScopeRecords(
+            scopeKey: localScopeKey(userId: _alice, householdId: null),
+            kind: LocalSyncScopeKind.transactions,
+          )
+          .length,
+    );
+    final sync = service(pageSize: 2);
+    expect((await sync.sync(userId: _alice)).verified, isTrue);
+    expect(heldWhenAsked, [0, 0, 2]);
+    expect(await held(), {for (var n = 1; n <= 6; n++) _id(n)});
+  });
+
+  test('the newest entries are read again with a later comparison, not right '
+      'after they arrived', () async {
+    server
+      ..put(1)
+      ..put(2);
+    final sync = MobileSyncService(
+      database: database,
+      fetchPage: server.pull,
+      fetchIndex: server.index,
+      fetchRows: server.fetchRows,
+      now: () => now,
+    );
+    expect((await sync.sync(userId: _alice)).verified, isTrue);
+    expect(server.rowRequests, isEmpty);
+
+    // A merchant's picture changes without a change of the entry.
+    now = now.add(const Duration(hours: 13));
+    server
+      ..put(3)
+      ..rows[_id(1)]!['merchant_logo_url'] = 'https://example.test/logo.png';
+    final later = await sync.sync(userId: _alice);
+    expect(later.verified, isTrue);
+    expect(server.rowRequests.single, unorderedEquals([_id(1), _id(2)]));
+    final entry = await database.getTransactionByIdOrClientRecordId(_id(1));
+    expect(entry?.merchantLogoUrl, 'https://example.test/logo.png');
+  });
+
+  group('readers', () {
+    late int woken;
+
+    setUp(() {
+      woken = 0;
+      final changes = database.transactionChanges.listen((_) => woken++);
+      addTearDown(changes.cancel);
+      for (var n = 1; n <= 7; n++) {
+        server.put(n);
+      }
+    });
+
+    test('look again once after a pull of several pages', () async {
+      final revision = database.transactionRevision;
+      server.beforeReply = () => expect(woken, 0);
+      await service(pageSize: 2).sync(userId: _alice);
+      await pumpEventQueue();
+
+      expect(server.pulls, hasLength(4));
+      expect(woken, 1);
+      // What compares revisions still sees every page as a change.
+      expect(database.transactionRevision, revision + 4);
+
+      // A pull without news wakes nobody.
+      server.beforeReply = null;
+      await service(pageSize: 2).sync(userId: _alice);
+      await pumpEventQueue();
+      expect(woken, 1);
+    });
+
+    test("see the user's own edit at once, also during a pull", () async {
+      final wokenBefore = <int>[];
+      server.beforeReply = () {
+        wokenBefore.add(woken);
+        if (wokenBefore.length != 2) return;
+        // Made elsewhere in the app, not by the sync.
+        Zone.root.run(() {
+          unawaited(
+            database.upsertTransactions([
+              ExpenseEntry.fromJson({...server.rows[_id(1)]!, 'id': _id(50)}),
+            ], syncStatus: localSyncStatusLocal),
+          );
+        });
+      };
+      await service(pageSize: 2).sync(userId: _alice);
+      await pumpEventQueue();
+      expect(wokenBefore, [0, 0, 1, 1]);
+      expect(woken, 2);
+    });
+
+    test('hear what was stored when a later page fails', () async {
+      server.beforeReply = () {
+        if (server.pulls.length == 3) throw const SocketException('offline');
+      };
+      await expectLater(
+        service(pageSize: 2).sync(userId: _alice),
+        throwsA(isA<SocketException>()),
+      );
+      await pumpEventQueue();
+      expect((await held()).length, 4);
+      expect(woken, 1);
+
+      server.beforeReply = null;
+      await service(pageSize: 2).sync(userId: _alice);
+      await pumpEventQueue();
+      expect((await held()).length, 7);
+      expect(woken, 2);
+    });
+  });
+
   test(
     'a write still in flight during a pull is delivered by the next one',
     () async {
@@ -622,8 +739,7 @@ void main() {
       operation: 'create',
       payload: {'transaction': held.toJson()},
     );
-    final payload =
-        (await database.getOutboxMutations()).single.payloadJson;
+    final payload = (await database.getOutboxMutations()).single.payloadJson;
     await database.markMutationNeedsReviewIfPayloadMatches(
       clientMutationId: 'held',
       expectedPayloadJson: payload,
@@ -651,9 +767,9 @@ void main() {
     expect(await inSpace(), isEmpty);
     // Still offered as Save to Personal or Discard.
     expect(
-      (await database.getReviewedTransactionCreates(_alice)).map(
-        (row) => row.clientMutationId,
-      ),
+      (await database.getReviewedTransactionCreates(
+        _alice,
+      )).map((row) => row.clientMutationId),
       ['held'],
     );
 
@@ -723,49 +839,51 @@ void main() {
     },
   );
 
-  test('a device older than the kept removal notes recovers without losing work',
-      () async {
-    server
-      ..put(1)
-      ..put(2)
-      ..put(3, owner: _bob, household: _space)
-      ..putTransfer(9);
-    await service().sync(userId: _alice);
-    expect(complete(null), isTrue);
+  test(
+    'a device older than the kept removal notes recovers without losing work',
+    () async {
+      server
+        ..put(1)
+        ..put(2)
+        ..put(3, owner: _bob, household: _space)
+        ..putTransfer(9);
+      await service().sync(userId: _alice);
+      expect(complete(null), isTrue);
 
-    // Alice saves a row offline; it waits in the outbox.
-    final pending = ExpenseEntry.fromJson({
-      ...server.rows[_id(1)]!,
-      'id': 'optimistic_7',
-      'sync_revision': null,
-    });
-    await database.writeOptimisticTransaction(
-      entry: pending,
-      clientMutationId: 'create-7',
-      operation: 'create',
-      payload: {'functionName': 'save-expense', 'userId': _alice},
-    );
+      // Alice saves a row offline; it waits in the outbox.
+      final pending = ExpenseEntry.fromJson({
+        ...server.rows[_id(1)]!,
+        'id': 'optimistic_7',
+        'sync_revision': null,
+      });
+      await database.writeOptimisticTransaction(
+        entry: pending,
+        clientMutationId: 'create-7',
+        operation: 'create',
+        payload: {'functionName': 'save-expense', 'userId': _alice},
+      );
 
-    // Meanwhile rows are deleted and moved away, and the notes are pruned.
-    server
-      ..remove(2)
-      ..removeTransfer(9)
-      ..put(4)
-      ..pruneRemovals();
-    server.rows.remove(_id(3));
-    final result = await service().sync(userId: _alice);
+      // Meanwhile rows are deleted and moved away, and the notes are pruned.
+      server
+        ..remove(2)
+        ..removeTransfer(9)
+        ..put(4)
+        ..pruneRemovals();
+      server.rows.remove(_id(3));
+      final result = await service().sync(userId: _alice);
 
-    expect(server.pulls.any((pull) => pull.cursor == 0), isTrue);
-    expect(await held(), {_id(1), _id(4), 'optimistic_7'});
-    expect(database.mobileSyncState(_alice).recovering, isFalse);
-    expect(result.changedLocally, isTrue);
-    // Nothing is marked while the save waits.
-    expect(complete(null), isFalse);
-    expect(
-      (await database.getOutboxMutations()).single.clientMutationId,
-      'create-7',
-    );
-  });
+      expect(server.pulls.any((pull) => pull.cursor == 0), isTrue);
+      expect(await held(), {_id(1), _id(4), 'optimistic_7'});
+      expect(database.mobileSyncState(_alice).recovering, isFalse);
+      expect(result.changedLocally, isTrue);
+      // Nothing is marked while the save waits.
+      expect(complete(null), isFalse);
+      expect(
+        (await database.getOutboxMutations()).single.clientMutationId,
+        'create-7',
+      );
+    },
+  );
 
   test('an interrupted recovery resumes on the next pass', () async {
     server
@@ -790,52 +908,57 @@ void main() {
     expect(complete(null), isTrue);
   });
 
-  test("views derived from another member's removed row, or a left Space, go",
-      () async {
-    server
-      ..put(1)
-      ..put(3, owner: _bob, household: _space)
-      ..put(5, household: _space);
-    await service().sync(userId: _alice);
-    Future<void> cache(String key) => database.upsertJsonCache(
-      namespace: 'home_dashboard_snapshot',
-      cacheKey: key,
-      payload: const {'rows': []},
-    );
-    await cache('household:$_space:recent');
-    await cache('personal:$_alice:recent');
-
-    // Alice's own shared row: nothing derived from others is affected.
-    server.remove(5);
-    expect((await service().sync(userId: _alice)).affectedHouseholds, isEmpty);
-    // Bob restricts or deletes his row.
-    server.remove(3);
-    expect((await service().sync(userId: _alice)).affectedHouseholds, {
-      _space,
-    });
-
-    // Leaving the Space removes its rows and its stored views.
-    server
-      ..put(6, owner: _bob, household: _space)
-      ..households = {}
-      ..access = 'access-2';
-    final left = await service().sync(userId: _alice);
-    expect(left.affectedHouseholds, {_space});
-    expect(
-      await database.getJsonCache(
+  test(
+    "views derived from another member's removed row, or a left Space, go",
+    () async {
+      server
+        ..put(1)
+        ..put(3, owner: _bob, household: _space)
+        ..put(5, household: _space);
+      await service().sync(userId: _alice);
+      Future<void> cache(String key) => database.upsertJsonCache(
         namespace: 'home_dashboard_snapshot',
-        cacheKey: 'household:$_space:recent',
-      ),
-      isNull,
-    );
-    expect(
-      await database.getJsonCache(
-        namespace: 'home_dashboard_snapshot',
-        cacheKey: 'personal:$_alice:recent',
-      ),
-      isNotNull,
-    );
-  });
+        cacheKey: key,
+        payload: const {'rows': []},
+      );
+      await cache('household:$_space:recent');
+      await cache('personal:$_alice:recent');
+
+      // Alice's own shared row: nothing derived from others is affected.
+      server.remove(5);
+      expect(
+        (await service().sync(userId: _alice)).affectedHouseholds,
+        isEmpty,
+      );
+      // Bob restricts or deletes his row.
+      server.remove(3);
+      expect((await service().sync(userId: _alice)).affectedHouseholds, {
+        _space,
+      });
+
+      // Leaving the Space removes its rows and its stored views.
+      server
+        ..put(6, owner: _bob, household: _space)
+        ..households = {}
+        ..access = 'access-2';
+      final left = await service().sync(userId: _alice);
+      expect(left.affectedHouseholds, {_space});
+      expect(
+        await database.getJsonCache(
+          namespace: 'home_dashboard_snapshot',
+          cacheKey: 'household:$_space:recent',
+        ),
+        isNull,
+      );
+      expect(
+        await database.getJsonCache(
+          namespace: 'home_dashboard_snapshot',
+          cacheKey: 'personal:$_alice:recent',
+        ),
+        isNotNull,
+      );
+    },
+  );
 
   test(
     'a reply that arrives after the account changed is not stored',
@@ -926,106 +1049,111 @@ void main() {
       },
     );
 
-    test('a copy without a revision never replaces what the sync delivered',
-        () async {
-      await database.upsertTransactions([row(10)]);
-      final revision = database.transactionRevision;
-      // A lookup by id or a list read: other shape, no revision.
-      await database.upsertTransactions([
-        row(-1, amount: 300, updatedAt: '2026-11-02T00:00:00Z'),
-      ]);
-      expect((await stored())?.amountCents, 100);
-      expect((await stored())?.syncRevision, 10);
-      expect(database.transactionRevision, revision);
+    test(
+      'a copy without a revision never replaces what the sync delivered',
+      () async {
+        await database.upsertTransactions([row(10)]);
+        final revision = database.transactionRevision;
+        // A lookup by id or a list read: other shape, no revision.
+        await database.upsertTransactions([
+          row(-1, amount: 300, updatedAt: '2026-11-02T00:00:00Z'),
+        ]);
+        expect((await stored())?.amountCents, 100);
+        expect((await stored())?.syncRevision, 10);
+        expect(database.transactionRevision, revision);
 
-      // A save reply takes the local write path and applies. The stored
-      // revision is now behind the server's, so the next comparison reads
-      // the row again.
-      await database.upsertTransactions(
-        [row(-1, amount: 300, updatedAt: '2026-11-02T00:00:00Z')],
-        preserveLocalPending: false,
-      );
-      expect((await stored())?.amountCents, 300);
-      expect((await stored())?.syncRevision, 10);
+        // A save reply takes the local write path and applies. The stored
+        // revision is now behind the server's, so the next comparison reads
+        // the row again.
+        await database.upsertTransactions([
+          row(-1, amount: 300, updatedAt: '2026-11-02T00:00:00Z'),
+        ], preserveLocalPending: false);
+        expect((await stored())?.amountCents, 300);
+        expect((await stored())?.syncRevision, 10);
 
-      // A row the sync has not delivered yet is still refreshed by reads.
-      await database.upsertTransactions([
-        ExpenseEntry.fromJson({
-          ...row(-1).toJson(),
-          'id': _id(2),
-          'amount_cents': 5,
-        }),
-      ]);
-      await database.upsertTransactions([
-        ExpenseEntry.fromJson({
-          ...row(-1, updatedAt: '2026-11-03T00:00:00Z').toJson(),
-          'id': _id(2),
-          'amount_cents': 6,
-        }),
-      ]);
-      expect(
-        (await database.getTransactionByIdOrClientRecordId(_id(2)))?.amountCents,
-        6,
-      );
-    });
-
-    test('a recurring list neither deletes nor rewrites series the sync owns',
-        () async {
-      ExpenseEntry series(String id, int amount, {int? revision}) =>
+        // A row the sync has not delivered yet is still refreshed by reads.
+        await database.upsertTransactions([
           ExpenseEntry.fromJson({
-            'id': id,
-            'user_id': _alice,
-            'date': '2026-11-01',
-            'amount_cents': amount,
-            'currency': 'EUR',
-            'is_recurring': true,
-            'created_at': '2026-11-01T00:00:00Z',
-            'updated_at': '2026-11-01T00:00:00Z',
-            if (revision != null) 'sync_revision': revision,
-          });
-      await database.upsertTransactions([
-        series(_id(1), 100, revision: 20),
-        series(_id(2), 200, revision: 21),
-      ]);
-      // An older, revisionless series the list delivered earlier.
-      await database.replaceRecurringTransactionsForScope(
-        userId: _alice,
-        householdId: null,
-        entries: [
+            ...row(-1).toJson(),
+            'id': _id(2),
+            'amount_cents': 5,
+          }),
+        ]);
+        await database.upsertTransactions([
+          ExpenseEntry.fromJson({
+            ...row(-1, updatedAt: '2026-11-03T00:00:00Z').toJson(),
+            'id': _id(2),
+            'amount_cents': 6,
+          }),
+        ]);
+        expect(
+          (await database.getTransactionByIdOrClientRecordId(
+            _id(2),
+          ))?.amountCents,
+          6,
+        );
+      },
+    );
+
+    test(
+      'a recurring list neither deletes nor rewrites series the sync owns',
+      () async {
+        ExpenseEntry series(String id, int amount, {int? revision}) =>
+            ExpenseEntry.fromJson({
+              'id': id,
+              'user_id': _alice,
+              'date': '2026-11-01',
+              'amount_cents': amount,
+              'currency': 'EUR',
+              'is_recurring': true,
+              'created_at': '2026-11-01T00:00:00Z',
+              'updated_at': '2026-11-01T00:00:00Z',
+              if (revision != null) 'sync_revision': revision,
+            });
+        await database.upsertTransactions([
           series(_id(1), 100, revision: 20),
           series(_id(2), 200, revision: 21),
-          series(_id(3), 300),
-        ],
-      );
-      final revision = database.transactionRevision;
+        ]);
+        // An older, revisionless series the list delivered earlier.
+        await database.replaceRecurringTransactionsForScope(
+          userId: _alice,
+          householdId: null,
+          entries: [
+            series(_id(1), 100, revision: 20),
+            series(_id(2), 200, revision: 21),
+            series(_id(3), 300),
+          ],
+        );
+        final revision = database.transactionRevision;
 
-      // A filtered list: series 2 left out, series 1 in another shape.
-      await database.replaceRecurringTransactionsForScope(
-        userId: _alice,
-        householdId: null,
-        entries: [series(_id(1), 999)],
-      );
-      final rows = await database.getRecurringTransactions(
-        userId: _alice,
-        householdId: null,
-        limit: 10,
-      );
-      expect({for (final row in rows) row.id: row.amountCents}, {
-        _id(1): 100,
-        _id(2): 200,
-      });
-      // Only the list's own series 3 went, which is a change.
-      expect(database.transactionRevision, isNot(revision));
-      expect(
-        database
-            .localSyncScopeDigest(
-              scopeKey: localScopeKey(userId: _alice, householdId: null),
-              kind: LocalSyncScopeKind.transactions,
-            )
-            .revisionChecksum,
-        41,
-      );
-    });
+        // A filtered list: series 2 left out, series 1 in another shape.
+        await database.replaceRecurringTransactionsForScope(
+          userId: _alice,
+          householdId: null,
+          entries: [series(_id(1), 999)],
+        );
+        final rows = await database.getRecurringTransactions(
+          userId: _alice,
+          householdId: null,
+          limit: 10,
+        );
+        expect(
+          {for (final row in rows) row.id: row.amountCents},
+          {_id(1): 100, _id(2): 200},
+        );
+        // Only the list's own series 3 went, which is a change.
+        expect(database.transactionRevision, isNot(revision));
+        expect(
+          database
+              .localSyncScopeDigest(
+                scopeKey: localScopeKey(userId: _alice, householdId: null),
+                kind: LocalSyncScopeKind.transactions,
+              )
+              .revisionChecksum,
+          41,
+        );
+      },
+    );
 
     test('removing ids the device never held notifies nobody', () async {
       final revision = database.transactionRevision;

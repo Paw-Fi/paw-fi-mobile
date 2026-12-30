@@ -18,7 +18,6 @@ import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
-import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/pages/merchant_selection_page.dart';
@@ -480,12 +479,6 @@ void main() {
           container.read(analyticsProvider).pendingExpenses.single.id,
           local.entityId,
         );
-        if (income) {
-          expect(
-            container.read(incomeListProvider).requireValue.single.id,
-            local.entityId,
-          );
-        }
         reply.complete(
           http.Response(
             jsonEncode(
@@ -546,12 +539,6 @@ void main() {
             headers: {'content-type': 'application/json'},
           ),
         );
-        if (income) {
-          expect(
-            container.read(incomeListProvider).requireValue.single.id,
-            'canonical',
-          );
-        }
         await tester.pump(const Duration(seconds: 9));
         await tester.pumpWidget(const SizedBox());
       },
@@ -661,12 +648,6 @@ void main() {
           container.read(analyticsProvider).pendingExpenses.single.id,
           local.entityId,
         );
-        if (income) {
-          expect(
-            container.read(incomeListProvider).requireValue.single.id,
-            local.entityId,
-          );
-        }
         expect(keys, isEmpty);
         final body =
             (jsonDecode(local.payloadJson) as Map)['requestBody'] as Map;

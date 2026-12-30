@@ -15,4 +15,5 @@ bool isSameUserSessionRenewal({
     previousUserId.isNotEmpty &&
     sessionUserId == previousUserId &&
     (event == AuthChangeEvent.tokenRefreshed ||
-        event == AuthChangeEvent.signedIn);
+        event == AuthChangeEvent.signedIn ||
+        event == AuthChangeEvent.passwordRecovery);

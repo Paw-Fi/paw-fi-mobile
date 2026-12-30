@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -85,40 +84,6 @@ CurrencyRateTable _currencyRates(WidgetRef ref) {
         rates: CurrencyRates.rates,
         isStale: true,
       );
-}
-
-class LazyHouseholdSpentByYouCard extends ConsumerWidget {
-  const LazyHouseholdSpentByYouCard({
-    super.key,
-    required this.household,
-    required this.config,
-    required this.selectedCurrency,
-    required this.referenceNow,
-  });
-
-  final Household household;
-  final DashboardWidgetConfig config;
-  final String selectedCurrency;
-  final DateTime referenceNow;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!isBackendHouseholdId(household.id)) {
-      return const SizedBox.shrink();
-    }
-    final userId = ref.watch(currentUserIdProvider);
-    if (userId == null || userId.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return LazyDashboardSpendingSummaryCard(
-      config: config,
-      colorScheme: Theme.of(context).colorScheme,
-      contact: null,
-      userNow: referenceNow,
-      householdId: household.id,
-    );
-  }
 }
 
 class LazyHouseholdFinancialCalendarCard extends ConsumerWidget {
@@ -561,13 +526,11 @@ class LazyHouseholdWhereTheMoneyWentCard extends ConsumerWidget {
     required this.household,
     required this.config,
     required this.selectedCurrency,
-    required this.referenceNow,
   });
 
   final Household household;
   final DashboardWidgetConfig config;
   final String selectedCurrency;
-  final DateTime referenceNow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -863,7 +826,6 @@ class LazyHouseholdFairnessCard extends ConsumerWidget {
         key: ValueKey(
             'fairness_data_${household.id}_${config.id}_$selectedCurrency'),
         summary: summary,
-        dateRange: DateRangeFilter.custom,
       );
     }
 

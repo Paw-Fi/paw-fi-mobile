@@ -12,9 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
-import 'package:moneko/core/navigation/custom_drawer.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
-import 'package:moneko/core/navigation/zoom_drawer_provider.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_target.dart';
 import 'package:moneko/features/home/presentation/state/home_spotlight_providers.dart';
@@ -33,13 +31,14 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/features/households/presentation/pages/create_space_page.dart';
 import 'package:moneko/features/households/presentation/pages/household_settings_page.dart';
 import 'package:moneko/features/profile/presentation/pages/settings_page.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
+import 'package:moneko/features/profile/presentation/user_label.dart';
 import 'package:moneko/shared/widgets/moneko_avatar.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_export_data_source.dart';
-import 'package:moneko/features/home/presentation/utils/export_date_range.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_exporter.dart';
 import 'package:moneko/features/home/presentation/pages/overview_dashboard_page.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
@@ -64,38 +63,12 @@ Household? _resolveSelectedHousehold(
   );
 }
 
-String _truncateMenuLabel(String label, {int maxLength = 20}) {
-  final trimmed = label.trim();
-  if (trimmed.length <= maxLength) return trimmed;
-  return '${trimmed.substring(0, maxLength - 1)}…';
-}
-
-String _emailLocalPart(String email) {
-  final trimmed = email.trim();
-  final atIndex = trimmed.indexOf('@');
-  if (atIndex <= 0) return trimmed;
-  return trimmed.substring(0, atIndex);
-}
-
-String _userLabel(
-  AppUser user, {
-  String? profileFullName,
-  required bool shortenEmail,
-}) {
-  final displayName = profileFullName?.trim().isNotEmpty == true
-      ? profileFullName!.trim()
-      : user.displayName?.trim();
-  if (displayName != null && displayName.isNotEmpty) return displayName;
-
-  return shortenEmail ? _emailLocalPart(user.email) : user.email.trim();
-}
-
 String _exportFileNamePrefix(
   String exportType,
   TransactionExportRequest request,
 ) {
-  final start = formatExportDate(request.dateRange.start);
-  final end = formatExportDate(request.dateRange.end);
+  final start = formatDateOnlyYmd(request.dateRange.start);
+  final end = formatDateOnlyYmd(request.dateRange.end);
   return 'moneko_${exportType}_${_exportSpaceFileSlug(request.space)}_${start}_to_$end';
 }
 
@@ -119,138 +92,6 @@ String _slugFileSegment(String value, {required String fallback}) {
       .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
       .replaceAll(RegExp(r'^_+|_+$'), '');
   return slug.isEmpty ? fallback : slug;
-}
-
-/// Leading widget for app bar that includes:
-/// - Profile/Household avatar
-/// - Personal/Household name
-class HomeHeaderLeading extends ConsumerWidget {
-  const HomeHeaderLeading({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final viewMode = ref.watch(viewModeProvider);
-    final user = ref.watch(authProvider);
-    final profileFullName = user.uid.isEmpty
-        ? null
-        : ref.watch(userProfileProvider(user.uid)).valueOrNull?.fullName;
-    final preview = ref.watch(previewModeProvider);
-    final selectedHouseholdState = ref.watch(selectedHouseholdProvider);
-    final householdsAsync = ref.watch(userHouseholdsProvider(user.uid));
-    final previewPrivateSpaces = preview.isActive
-        ? [
-            Household(
-              id: 'preview-card',
-              name: context.l10n.chaseSapphire,
-              ownerId: user.uid.isNotEmpty ? user.uid : 'preview-user',
-              currency: 'USD',
-              themeColor: '#0EA5E9',
-              createdAt: DateTime.now().subtract(const Duration(days: 45)),
-              updatedAt: DateTime.now(),
-              isPortfolio: true,
-              coverImageUrl: null,
-            ),
-            Household(
-              id: 'preview-savings',
-              name: context.l10n.highYieldSavings,
-              ownerId: user.uid.isNotEmpty ? user.uid : 'preview-user',
-              currency: 'USD',
-              themeColor: '#10B981',
-              createdAt: DateTime.now().subtract(const Duration(days: 90)),
-              updatedAt: DateTime.now(),
-              isPortfolio: true,
-              coverImageUrl: null,
-            ),
-          ]
-        : const <Household>[];
-    final AppDrawerController zoomController = ref.read(
-      zoomDrawerControllerProvider,
-    );
-
-    final name = preview.isActive
-        ? context.l10n.monekoPreview
-        : viewMode.mode == ViewMode.personal
-        ? _userLabel(
-            user,
-            profileFullName: profileFullName,
-            shortenEmail: false,
-          )
-        : householdsAsync.when(
-            loading: () => _userLabel(
-              user,
-              profileFullName: profileFullName,
-              shortenEmail: false,
-            ),
-            error: (_, __) => _userLabel(
-              user,
-              profileFullName: profileFullName,
-              shortenEmail: false,
-            ),
-            data: (households) {
-              final combined = [...households, ...previewPrivateSpaces];
-              if (combined.isEmpty) {
-                return _userLabel(
-                  user,
-                  profileFullName: profileFullName,
-                  shortenEmail: false,
-                );
-              }
-              final resolved = _resolveSelectedHousehold(
-                selectedHouseholdState,
-                combined,
-              );
-              return resolved?.name ??
-                  _userLabel(
-                    user,
-                    profileFullName: profileFullName,
-                    shortenEmail: false,
-                  );
-            },
-          );
-
-    return GestureDetector(
-      onTap: () => zoomController.toggle?.call(),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _HeaderAvatarButton(
-            user: user,
-            viewMode: viewMode,
-            householdsAsync: householdsAsync,
-            selectedHouseholdState: selectedHouseholdState,
-            isPreview: preview.isActive,
-          ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              softWrap: false,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-                color: colorScheme.foreground,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Trailing widget for app bar that includes:
-/// - Personal/Household mode switch list
-class HomeHeaderTrailing extends ConsumerWidget {
-  const HomeHeaderTrailing({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return const SizedBox.shrink();
-  }
 }
 
 /// Header for pages that includes:
@@ -373,39 +214,39 @@ class HomeHeaderSliver extends HookConsumerWidget {
 
     final previewLabel = context.l10n.sarahCollins;
 
-    final personalLabel = _truncateMenuLabel(
+    final personalLabel = truncateMenuLabel(
       preview.isActive
           ? previewLabel
-          : _userLabel(
+          : userLabel(
               user,
               profileFullName: profileFullName,
               shortenEmail: true,
             ),
     );
 
-    final profilePillLabel = _truncateMenuLabel(
+    final profilePillLabel = truncateMenuLabel(
       preview.isActive
           ? previewLabel
           : viewMode.mode == ViewMode.personal
-          ? _userLabel(
+          ? userLabel(
               user,
               profileFullName: profileFullName,
               shortenEmail: true,
             )
           : householdsAsync.when(
-              loading: () => _userLabel(
+              loading: () => userLabel(
                 user,
                 profileFullName: profileFullName,
                 shortenEmail: true,
               ),
-              error: (_, __) => _userLabel(
+              error: (_, __) => userLabel(
                 user,
                 profileFullName: profileFullName,
                 shortenEmail: true,
               ),
               data: (households) {
                 if (households.isEmpty) {
-                  return _userLabel(
+                  return userLabel(
                     user,
                     profileFullName: profileFullName,
                     shortenEmail: true,
@@ -416,7 +257,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
                   households,
                 );
                 return resolved?.name ??
-                    _userLabel(
+                    userLabel(
                       user,
                       profileFullName: profileFullName,
                       shortenEmail: true,
@@ -433,7 +274,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
       final households = householdsAsync.valueOrNull ?? const <Household>[];
       final exportPersonalLabel = preview.isActive
           ? previewLabel
-          : _userLabel(
+          : userLabel(
               user,
               profileFullName: profileFullName,
               shortenEmail: false,
@@ -599,7 +440,7 @@ class HomeHeaderSliver extends HookConsumerWidget {
           data: (households) => households
               .map(
                 (household) => AdaptivePopupMenuItem(
-                  label: _truncateMenuLabel(household.name),
+                  label: truncateMenuLabel(household.name),
                   icon: household.isPortfolio
                       ? (PlatformInfo.isIOS26OrHigher()
                             ? 'person.crop.circle.fill'
@@ -1133,7 +974,7 @@ class _HeaderAvatarButton extends StatelessWidget {
     if (isPreview) {
       return ClipOval(
         child: Image.asset(
-          'lib/assets/mascots/moneko.png',
+          'lib/assets/mascots/moneko.webp',
           width: size,
           height: size,
           fit: BoxFit.cover,

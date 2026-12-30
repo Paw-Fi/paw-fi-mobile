@@ -28,13 +28,12 @@ void main() {
               createdAt: DateTime.utc(2026, 1, 1),
             )
           : null,
-      invoices: const [],
       daysUntilNextPayment: daysUntilNextPayment,
     );
   }
 
   group('SubscriptionDetails.fromJson', () {
-    test('parses a complete get-subscription payload', () {
+    test('reads the plan out of a complete get-subscription payload', () {
       final parsed = SubscriptionDetails.fromJson({
         'subscription': {
           'id': 'sub-9',
@@ -43,84 +42,32 @@ void main() {
           'status': 'trialing',
           'current_period_end': '2027-01-01T00:00:00Z',
         },
+        // An older server still sends what the app doesn't show.
         'features': [
           {'name': 'ai_insights', 'description': 'AI', 'enabled': true},
-          {'enabled': null},
         ],
-        'payment_method': {
-          'id': 'pm_1',
-          'brand': 'visa',
-          'last4': '4242',
-          'exp_month': 12,
-          'exp_year': 2030,
-        },
+        'payment_method': {'id': 'pm_1', 'brand': 'visa', 'last4': '4242'},
         'invoices': [
-          {
-            'id': 'in_1',
-            'amount_paid': 49,
-            'currency': 'eur',
-            'status': 'paid',
-            'created': '2026-11-01T10:00:00Z',
-            'hosted_invoice_url': 'https://example.test/in_1',
-            'pdf': 'https://example.test/in_1.pdf',
-          },
+          {'id': 'in_1', 'amount_paid': 49, 'currency': 'eur'},
         ],
         'days_until_next_payment': 17,
       });
 
       expect(parsed.subscription?.id, 'sub-9');
       expect(parsed.subscription?.currentPeriodEnd, DateTime.utc(2027, 1, 1));
-      expect(parsed.isTrialing, isTrue);
       expect(parsed.hasActiveSubscription, isTrue);
-      expect(parsed.features, hasLength(2));
-      expect(parsed.features![0].name, 'ai_insights');
-      expect(parsed.features![0].description, 'AI');
-      expect(parsed.features![0].enabled, isTrue);
-      // A malformed feature row fails closed instead of crashing.
-      expect(parsed.features![1].name, 'unknownFeature');
-      expect(parsed.features![1].enabled, isFalse);
-      expect(parsed.paymentMethod?.displayName, 'VISA •••• 4242');
-      expect(parsed.paymentMethod?.expMonth, 12);
-      expect(parsed.paymentMethod?.expYear, 2030);
-      expect(parsed.invoices.single.amountPaid, 49.0);
-      expect(parsed.invoices.single.formattedAmount, 'EUR 49.00');
-      expect(parsed.invoices.single.created, DateTime.utc(2026, 11, 1, 10));
-      expect(parsed.invoices.single.pdf, 'https://example.test/in_1.pdf');
       expect(parsed.daysUntilNextPayment, 17);
     });
 
-    test('an empty payload is a free plan with no invoices', () {
+    test('an empty payload is a free plan', () {
       final parsed = SubscriptionDetails.fromJson(const {});
 
       expect(parsed.subscription, isNull);
-      expect(parsed.features, isNull);
-      expect(parsed.paymentMethod, isNull);
-      expect(parsed.invoices, isEmpty);
       expect(parsed.daysUntilNextPayment, isNull);
-      expect(parsed.isFree, isTrue);
+      expect(parsed.planDisplayName(l10n), l10n.free);
       expect(parsed.hasActiveSubscription, isFalse);
       expect(parsed.isLifetime, isFalse);
       expect(parsed.renewalInfo(l10n), isNull);
-    });
-
-    test('payment method and invoice defaults fail safe on missing fields', () {
-      final method = PaymentMethod.fromJson(const {});
-      expect(method.id, '');
-      expect(method.displayName, 'UNKNOWN •••• 0000');
-      expect(method.expMonth, 0);
-      expect(method.expYear, 0);
-
-      final before = DateTime.now();
-      final invoice = Invoice.fromJson(const {'created': 'not-a-date'});
-      expect(invoice.id, '');
-      expect(invoice.amountPaid, 0.0);
-      expect(invoice.formattedAmount, 'USD 0.00');
-      expect(invoice.status, 'unknown');
-      expect(invoice.created.isBefore(before), isFalse);
-
-      final noDate = Invoice.fromJson(const {'amount_paid': 9.999});
-      expect(noDate.formattedAmount, 'USD 10.00');
-      expect(noDate.created.isBefore(before), isFalse);
     });
   });
 
@@ -132,7 +79,6 @@ void main() {
         details(plan: 'FREE', status: 'active'),
         details(plan: 'free', status: 'trialing'),
       ]) {
-        expect(candidate.isFree, isTrue);
         expect(candidate.hasActiveSubscription, isFalse);
       }
     });
@@ -146,13 +92,9 @@ void main() {
       expect(details(status: 'incomplete').hasActiveSubscription, isFalse);
     });
 
-    test('status flags match case-insensitively', () {
-      expect(details(status: 'Canceled').isCanceled, isTrue);
-      expect(details(status: 'PAST_DUE').isPastDue, isTrue);
-      expect(details(status: 'Active').isActive, isTrue);
-      expect(details(status: 'active').isTrialing, isFalse);
+    test('lifetime is recognized in any spelling', () {
       expect(details(plan: 'Lifetime').isLifetime, isTrue);
-      expect(details(withSubscription: false).isActive, isFalse);
+      expect(details(plan: 'plus').isLifetime, isFalse);
     });
   });
 
@@ -169,41 +111,6 @@ void main() {
 
     test('shows an unrecognized plan identifier in upper case', () {
       expect(details(plan: 'family').planDisplayName(l10n), 'FAMILY');
-    });
-  });
-
-  group('statusDisplayName', () {
-    test('free plans always read as the free plan', () {
-      expect(
-        details(plan: null, status: 'active').statusDisplayName(l10n),
-        l10n.freePlan,
-      );
-      expect(
-        details(plan: 'free', status: 'past_due').statusDisplayName(l10n),
-        l10n.freePlan,
-      );
-    });
-
-    test('maps paid statuses to their localized labels', () {
-      expect(details(status: 'active').statusDisplayName(l10n), l10n.active);
-      expect(
-        details(plan: 'lifetime', status: 'active').statusDisplayName(l10n),
-        l10n.activeLifetime,
-      );
-      expect(
-        details(status: 'canceled').statusDisplayName(l10n),
-        l10n.canceled,
-      );
-      expect(details(status: 'past_due').statusDisplayName(l10n), l10n.pastDue);
-      expect(details(status: 'trialing').statusDisplayName(l10n), l10n.trial);
-    });
-
-    test('falls back to the raw status, then to unknown', () {
-      expect(
-        details(status: 'incomplete').statusDisplayName(l10n),
-        'incomplete',
-      );
-      expect(details(status: null).statusDisplayName(l10n), l10n.unknown);
     });
   });
 

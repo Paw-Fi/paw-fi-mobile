@@ -66,7 +66,6 @@ Future<void> _pumpPage(
           memberUserId: 'owner',
           memberDisplayName: 'Alex',
           currencyCode: 'CAD',
-          netCents: 0,
         ),
       ),
     ),

@@ -1,4 +1,3 @@
-import 'package:intl/intl.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/features/home/presentation/models/models.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
@@ -29,22 +28,6 @@ String getChartIntervalTypeFromFilter(DateRangeFilter filter) {
 String getSummaryIntervalGranularityFromFilter(DateRangeFilter filter) {
   final chartInterval = getChartIntervalTypeFromFilter(filter);
   return chartInterval == 'hourly' ? 'daily' : chartInterval;
-}
-
-/// Determines the chart interval type based on period string (for transactions page)
-String getChartIntervalTypeFromPeriod(String period) {
-  switch (period) {
-    case '1W':
-    case '1M':
-      return 'daily';
-    case '6M':
-    case '1Y':
-      return 'monthly';
-    case 'All':
-      return 'yearly';
-    default:
-      return 'daily';
-  }
 }
 
 /// Helper class for hour ranges
@@ -287,70 +270,13 @@ Map<DateTime, double> _groupBySevenYears(List<ExpenseEntry> expenses) {
   return buckets;
 }
 
-/// Formats a date based on the interval type for chart labels
-String formatDateForInterval(DateTime date, String intervalType) {
-  switch (intervalType) {
-    case 'hourly':
-      // Format as hour range (e.g., "0-4", "4-8")
-      final startHour = date.hour;
-      final endHour = startHour + 4;
-      return '$startHour-${endHour == 24 ? "24" : endHour.toString()}';
-    case 'daily':
-      // Format as day of month or day name
-      return DateFormat('d').format(date);
-    case 'monthly':
-      // Format as month pair (e.g., "Jan-Feb")
-      final firstMonth = DateFormat('MMM').format(date);
-      final secondMonth =
-          DateFormat('MMM').format(DateTime(date.year, date.month + 1));
-      return '$firstMonth-$secondMonth';
-    case 'yearly':
-      return date.year.toString();
-    default:
-      return date.day.toString();
-  }
-}
-
 /// Groups expenses for bar chart with both totals and dates for sorting
 class BarChartPeriodData {
   final Map<String, double> periodTotals;
-  final Map<String, DateTime> periodDates;
   final List<String> sortedPeriods;
 
   BarChartPeriodData({
     required this.periodTotals,
-    required this.periodDates,
     required this.sortedPeriods,
   });
-}
-
-/// Groups expenses by interval for bar chart with proper labels and sorting
-/// Uses same bucketing as line chart to ensure consistency
-BarChartPeriodData groupExpensesForBarChart(
-  List<ExpenseEntry> expenses,
-  String intervalType,
-) {
-  // Use the same grouping function as line chart
-  final periodTotalsMap = groupExpensesByInterval(expenses, intervalType);
-
-  // Convert to bar chart format with string labels
-  final Map<String, double> periodTotals = {};
-  final Map<String, DateTime> periodDates = {};
-
-  for (final entry in periodTotalsMap.entries) {
-    final date = entry.key;
-    final label = formatDateForInterval(date, intervalType);
-    periodTotals[label] = entry.value;
-    periodDates[label] = date;
-  }
-
-  // Sort by date
-  final sortedPeriods = periodTotals.keys.toList()
-    ..sort((a, b) => periodDates[a]!.compareTo(periodDates[b]!));
-
-  return BarChartPeriodData(
-    periodTotals: periodTotals,
-    periodDates: periodDates,
-    sortedPeriods: sortedPeriods,
-  );
 }

@@ -354,6 +354,13 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
       _db.execute('DELETE FROM local_sync_scopes WHERE scope_key = ?', [
         scopeKey,
       ]);
+      // A list whose entries are gone is not complete, should the caller
+      // come back to the Space.
+      _db.execute(
+        "DELETE FROM local_transaction_feed_cache WHERE 'household:' || "
+        "json_extract(query_key, '\$.householdId') = ?",
+        [scopeKey],
+      );
       _rebuildScopeSummaries(scopeKey);
       _deleteDerivedJsonCaches(scopeKey);
     });
@@ -403,7 +410,6 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
       "DELETE FROM local_sync_cursors WHERE entity_name LIKE 'mobile_%'",
     );
     _db.execute('DELETE FROM local_transaction_feed_cache');
-    _db.execute('DELETE FROM wallet_balance_snapshots');
     _db.execute(
       'DELETE FROM local_json_cache WHERE namespace NOT IN (?, ?)',
       [_keptJsonCacheNamespaces.first, _keptJsonCacheNamespaces.last],
@@ -470,19 +476,16 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
   /// Recomputes a Space's month summaries from the rows it still holds.
   void _rebuildScopeSummaries(String scopeKey) {
     final keys = <_SummaryKey>{
-      for (final table in const [
-        'monthly_summaries',
-        'category_monthly_summaries',
-      ])
-        for (final row in _db.select(
-          'SELECT DISTINCT month, currency FROM $table WHERE scope_key = ?',
-          [scopeKey],
-        ))
-          _SummaryKey(
-            scopeKey: scopeKey,
-            month: DateTime.parse(row['month'] as String),
-            currency: row['currency'] as String,
-          ),
+      for (final row in _db.select(
+        'SELECT DISTINCT month, currency FROM monthly_summaries '
+        'WHERE scope_key = ?',
+        [scopeKey],
+      ))
+        _SummaryKey(
+          scopeKey: scopeKey,
+          month: DateTime.parse(row['month'] as String),
+          currency: row['currency'] as String,
+        ),
     };
     keys.forEach(_rebuildSummary);
   }
@@ -506,21 +509,6 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
         if (syncRecordIdChecksum(row['id'] as String) != null)
           row['id'] as String,
     ];
-  }
-
-  /// Shared-Space scope keys that hold at least one confirmed row.
-  Set<String> localHouseholdSyncScopeKeys() {
-    return {
-      for (final row in _db.select(
-        '''
-        SELECT DISTINCT scope_key
-        FROM local_transactions
-        WHERE scope_key LIKE 'household:%' AND sync_status = ?
-        ''',
-        [localSyncStatusSynced],
-      ))
-        row['scope_key'] as String,
-    };
   }
 
   /// True while a local transaction or transfer change awaits the server. The
@@ -615,24 +603,6 @@ extension MonekoDatabaseSyncScopes on MonekoDatabase {
     }
     await deleteTransactionsByIds(removable);
     return removable.length;
-  }
-
-  /// Confirmed row ids of a Space stored at or after [since].
-  Set<String> syncedRecordIdsWrittenSince({
-    required String scopeKey,
-    required DateTime since,
-  }) {
-    return {
-      for (final row in _db.select(
-        '''
-        SELECT id FROM local_transactions
-        WHERE scope_key = ? AND sync_status = ?
-          AND rtrim(local_updated_at, 'Z') >= rtrim(?, 'Z')
-        ''',
-        [scopeKey, localSyncStatusSynced, _instant(since)],
-      ))
-        row['id'] as String,
-    };
   }
 }
 

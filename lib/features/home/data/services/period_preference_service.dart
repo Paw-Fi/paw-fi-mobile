@@ -80,16 +80,6 @@ class PeriodPreferenceService {
     _cachedSelection = selection;
   }
 
-  Future<void> clear() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_periodKindKey);
-    await prefs.remove(_periodPresetKey);
-    await prefs.remove(_periodMonthKey);
-    await prefs.remove(_customStartKey);
-    await prefs.remove(_customEndKey);
-    _cachedSelection = null;
-  }
-
   String _formatDate(DateTime d) =>
       DateTime(d.year, d.month, d.day).toIso8601String().split('T').first;
 }

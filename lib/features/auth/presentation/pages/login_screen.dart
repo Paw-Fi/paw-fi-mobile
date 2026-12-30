@@ -199,7 +199,6 @@ class LoginScreen extends HookConsumerWidget {
                         children: [
                           // OAuth Sign In
                           GoogleLoginButton(
-                            redirectUrl: '/splash',
                             disabled: isLoading.value,
                           ),
                           if (defaultTargetPlatform == TargetPlatform.iOS) ...[

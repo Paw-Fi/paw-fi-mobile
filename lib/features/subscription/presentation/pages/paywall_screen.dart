@@ -34,9 +34,6 @@ import 'package:moneko/features/households/presentation/providers/selected_house
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
 
 
-const bool forceUseStripeCheckout = false;
-const String purchaseOwnedByAnotherAccountCode =
-    'PURCHASE_OWNED_BY_ANOTHER_ACCOUNT';
 
 enum PaywallMode {
   trial,
@@ -186,45 +183,6 @@ class PaywallScreen extends HookConsumerWidget {
       );
     }
 
-    String humanizePurchaseError(String raw, [String? code]) {
-      final message = raw.trim();
-      final lower = message.toLowerCase();
-      if (code == purchaseOwnedByAnotherAccountCode ||
-          lower.contains('linked to another moneko account') ||
-          lower.contains('belongs to another account')) {
-        return message.isNotEmpty
-            ? message
-            : context.l10n.paywallErrorPurchaseOwnedByAnotherAccount;
-      }
-      if (lower.contains('cancel')) {
-        return context.l10n.paywallErrorPurchaseCancelled;
-      }
-      if (lower.contains('subscription_managed_in_app') ||
-          lower.contains('managed through an in-app purchase')) {
-        return context.l10n.paywallErrorManagedInStore;
-      }
-      if (lower.contains('household') || lower.contains('family')) {
-        return context.l10n.paywallErrorSharedSubscription;
-      }
-      if (lower.contains('timed out')) {
-        return context.l10n.paywallErrorTimedOut;
-      }
-      if (lower.contains('not available') || lower.contains('store')) {
-        return context.l10n.paywallErrorStoreUnavailable;
-      }
-      if (lower.contains('verification')) {
-        return context.l10n.paywallErrorVerificationFailed;
-      }
-      if (const {
-        'failed to start purchase',
-        'purchase error',
-        'unknown product purchased',
-      }.contains(lower)) {
-        return context.l10n.paywallErrorGeneric;
-      }
-      return message.isNotEmpty ? message : context.l10n.paywallErrorGeneric;
-    }
-
     void showIapError(String message, String source, [String? code]) {
       if (message.isEmpty) return;
       final dedupeKey = '${code ?? ''}:$message';
@@ -232,7 +190,7 @@ class PaywallScreen extends HookConsumerWidget {
       lastIapErrorShown.value = dedupeKey;
       runAfterBuild(() {
         dismissProcessingDialog('iap error $source');
-        AppToast.error(context, humanizePurchaseError(message, code));
+        AppToast.error(context, humanizePurchaseError(context, message, code));
       });
     }
 
@@ -867,7 +825,7 @@ class PaywallScreen extends HookConsumerWidget {
             return;
           }
 
-          AppToast.error(context, humanizePurchaseError(raw));
+          AppToast.error(context, humanizePurchaseError(context, raw));
         }
       }
     }
@@ -893,13 +851,15 @@ class PaywallScreen extends HookConsumerWidget {
       }
 
       try {
+        var hasPurchase = false;
         if (useIap) {
           final iapState = iapStateAsync.valueOrNull;
           if (iapState == null || !iapState.storeAvailable) {
             throw Exception(storeUnavailableMessage);
           }
 
-          await ref.read(iapControllerProvider.notifier).restorePurchases();
+          hasPurchase =
+              await ref.read(iapControllerProvider.notifier).restorePurchases();
         }
 
         await refreshSubscriptionState();
@@ -911,7 +871,7 @@ class PaywallScreen extends HookConsumerWidget {
         var restoreErrorCode = refreshedIapState?.lastErrorCode;
         var isRestored = refreshedSubscription?.isSubscribed ?? false;
 
-        if (useIap && !isRestored && restoreError.isEmpty) {
+        if (hasPurchase && !isRestored && restoreError.isEmpty) {
           for (var attempt = 0; attempt < 5; attempt++) {
             await Future<void>.delayed(const Duration(seconds: 1));
             await refreshSubscriptionState();
@@ -947,7 +907,7 @@ class PaywallScreen extends HookConsumerWidget {
         if (restoreError.isNotEmpty) {
           AppToast.error(
             context,
-            humanizePurchaseError(restoreError, restoreErrorCode),
+            humanizePurchaseError(context, restoreError, restoreErrorCode),
           );
           return;
         }

@@ -139,58 +139,6 @@ void main() {
     });
   });
 
-  group('WhatsAppBinding - CopyWith', () {
-    test('copyWith creates new instance with updated fields', () {
-      const original = WhatsAppBinding(
-        userId: 'user_1',
-        isBound: false,
-      );
-
-      final updated = original.copyWith(
-        isBound: true,
-        phoneE164: '+1234567890',
-        verified: true,
-      );
-
-      expect(updated.userId, 'user_1');
-      expect(updated.isBound, true);
-      expect(updated.phoneE164, '+1234567890');
-      expect(updated.verified, true);
-    });
-
-    test('copyWith without parameters returns identical values', () {
-      const original = WhatsAppBinding(
-        userId: 'user_1',
-        isBound: true,
-        phoneE164: '+1234567890',
-        verified: true,
-      );
-
-      final copy = original.copyWith();
-
-      expect(copy.userId, original.userId);
-      expect(copy.isBound, original.isBound);
-      expect(copy.phoneE164, original.phoneE164);
-      expect(copy.verified, original.verified);
-    });
-
-    test('copyWith can update individual fields', () {
-      const original = WhatsAppBinding(
-        userId: 'user_1',
-        isBound: true,
-        phoneE164: '+1234567890',
-        verified: false,
-      );
-
-      final updated = original.copyWith(verified: true);
-
-      expect(updated.userId, 'user_1');
-      expect(updated.isBound, true);
-      expect(updated.phoneE164, '+1234567890');
-      expect(updated.verified, true);
-    });
-  });
-
   group('WhatsAppBinding - Equality', () {
     test('two bindings with same values are equal', () {
       const binding1 = WhatsAppBinding(

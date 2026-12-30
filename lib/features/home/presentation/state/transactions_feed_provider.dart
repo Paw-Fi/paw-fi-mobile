@@ -4,13 +4,14 @@ import 'package:flutter/foundation.dart' as foundation;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
-import 'package:moneko/core/sync/mobile_sync_provider.dart';
+import 'package:moneko/core/sync/server_changes_provider.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/monitoring/performance_trace.dart';
 import 'package:moneko/core/utils/in_flight_requests.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/utils/chart_interval_utils.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_grouping.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_search.dart';
@@ -860,6 +861,10 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
       <TransactionsFeedQuery, (DateTime, TransactionsFeedSummary)>{};
   static const _reconciledSummaryLifetime = Duration(seconds: 10);
 
+  /// The whole lists being read right now. Who needs all of a part of one
+  /// waits for it instead of reading that part as well.
+  final _wholeListReads = <TransactionsFeedQuery, Future<void>>{};
+
   /// Local and server counts that a full re-read could not bring together.
   /// The same difference is not chased again in this session.
   final _unreconciledCounts = <TransactionsFeedQuery, (int, int)>{};
@@ -888,10 +893,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     TransactionsFeedQuery query,
   ) async {
     final localQuery = _localQuery(query);
-    if (!_isScopeComplete(query) &&
-        !await _database.isTransactionsFeedCacheComplete(localQuery)) {
-      return null;
-    }
+    if (!await _isListComplete(query)) return null;
     final page = await _database.getTransactionsFeedPage(localQuery);
     final summary = await _database.getTransactionsFeedSummary(localQuery);
     final localPage = _pageFromLocal(page, query);
@@ -913,10 +915,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     final localPage = await _database.getTransactionsFeedPage(
       localQuery,
     );
-    final isComplete = _isScopeComplete(query) ||
-        await _database.isTransactionsFeedCacheComplete(
-          _localQuery(query),
-        );
+    final isComplete = await _isListComplete(query);
     if (!_remoteEnabled) {
       return _pageFromLocal(localPage, query);
     }
@@ -996,9 +995,7 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
   /// analytics flags, scope, recurring flag, category and mutation id.
   @override
   Future<List<ExpenseEntry>> fetchLedger(TransactionsFeedQuery query) async {
-    final local = !_remoteEnabled ||
-        _isScopeComplete(query) ||
-        await _database.isTransactionsFeedCacheComplete(_localQuery(query));
+    final local = !_remoteEnabled || await _isListComplete(query);
     if (!local) return fetchAllPages(query);
     return PerformanceTrace.measureAsync(
       'sqlite.ledger-read',
@@ -1008,13 +1005,18 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
   }
 
   @override
-  Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) async {
+  Future<List<ExpenseEntry>> fetchAllPages(TransactionsFeedQuery query) =>
+      _readAllPages(query);
+
+  /// Waits for the whole list once at most: should that read fail, everyone
+  /// who waited reads at the same time.
+  Future<List<ExpenseEntry>> _readAllPages(
+    TransactionsFeedQuery query, {
+    bool hasWaited = false,
+  }) async {
     final localQuery = _localQuery(query, pageSize: query.pageSize);
     final localItems = await _database.getTransactionsFeedItems(localQuery);
-    final isComplete = _isScopeComplete(query) ||
-        await _database.isTransactionsFeedCacheComplete(
-          _localQuery(query),
-        );
+    final isComplete = await _isListComplete(query);
     if (!_remoteEnabled) {
       return localItems;
     }
@@ -1022,6 +1024,14 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
       return localItems;
     }
 
+    final wholeList = _wholeListOf(query);
+    if (_wholeListReads[wholeList] case final read? when !hasWaited) {
+      await read;
+      return _readAllPages(query, hasWaited: true);
+    }
+    final isWholeList = query.normalizedType == 'all';
+    final reading = Completer<void>();
+    if (isWholeList) _wholeListReads[wholeList] = reading.future;
     try {
       final requestStartedAt = DateTime.now().toUtc();
       final remoteItems = postedTransactionFeedEntries(
@@ -1038,6 +1048,12 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
         _localQuery(query),
         isComplete: true,
       );
+      if (isWholeList) {
+        await _database.markTransactionsFeedCacheComplete(
+          _localQuery(wholeList),
+          isComplete: true,
+        );
+      }
 
       final updatedLocalItems = await _database.getTransactionsFeedItems(
         localQuery,
@@ -1047,8 +1063,43 @@ class LocalFirstTransactionsFeedService extends TransactionsFeedService {
     } catch (error) {
       if (_isAuthorizationError(error)) rethrow;
       return localItems;
+    } finally {
+      if (isWholeList) unawaited(_wholeListReads.remove(wholeList));
+      reading.complete();
     }
   }
+
+  /// Whether the device holds every entry of [query]: its Space was verified,
+  /// or the list was read, on its own or as part of the whole list.
+  Future<bool> _isListComplete(TransactionsFeedQuery query) async {
+    if (_isScopeComplete(query)) return true;
+    final list = _localQuery(query);
+    if (await _database.isTransactionsFeedCacheComplete(list)) return true;
+    final wholeList = _localQuery(_wholeListOf(query));
+    if (!await _database.isTransactionsFeedCacheComplete(wholeList)) {
+      return false;
+    }
+    await _database.markTransactionsFeedCacheComplete(list, isComplete: true);
+    return true;
+  }
+
+  /// The list with every entry of the period of [query]: its expenses, its
+  /// income and its newest entries are part of that one.
+  TransactionsFeedQuery _wholeListOf(TransactionsFeedQuery query) =>
+      TransactionsFeedQuery(
+        userId: query.userId,
+        householdId: query.householdId,
+        selectedCurrency: query.selectedCurrency,
+        selectedCurrencies: query.selectedCurrencies,
+        selectedCategory: query.selectedCategory,
+        selectedAccountId: query.selectedAccountId,
+        selectedCategories: query.selectedCategories,
+        includeUnassignedAccount: query.includeUnassignedAccount,
+        selectedType: 'all',
+        searchQuery: query.searchQuery,
+        startDate: query.startDate,
+        endDate: query.endDate,
+      );
 
   List<ExpenseEntry> _mergeRemoteWithLocalItems(
     List<ExpenseEntry> remoteItems,
@@ -1393,10 +1444,9 @@ final transactionsFeedServiceProvider =
   );
 });
 
-Future<void> _pullServerChanges(Ref ref, String userId) async {
-  final sync = await ref.read(mobileSyncServiceProvider.future);
-  await sync.sync(userId: userId);
-}
+/// Shares the pull of every other view and tells them what it brought.
+Future<void> _pullServerChanges(Ref ref, String userId) =>
+    ref.read(serverChangesProvider).pull();
 
 final transactionsFeedRefreshSignalProvider = StateProvider<int>((ref) => 0);
 
@@ -1465,11 +1515,17 @@ final transactionsFeedProvider = StateNotifierProvider.autoDispose.family<
         notifier.updateService(next);
       },
     );
+    var entriesStep = serverEntriesStep(ref.read);
     ref.listen<int>(transactionsFeedRefreshSignalProvider, (previous, next) {
       if (previous == null || previous == next) {
         return;
       }
-      unawaited(notifier.refresh(reason: 'mutation-refresh'));
+      final step = serverEntriesStep(ref.read);
+      final asksServer = step > entriesStep;
+      if (asksServer) entriesStep = step;
+      unawaited(
+        notifier.refresh(reason: 'mutation-refresh', asksServer: asksServer),
+      );
     });
     final householdId = query.householdId;
     if (householdId != null && householdId.isNotEmpty) {
@@ -1494,6 +1550,11 @@ final transactionsFeedProvider = StateNotifierProvider.autoDispose.family<
   },
 );
 
+/// Service generation, database revision and edit generation of one refresh,
+/// and whether it asks the server: one that does not cannot stand in for one
+/// that does.
+typedef _RefreshKey = (int, int, int, {bool asksServer});
+
 class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
   TransactionsFeedNotifier({
     required TransactionsFeedService service,
@@ -1504,8 +1565,8 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
 
   TransactionsFeedService _service;
   final TransactionsFeedQuery _query;
-  final _refreshRequests = InFlightRequests<(int, int, int), void>();
-  (int, int, int)? _latestRefreshKey;
+  final _refreshRequests = InFlightRequests<_RefreshKey, void>();
+  _RefreshKey? _latestRefreshKey;
   int _localEditGeneration = 0;
   Future<void>? _initialLoadOperation;
   int _serviceGeneration = 0;
@@ -1793,8 +1854,12 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
     }
   }
 
+  /// [asksServer] is false when the server cannot have entries this device
+  /// has not heard of: a verified copy is then only read again.
   Future<void> refresh(
-      {String reason = 'explicit-refresh', bool background = false}) async {
+      {String reason = 'explicit-refresh',
+      bool background = false,
+      bool asksServer = true}) async {
     if (_service is OpeningDatabaseTransactionsFeedService) {
       await loadInitial();
       return;
@@ -1807,7 +1872,13 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
     final service = _service;
     final generation = _serviceGeneration;
     final editGeneration = _localEditGeneration;
-    final key = (generation, service.reconciliationRevision, editGeneration);
+    final key = (
+      generation,
+      service.reconciliationRevision,
+      editGeneration,
+      asksServer: service.supportsBackgroundRefresh &&
+          (asksServer || service.needsReconciliation(_query)),
+    );
     PerformanceTrace.withReason(reason, () {
       PerformanceTrace.event(
           'feed.notifier-request',
@@ -1910,15 +1981,15 @@ class TransactionsFeedNotifier extends StateNotifier<TransactionsFeedState> {
     }
   }
 
-  bool _isCurrentRefresh((int, int, int) key) =>
+  bool _isCurrentRefresh(_RefreshKey key) =>
       mounted &&
       key == _latestRefreshKey &&
       key.$1 == _serviceGeneration &&
       key.$3 == _localEditGeneration;
 
   Future<void> _reconcileAndReload(
-      TransactionsFeedService service, (int, int, int) key) async {
-    if (service.supportsBackgroundRefresh) {
+      TransactionsFeedService service, _RefreshKey key) async {
+    if (key.asksServer) {
       await service.refreshFromRemote(_query);
       if (!_isCurrentRefresh(key)) return;
     }

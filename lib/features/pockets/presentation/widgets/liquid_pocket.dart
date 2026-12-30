@@ -17,7 +17,19 @@ class LiquidPocket extends HookWidget {
   Widget build(BuildContext context) {
     final controller = useAnimationController(
       duration: const Duration(seconds: 2),
-    )..repeat();
+    );
+    // Behind another tab the page stays alive, and an empty or full pocket has
+    // no waves. A running clock would keep the whole app drawing.
+    final isOnScreen = Visibility.of(context);
+    final hasWaves = isOnScreen && fillLevel > 0 && fillLevel < 1;
+    useEffect(() {
+      if (hasWaves) {
+        controller.repeat();
+      } else {
+        controller.stop();
+      }
+      return null;
+    }, [controller, hasWaves]);
 
     return RepaintBoundary(
       child: AnimatedBuilder(

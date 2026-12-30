@@ -446,7 +446,6 @@ void main() {
                           household: household,
                           config: config,
                           selectedCurrency: 'EUR',
-                          referenceNow: now,
                         ),
                       ] else ...[
                         LazyDashboardSpendingBreakdownCard(
@@ -457,7 +456,6 @@ void main() {
                         LazyDashboardWhereTheMoneyWentCard(
                           config: config,
                           colorScheme: Theme.of(context).colorScheme,
-                          userNow: now,
                         ),
                         LazyDashboardRecentTransactionsCard(
                           colorScheme: Theme.of(context).colorScheme,

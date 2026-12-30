@@ -37,7 +37,7 @@ class _TestManagement extends SubscriptionManagementNotifier {
 
   @override
   Future<SubscriptionDetails?> build() async =>
-      SubscriptionDetails(subscription: subscription, invoices: const []);
+      SubscriptionDetails(subscription: subscription);
 }
 
 class _TestProducts extends SubscriptionProductsNotifier {
@@ -257,10 +257,6 @@ void main() {
     view.resetDevicePixelRatio();
   });
 
-  test('formats yearly Plus price as a monthly equivalent', () {
-    expect(formatPlusYearlyMonthlyEquivalent(79.99), r'$6.67');
-  });
-
   test('waits for the matching App Store completion marker', () async {
     var reads = 0;
     final completed = await waitForIapPurchaseCompletion(
@@ -380,7 +376,7 @@ void main() {
                 widget.image is AssetImage &&
                 (widget.image as AssetImage)
                     .assetName
-                    .endsWith('/paywall-plane.png'));
+                    .endsWith('/paywall-plane.webp'));
             final cue =
                 find.byKey(const ValueKey('plus-intro-scroll-to-reviews'));
             final reviewsArtwork = find.byWidgetPredicate((widget) =>
@@ -388,7 +384,7 @@ void main() {
                 widget.image is AssetImage &&
                 (widget.image as AssetImage)
                     .assetName
-                    .endsWith('/plus-review-couple.png'));
+                    .endsWith('/plus-review-couple.webp'));
 
             for (final height in [932.0, 1024.0]) {
               tester.view.physicalSize = Size(430, height);
@@ -504,7 +500,8 @@ void main() {
 
   testWidgets('the sheet says what the yearly plan charges on Android',
       (tester) async {
-    final market = deviceRegionalPricingMarket();
+    final market =
+        regionalPricingForCountry(resolveDeviceRegionalPricingCountry());
     final total = formatRegionalPrice(market, market.yearly);
     final perMonth =
         formatRegionalPrice(market, (market.yearly / 12).round());

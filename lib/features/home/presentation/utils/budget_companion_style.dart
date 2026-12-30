@@ -22,12 +22,12 @@ extension BudgetCompanionStyle on BudgetCompanionReaction {
   String get mascotAsset => switch (this) {
         BudgetCompanionReaction.happy ||
         BudgetCompanionReaction.planning =>
-          'lib/assets/mascots/cat-pecentage-0-50.png',
+          'lib/assets/mascots/cat-pecentage-0-50.webp',
         BudgetCompanionReaction.encouraging =>
-          'lib/assets/mascots/cat-pecentage-50-75.png',
+          'lib/assets/mascots/cat-pecentage-50-75.webp',
         BudgetCompanionReaction.concerned =>
-          'lib/assets/mascots/cat-pecentage-75-99.png',
+          'lib/assets/mascots/cat-pecentage-75-99.webp',
         BudgetCompanionReaction.overBudget =>
-          'lib/assets/mascots/cat-pecentage-overlimit.png',
+          'lib/assets/mascots/cat-pecentage-overlimit.webp',
       };
 }

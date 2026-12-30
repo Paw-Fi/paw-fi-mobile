@@ -2,37 +2,14 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
-import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/households/domain/entities/household_summary.dart';
-import 'package:moneko/features/households/domain/entities/expense_split.dart';
-import 'package:moneko/features/home/presentation/models/expense_entry.dart';
-import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
-import 'package:moneko/features/households/presentation/utils/member_spending_attribution.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/features/home/presentation/widgets/animated_amount_text.dart';
 
 class GroupFairnessMeter extends StatelessWidget {
   final HouseholdSummary summary;
-  final List<ExpenseEntry>?
-      transactions; // Kept for backward compatibility but unused
-  final DateTime? from; // Kept for backward compatibility but unused
-  final DateTime? to; // Kept for backward compatibility but unused
-  final String? currency;
-  final CurrencyRateTable? currencyRates;
-  final List<ExpenseSplitGroup>? splits;
-  final DateRangeFilter dateRange;
 
-  const GroupFairnessMeter({
-    super.key,
-    required this.summary,
-    this.transactions,
-    this.from,
-    this.to,
-    this.currency,
-    this.currencyRates,
-    this.splits,
-    required this.dateRange,
-  });
+  const GroupFairnessMeter({super.key, required this.summary});
 
   void _showExplanation(BuildContext context, ColorScheme colorScheme) {
     MonekoAlertDialog.show(
@@ -58,7 +35,7 @@ class GroupFairnessMeter extends StatelessWidget {
     //   - User A logs €100 expense, splits 50/50 with User B
     //   - Totals: A €50, B €50 (correct)
     // ═══════════════════════════════════════════════════════════════
-    final members = _resolveMemberContributions();
+    final members = summary.memberContributions;
 
     if (members.isEmpty) {
       return Container(
@@ -193,51 +170,5 @@ class GroupFairnessMeter extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-extension on GroupFairnessMeter {
-  List<MemberContribution> _resolveMemberContributions() {
-    final txs = transactions;
-    if (txs == null || from == null || to == null) {
-      return summary.memberContributions;
-    }
-
-    final totals = computeSplitAwareMemberSpendingTotals(
-      transactions: txs,
-      from: from!,
-      to: to!,
-      splits: splits ?? const <ExpenseSplitGroup>[],
-      selectedCurrency: currency,
-      currencyRates: currencyRates,
-    );
-
-    if (summary.memberContributions.isEmpty) {
-      return totals.totalSpentByUserCents.entries
-          .map(
-            (entry) => MemberContribution(
-              userId: entry.key,
-              totalSpentCents: entry.value,
-              transactionCount: totals.transactionCountByUser[entry.key] ?? 0,
-              splitCount: 0,
-              balanceCents: 0,
-            ),
-          )
-          .toList(growable: false);
-    }
-
-    return summary.memberContributions
-        .map(
-          (member) => MemberContribution(
-            userId: member.userId,
-            userEmail: member.userEmail,
-            userName: member.userName,
-            totalSpentCents: totals.totalSpentByUserCents[member.userId] ?? 0,
-            transactionCount: totals.transactionCountByUser[member.userId] ?? 0,
-            splitCount: member.splitCount,
-            balanceCents: member.balanceCents,
-          ),
-        )
-        .toList(growable: false);
   }
 }

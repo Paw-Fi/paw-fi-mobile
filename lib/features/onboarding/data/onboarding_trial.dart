@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'package:moneko/core/resources/lib/supabase.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/subscription/data/models/subscription.dart';
+import 'package:moneko/features/subscription/data/models/subscription_details.dart';
 import 'package:moneko/features/subscription/presentation/iap_restore_polling.dart';
 import 'package:moneko/features/subscription/presentation/providers/iap_controller_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
@@ -15,23 +16,13 @@ const _kSubscriptionRefreshTimeout = Duration(seconds: 10);
 const _kAppStoreRestoreTimeout = Duration(seconds: 16);
 const _kTrialGrantTimeout = Duration(seconds: 20);
 
-Future<bool?> _hasSubscriptionRow(String userId) async {
-  try {
-    final row = await supabase
-        .from('subscriptions')
-        .select('id')
-        .eq('user_id', userId)
-        .limit(1)
-        .maybeSingle();
-    return row != null;
-  } catch (error) {
-    return null;
-  }
-}
+/// Whether the account has a running plan, as `get-subscription` counts it.
+bool _hasRunningPlan(Subscription? subscription) =>
+    SubscriptionDetails(subscription: subscription).hasActiveSubscription;
 
 /// Finds an App Store purchase the server does not have as active yet, also one
 /// shared through Family Sharing. True once the server confirmed it.
-Future<bool> restoreAppStoreSubscriptionIfAvailable(
+Future<bool> _restoreAppStoreSubscription(
   ProviderContainer container,
   String userId,
 ) async {
@@ -54,21 +45,15 @@ Future<bool> restoreAppStoreSubscriptionIfAvailable(
       refreshSubscription: () async {
         if (!isSameAccount()) return;
         await container
-            .read(subscriptionManagementProvider.notifier)
-            .refresh()
-            .timeout(_kSubscriptionRefreshTimeout);
-        await container
             .read(subscriptionNotifierProvider.notifier)
             .refresh()
             .timeout(_kSubscriptionRefreshTimeout);
       },
       hasActiveSubscription: () =>
           isSameAccount() &&
-          (container
-                  .read(subscriptionManagementProvider)
-                  .knownDetails
-                  ?.hasActiveSubscription ??
-              false),
+          _hasRunningPlan(
+            container.read(subscriptionNotifierProvider).valueOrNull,
+          ),
       restoreError: () => isSameAccount()
           ? container.read(iapControllerProvider).valueOrNull?.lastError ?? ''
           : 'Signed out',
@@ -79,9 +64,11 @@ Future<bool> restoreAppStoreSubscriptionIfAvailable(
 }
 
 /// Enrols an account without any subscription record in the starting trial.
+/// True when the account has a record in the end, false when it has none or
+/// that is unknown.
 ///
-/// [shouldRestorePurchases] is for accounts that skip the page which prepares
-/// a new account: a purchase they already made comes before a trial.
+/// [shouldRestorePurchases] is for accounts that may have bought before: a
+/// purchase they already made comes before a trial.
 Future<bool> ensurePostAuthTrial(
   ProviderContainer container, {
   bool shouldRestorePurchases = false,
@@ -89,52 +76,43 @@ Future<bool> ensurePostAuthTrial(
   final userId = container.read(authProvider).uid;
   if (userId.isEmpty) return false;
 
+  // The account's record: AsyncData once the server answered, null in it when
+  // the account has none.
+  final record = container.listen(subscriptionNotifierProvider, (_, _) {});
+  Future<void> ask() => container
+      .read(subscriptionNotifierProvider.notifier)
+      .refresh()
+      .timeout(_kSubscriptionRefreshTimeout, onTimeout: () {});
+  bool isSameAccount() => container.read(authProvider).uid == userId;
+
   try {
-    await container
-        .read(subscriptionManagementProvider.notifier)
-        .refresh()
-        .timeout(_kSubscriptionRefreshTimeout, onTimeout: () {});
-    await container
-        .read(subscriptionNotifierProvider.notifier)
-        .refresh()
-        .timeout(_kSubscriptionRefreshTimeout, onTimeout: () {});
-
-    final subscriptionDetails = container
-        .read(subscriptionManagementProvider)
-        .knownDetails;
-    if (subscriptionDetails?.hasActiveSubscription ?? false) {
-      return true;
-    }
+    await ask();
+    if (_hasRunningPlan(record.read().valueOrNull)) return true;
     if (shouldRestorePurchases &&
-        await restoreAppStoreSubscriptionIfAvailable(container, userId)) {
+        await _restoreAppStoreSubscription(container, userId)) {
       return true;
     }
-    if (container.read(authProvider).uid != userId) return false;
+    final known = record.read();
+    if (!isSameAccount() || known is! AsyncData) return false;
+    if (known.value != null) return true;
 
-    final hasSubscription = await _hasSubscriptionRow(userId);
-    if (hasSubscription == true) return true;
-    if (hasSubscription == null) return false;
-
-    await container
-        .read(subscriptionManagementProvider.notifier)
-        .grantPaywallReturnTrial()
-        .timeout(_kTrialGrantTimeout);
-    await container
-        .read(subscriptionManagementProvider.notifier)
-        .refresh()
-        .timeout(_kSubscriptionRefreshTimeout);
-    await container
-        .read(subscriptionNotifierProvider.notifier)
-        .refresh()
-        .timeout(_kSubscriptionRefreshTimeout);
-
-    final granted = await _hasSubscriptionRow(userId) == true;
-    if (granted) {
-      final prefs = container.read(sharedPreferencesProvider);
-      await prefs.setBool(trialWelcomePendingKey(userId), true);
+    try {
+      await container
+          .read(subscriptionManagementProvider.notifier)
+          .grantPaywallReturnTrial()
+          .timeout(_kTrialGrantTimeout);
+    } catch (_) {
+      // It may have worked all the same: the record tells.
     }
-    return granted;
-  } catch (error) {
-    return await _hasSubscriptionRow(userId) == true;
+    await ask();
+    if (!isSameAccount() || record.read().valueOrNull == null) return false;
+    await container
+        .read(sharedPreferencesProvider)
+        .setBool(trialWelcomePendingKey(userId), true);
+    return true;
+  } catch (_) {
+    return false;
+  } finally {
+    record.close();
   }
 }

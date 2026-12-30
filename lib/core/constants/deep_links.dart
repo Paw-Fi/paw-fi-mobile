@@ -33,26 +33,7 @@ class DeepLinks {
   /// - moneko://payment?status=canceled
   static const String paymentCallback = '$appScheme://payment';
 
-  static const String plaidCallback = '$appScheme://plaid';
-
-  /// Public Moneko Plus pricing page.
-  static const String pricingPage = 'https://moneko.io/pricing';
-
   // ==================== WhatsApp Verification Deep Links ====================
-
-  /// WhatsApp verification callback URL
-  /// Format: moneko://verify-whatsapp?otp=123456
-  ///
-  /// Users receive this link via WhatsApp when they start verification.
-  /// The OTP parameter contains the 6-digit verification code.
-  static const String whatsappVerification = '$appScheme://verify-whatsapp';
-
-  /// Telegram verification callback URL
-  /// Format: moneko://verify-telegram?otp=123456
-  ///
-  /// Users receive this link via Telegram when they start verification.
-  /// The OTP parameter contains the 6-digit verification code.
-  static const String telegramVerification = '$appScheme://verify-telegram';
 
   static String? emailSenderVerificationToken(Uri uri) {
     if (uri.scheme != appScheme ||
@@ -87,34 +68,6 @@ class DeepLinks {
   }
 
   // ==================== Household Invitation Deep Links ====================
-
-  /// Household invitation callback URL
-  /// Format: moneko://households/join?token=abc123
-  ///
-  /// Users receive this link via web after accepting an invitation.
-  /// The token parameter is used to complete the invitation process.
-  static const String householdInvitation = '$appScheme://households/join';
-
-  /// Payment success callback with status parameter
-  static String paymentSuccess({String? sessionId}) {
-    final params = <String, String>{'status': 'success'};
-    if (sessionId != null) params['session_id'] = sessionId;
-    return Uri.parse(paymentCallback)
-        .replace(queryParameters: params)
-        .toString();
-  }
-
-  /// Payment failed callback with status and error parameters
-  static String paymentFailed(String error) {
-    return Uri.parse(paymentCallback).replace(
-        queryParameters: {'status': 'failed', 'error': error}).toString();
-  }
-
-  /// Payment canceled callback with status parameter
-  static String paymentCanceled() {
-    return Uri.parse(paymentCallback)
-        .replace(queryParameters: {'status': 'canceled'}).toString();
-  }
 
   // ==================== Helper Methods ====================
 
@@ -349,12 +302,6 @@ class DeepLinks {
   static bool isPlaidCallback(Uri uri) {
     return uri.scheme == appScheme && uri.host == 'plaid';
   }
-
-  /// Legacy OAuth callback (kept for backward compatibility)
-  /// Format: moneko://auth/callback
-  @Deprecated(
-      'Use oauthCallback instead. This is kept for backward compatibility.')
-  static const String legacyOAuthCallback = '$appScheme://auth/callback';
 
   /// Check if a URI is a legacy OAuth callback
   static bool isLegacyOAuthCallback(Uri uri) {

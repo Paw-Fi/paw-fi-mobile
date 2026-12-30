@@ -13,6 +13,7 @@ import 'package:moneko/shared/widgets/outlined_adaptive_button.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
+import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/shared/widgets/adaptive_color_picker.dart';
@@ -350,6 +351,7 @@ class _AvatarCustomizerScreenState
       'updated_at': DateTime.now().toIso8601String(),
     }).eq('id', user.id);
     if (!mounted) return;
+    ref.read(avatarUrlsProvider.notifier).remember({user.id: 'SKIPPED'});
     if (context.canPop()) {
       context.pop();
     } else {
@@ -416,9 +418,10 @@ class _AvatarCustomizerScreenState
       // timestamp. Same avatar content -> same URL -> CDN/device cache hit.
       final contentHash =
           sha256.convert(compressedBytes).toString().substring(0, 8);
+      final avatarUrl = '$publicUrl?v=$contentHash';
 
       await client.from('users').update({
-        'avatar_url': '$publicUrl?v=$contentHash',
+        'avatar_url': avatarUrl,
         'avatar_elements': _selected,
         'avatar_colors': _colors,
         'updated_at': DateTime.now().toIso8601String(),
@@ -428,7 +431,8 @@ class _AvatarCustomizerScreenState
         _uploadProgress = 100;
       });
 
-      // Invalidate the user profile provider to refresh avatar
+      // Shown at once wherever the user appears
+      ref.read(avatarUrlsProvider.notifier).remember({user.id: avatarUrl});
       ref.invalidate(userProfileProvider);
 
       if (!mounted) return;

@@ -145,7 +145,7 @@ class BankPaymentQuestionsNotifier
       shownOn: answer.shownOn,
     );
     if (changed.isNotEmpty) {
-      await ref.read(transactionEditProvider.notifier).showStored(changed);
+      ref.read(transactionEditProvider.notifier).showStored(changed);
     }
     final cached = await repository.readCached(userId);
     if (cached != null) state = AsyncData(cached);

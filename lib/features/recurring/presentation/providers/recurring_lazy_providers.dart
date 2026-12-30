@@ -206,6 +206,9 @@ class RecurringSeriesOptimisticNotifier
     return rollback(handle);
   }
 
+  /// Whether [mutationId] changed a series in this session.
+  bool shows(String mutationId) => _handlesByMutation.containsKey(mutationId);
+
   void commitMutation(String mutationId) {
     final handle = _handlesByMutation[mutationId];
     if (handle != null) commit(handle);
@@ -546,6 +549,9 @@ class RecurringOccurrenceOptimisticNotifier
       }
     }
   }
+
+  /// Whether [mutationId] changed a slot in this session.
+  bool shows(String mutationId) => _handlesByMutation.containsKey(mutationId);
 
   void commitMutation(String mutationId) {
     _handlesByMutation[mutationId]?.forEach(commit);

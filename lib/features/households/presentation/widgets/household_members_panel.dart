@@ -10,22 +10,17 @@ class HouseholdMembersPanel extends ConsumerWidget {
   const HouseholdMembersPanel({
     super.key,
     required this.householdId,
-    required this.householdName,
     this.onDone,
   });
 
   final String householdId;
-  final String householdName;
   final VoidCallback? onDone;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Column(
       children: [
-        HouseholdMembersSection(
-          householdId: householdId,
-          householdName: householdName,
-        ),
+        HouseholdMembersSection(householdId: householdId),
         if (onDone != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),

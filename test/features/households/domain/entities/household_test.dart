@@ -514,7 +514,7 @@ void main() {
   });
 
   group('HouseholdInvite - JSON Serialization', () {
-    test('reusable role and unlimited expiry survive round trip and copy', () {
+    test('reusable role and unlimited expiry survive round trip', () {
       final invite = HouseholdInvite.fromJson({
         'id': 'inv_1',
         'token': 'abc123',
@@ -527,7 +527,7 @@ void main() {
         'created_at': '2024-01-01T00:00:00.000Z',
         'updated_at': '2024-01-01T00:00:00.000Z',
       });
-      final copy = HouseholdInvite.fromJson(invite.copyWith().toJson());
+      final copy = HouseholdInvite.fromJson(invite.toJson());
       expect(copy.isReusable, true);
       expect(copy.invitedRole, HouseholdRole.member);
       expect(copy.expiresAt, null);

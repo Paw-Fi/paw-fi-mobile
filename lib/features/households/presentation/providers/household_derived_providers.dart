@@ -817,14 +817,9 @@ HouseholdSummary _buildHouseholdSummary({
     for (final g in splits) g.id: g,
   };
 
-  final balances = <String, int>{};
   final contributionByUser = <String, _MemberContributionBuilder>{};
-  final splitGroupsByUser = <String, Set<String>>{};
-  final categoryTotals = <String, _CategoryTotals>{};
-  final splitGroupIds = <String>{};
 
   int totalExpenseCents = 0;
-  int totalIncomeCents = 0;
   int transactionCount = 0;
 
   for (final e in expenses) {
@@ -833,23 +828,11 @@ HouseholdSummary _buildHouseholdSummary({
 
     transactionCount += 1;
 
-    final absoluteAmount = e.amountCents.abs();
-    if (e.countsTowardIncome) {
-      totalIncomeCents += absoluteAmount;
-      continue;
-    }
+    if (e.countsTowardIncome) continue;
     if (e.effectiveSpendingMultiplier == 0) continue;
-    final amount = absoluteAmount * e.effectiveSpendingMultiplier;
+    final amount = e.amountCents.abs() * e.effectiveSpendingMultiplier;
 
     totalExpenseCents += amount;
-
-    final category = (e.category ?? 'other').trim();
-    final catTotals = categoryTotals.putIfAbsent(
-      category,
-      () => _CategoryTotals(category: category),
-    );
-    catTotals.amountCents += amount;
-    catTotals.transactionCount += 1;
 
     final groupId = e.splitGroupId;
     final group = groupId != null ? splitById[groupId] : null;
@@ -859,18 +842,10 @@ HouseholdSummary _buildHouseholdSummary({
         group.splitLines!.isEmpty) {
       final owner = e.userId;
       if (owner != null && owner.isNotEmpty) {
-        _addContribution(
-          contributionByUser,
-          splitGroupsByUser,
-          owner,
-          amount,
-          groupId: groupId,
-        );
+        _addContribution(contributionByUser, owner, amount);
       }
       continue;
     }
-
-    splitGroupIds.add(group.id);
 
     for (final line in group.splitLines!) {
       final lineAmount = (line.amountCents ?? 0).abs();
@@ -878,40 +853,21 @@ HouseholdSummary _buildHouseholdSummary({
 
       _addContribution(
         contributionByUser,
-        splitGroupsByUser,
         line.userId,
         // A refund takes its parts off again, as it does from the total.
         lineAmount * e.effectiveSpendingMultiplier,
-        groupId: group.id,
       );
-
-      // Nobody owes anything for money that came in.
-      if (group.isIncome || line.isSettled) continue;
-      if (line.userId == group.payerUserId) continue;
-      balances[group.payerUserId] =
-          (balances[group.payerUserId] ?? 0) + lineAmount;
-      balances[line.userId] = (balances[line.userId] ?? 0) - lineAmount;
     }
   }
 
   final memberContributions = _buildMemberContributions(
     members: members,
     contributionByUser: contributionByUser,
-    splitGroupsByUser: splitGroupsByUser,
-    balances: balances,
   );
 
   final totals = Totals(
     totalExpensesCents: totalExpenseCents,
-    totalIncomeCents: totalIncomeCents,
-    netCents: totalIncomeCents - totalExpenseCents,
     transactionCount: transactionCount,
-    splitCount: splitGroupIds.length,
-  );
-
-  final breakdown = _buildCategoryBreakdown(
-    categoryTotals: categoryTotals,
-    totalExpenseCents: totalExpenseCents,
   );
 
   final budgetStatuses = _buildBudgetStatuses(
@@ -924,17 +880,10 @@ HouseholdSummary _buildHouseholdSummary({
   );
 
   return HouseholdSummary(
-    householdId: params.householdId,
     currency: currency,
-    period: DatePeriod(
-      startDate: rangeStart.toIso8601String(),
-      endDate: rangeEnd.toIso8601String(),
-    ),
     totals: totals,
     memberContributions: memberContributions,
-    categoryBreakdown: breakdown,
     budgets: budgetStatuses,
-    balances: balances,
   );
 }
 
@@ -954,42 +903,31 @@ bool _expenseInRange(ExpenseEntry expense, DateTime start, DateTime end) {
 
 void _addContribution(
   Map<String, _MemberContributionBuilder> target,
-  Map<String, Set<String>> splitGroupsByUser,
   String userId,
-  int amountCents, {
-  String? groupId,
-}) {
+  int amountCents,
+) {
   final builder = target.putIfAbsent(
     userId,
     () => _MemberContributionBuilder(userId: userId),
   );
   builder.totalSpentCents += amountCents;
   builder.transactionCount += 1;
-  if (groupId != null && groupId.isNotEmpty) {
-    final groups = splitGroupsByUser.putIfAbsent(userId, () => <String>{});
-    groups.add(groupId);
-  }
 }
 
 List<MemberContribution> _buildMemberContributions({
   required List<HouseholdMember> members,
   required Map<String, _MemberContributionBuilder> contributionByUser,
-  required Map<String, Set<String>> splitGroupsByUser,
-  required Map<String, int> balances,
 }) {
   final contributions = <MemberContribution>[];
 
   if (members.isNotEmpty) {
     for (final member in members) {
       final builder = contributionByUser[member.userId];
-      final splitCount = splitGroupsByUser[member.userId]?.length ?? 0;
       contributions.add(
         MemberContribution(
           userId: member.userId,
           totalSpentCents: builder?.totalSpentCents ?? 0,
           transactionCount: builder?.transactionCount ?? 0,
-          splitCount: splitCount,
-          balanceCents: balances[member.userId] ?? 0,
           userEmail: member.userEmail,
           userName: member.userName,
         ),
@@ -999,39 +937,16 @@ List<MemberContribution> _buildMemberContributions({
   }
 
   for (final entry in contributionByUser.values) {
-    final splitCount = splitGroupsByUser[entry.userId]?.length ?? 0;
     contributions.add(
       MemberContribution(
         userId: entry.userId,
         totalSpentCents: entry.totalSpentCents,
         transactionCount: entry.transactionCount,
-        splitCount: splitCount,
-        balanceCents: balances[entry.userId] ?? 0,
       ),
     );
   }
 
   return contributions;
-}
-
-List<CategoryBreakdown> _buildCategoryBreakdown({
-  required Map<String, _CategoryTotals> categoryTotals,
-  required int totalExpenseCents,
-}) {
-  final breakdown = categoryTotals.values.map((entry) {
-    final percentage = totalExpenseCents > 0
-        ? (entry.amountCents / totalExpenseCents) * 100
-        : 0.0;
-    return CategoryBreakdown(
-      category: entry.category,
-      amountCents: entry.amountCents,
-      percentage: percentage,
-      transactionCount: entry.transactionCount,
-    );
-  }).toList();
-
-  breakdown.sort((a, b) => b.amountCents.compareTo(a.amountCents));
-  return breakdown;
 }
 
 List<BudgetStatus> _buildBudgetStatuses({
@@ -1056,22 +971,13 @@ List<BudgetStatus> _buildBudgetStatuses({
     );
 
     final remainingCents = budget.amountCents - spentCents;
-    final percentageUsed =
-        budget.amountCents > 0 ? (spentCents / budget.amountCents) * 100 : 0.0;
 
     statuses.add(
       BudgetStatus(
-        budgetId: budget.id,
-        name: budget.name,
-        currency: budget.currency.toUpperCase(),
-        period: budget.period.toJson(),
         amountCents: budget.amountCents,
         spentCents: spentCents,
         remainingCents: remainingCents,
-        percentageUsed: percentageUsed,
         isOverBudget: spentCents > budget.amountCents,
-        isAtWarnThreshold: percentageUsed >= (budget.warnThreshold * 100.0),
-        isAtAlertThreshold: percentageUsed >= (budget.alertThreshold * 100.0),
       ),
     );
   }
@@ -1142,16 +1048,5 @@ class _MemberContributionBuilder {
   _MemberContributionBuilder({
     required this.userId,
   })  : totalSpentCents = 0,
-        transactionCount = 0;
-}
-
-class _CategoryTotals {
-  final String category;
-  int amountCents;
-  int transactionCount;
-
-  _CategoryTotals({
-    required this.category,
-  })  : amountCents = 0,
         transactionCount = 0;
 }

@@ -7,7 +7,6 @@ import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
-import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/utils/settlement_net_calculator.dart';
 import 'package:moneko/features/households/presentation/pages/settlement_history_page.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -22,7 +21,6 @@ import 'package:moneko/core/theme/moneko_text_scaling.dart';
 /// Settlement suggestions card with toggle for express netting mode
 class SettlementSuggestionsCard extends ConsumerStatefulWidget {
   final String householdId;
-  final List<ExpenseSplitGroup>? splits;
   final String? currency;
   final List<String>? selectedCurrencies;
   final List<HouseholdMember>? members;
@@ -31,7 +29,6 @@ class SettlementSuggestionsCard extends ConsumerStatefulWidget {
   const SettlementSuggestionsCard({
     super.key,
     required this.householdId,
-    this.splits,
     this.currency,
     this.selectedCurrencies,
     this.members,
@@ -68,8 +65,8 @@ class _SettlementSuggestionsCardState
   }
 
   bool _sameCurrencies(List<String>? left, List<String>? right) {
-    final normalizedLeft = _normalizeCurrencyFilters(left).toSet();
-    final normalizedRight = _normalizeCurrencyFilters(right).toSet();
+    final normalizedLeft = normalizeSettlementCurrencies(left).toSet();
+    final normalizedRight = normalizeSettlementCurrencies(right).toSet();
     return normalizedLeft.length == normalizedRight.length &&
         normalizedLeft.containsAll(normalizedRight);
   }
@@ -84,7 +81,7 @@ class _SettlementSuggestionsCardState
             'USD')
         .trim()
         .toUpperCase();
-    final selectedCurrencyFilters = _normalizeCurrencyFilters(
+    final selectedCurrencyFilters = normalizeSettlementCurrencies(
       widget.selectedCurrencies ??
           ref.watch(
             homeFilterProvider.select(
@@ -261,7 +258,6 @@ class _SettlementSuggestionsCardState
               householdId: widget.householdId,
               isExpress: true,
               amountHintCents: suggestion.amountCents,
-              splits: widget.splits,
               targetUserId:
                   isPayer ? suggestion.toUserId : suggestion.fromUserId,
               currency: suggestion.currency,
@@ -367,7 +363,6 @@ class _SettlementSuggestionsCardState
                                                       widget.householdId,
                                                   isExpress: true,
                                                   amountHintCents: youOweTotal,
-                                                  splits: widget.splits,
                                                   targetUserId: null,
                                                   currency: selectedCurrency,
                                                 )
@@ -407,7 +402,6 @@ class _SettlementSuggestionsCardState
                                               householdId: widget.householdId,
                                               isExpress: true,
                                               amountHintCents: youOweTotal,
-                                              splits: widget.splits,
                                               targetUserId: null,
                                               currency: selectedCurrency,
                                             )
@@ -683,7 +677,7 @@ class _SettlementSuggestionsCardState
   }
 }
 
-List<String> _normalizeCurrencyFilters(List<String>? currencies) {
+List<String> normalizeSettlementCurrencies(List<String>? currencies) {
   final normalized = (currencies ?? const <String>[])
       .map((currency) => currency.trim().toUpperCase())
       .where((currency) => currency.isNotEmpty)
@@ -1043,7 +1037,6 @@ Future<void> _openSettleUpSheet(
   required String householdId,
   required bool isExpress,
   int? amountHintCents,
-  List<ExpenseSplitGroup>? splits,
   String? targetUserId,
   String? currency,
   bool settleTheyOweYou = false,
@@ -1066,7 +1059,6 @@ Future<void> _openSettleUpSheet(
           specificMemberId: targetUserId,
           amount: amountHintCents != null ? (amountHintCents / 100.0) : null,
           isExpressNetting: isExpress,
-          splits: splits,
           currency: currency,
           settleTheyOweYou: settleTheyOweYou,
         ),

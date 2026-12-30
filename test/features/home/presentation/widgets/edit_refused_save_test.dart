@@ -393,20 +393,23 @@ void main() {
     );
   });
 
-  for (final (kind, splits, expected) in [
-    (
-      'uneven split',
-      {
-        'splitType': 'amount',
-        'memberSplits': [
-          {'userId': 'owner', 'amount': 20},
-          {'userId': 'partner', 'amount': 70},
-        ],
-      },
-      {'owner': 20, 'partner': 70, 'child': 0},
-    ),
+  for (final (kind, isIncome, splits, expected) in [
+    for (final isIncome in [false, true])
+      (
+        isIncome ? 'uneven split of an income' : 'uneven split',
+        isIncome,
+        {
+          'splitType': 'amount',
+          'memberSplits': [
+            {'userId': 'owner', 'amount': 20},
+            {'userId': 'partner', 'amount': 70},
+          ],
+        },
+        {'owner': 20, 'partner': 70, 'child': 0},
+      ),
     (
       'equal split of two of three members',
+      false,
       {
         'splitType': 'equal',
         'memberSplits': [
@@ -420,6 +423,7 @@ void main() {
     testWidgets('an $kind and its payer are kept', (tester) async {
       final db = await openEditor(
         tester,
+        isIncome: isIncome,
         body: {
           'householdId': _space,
           'isPortfolio': false,
@@ -427,7 +431,12 @@ void main() {
           'customSplits': splits,
         },
       );
-      final sent = (await save(tester, db))['requestBody'] as Map;
+      final payload = await save(tester, db);
+      expect(
+        payload['functionName'],
+        isIncome ? 'save-income' : 'save-expense',
+      );
+      final sent = payload['requestBody'] as Map;
       expect(sent['householdId'], _space);
       expect(sent['payerUserId'], 'partner');
       final saved = sent['customSplits'] as Map;

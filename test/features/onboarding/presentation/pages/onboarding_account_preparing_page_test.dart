@@ -22,7 +22,7 @@ import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.d
 import 'package:moneko/features/onboarding/presentation/pages/onboarding_account_preparing_page.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
-import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
+import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
 class _TestAuth extends Auth {
@@ -34,14 +34,14 @@ class _TestAuth extends Auth {
   AppUser build() => _user;
 }
 
-class _WaitingManagement extends SubscriptionManagementNotifier {
-  _WaitingManagement(this._refreshed, [this._details]);
+class _WaitingPlan extends SubscriptionNotifier {
+  _WaitingPlan(this._refreshed, [this._subscription]);
 
   final Future<void> _refreshed;
-  final SubscriptionDetails? _details;
+  final Subscription? _subscription;
 
   @override
-  Future<SubscriptionDetails?> build() async => _details;
+  Future<Subscription?> build() async => _subscription;
 
   @override
   Future<void> refresh() => _refreshed;
@@ -182,8 +182,8 @@ void main() {
                 const AppUser(uid: 'u1', email: 'u1@example.com'),
               )),
           // What follows needs a subscription; it waits here.
-          subscriptionManagementProvider
-              .overrideWith(() => _WaitingManagement(subscription.future)),
+          subscriptionNotifierProvider
+              .overrideWith(() => _WaitingPlan(subscription.future)),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -292,20 +292,16 @@ void main() {
           authProvider.overrideWith(() => _TestAuth(
                 const AppUser(uid: 'u1', email: 'u1@example.com'),
               )),
-          subscriptionManagementProvider.overrideWith(() => _WaitingManagement(
+          subscriptionNotifierProvider.overrideWith(() => _WaitingPlan(
                 Future.value(),
-                SubscriptionDetails(
-                  subscription: Subscription(
-                    id: 'sub',
-                    userId: 'u1',
-                    provider: provider,
-                    plan: 'plus',
-                    status: 'active',
-                    currentPeriodEnd:
-                        DateTime.now().add(const Duration(days: 30)),
-                    createdAt: DateTime.now(),
-                  ),
-                  invoices: const [],
+                Subscription(
+                  id: 'sub',
+                  userId: 'u1',
+                  provider: provider,
+                  plan: 'plus',
+                  status: 'active',
+                  currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
+                  createdAt: DateTime.now(),
                 ),
               )),
         ],
@@ -438,7 +434,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       ),
     );
 
@@ -464,7 +459,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       ),
     );
 
@@ -491,7 +485,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       ),
     );
 

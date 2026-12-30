@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/features/profile/data/financial_reset.dart';
 import 'package:moneko/features/profile/presentation/providers/financial_reset_provider.dart';

@@ -3,9 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
@@ -15,7 +12,6 @@ import 'package:moneko/features/households/domain/repositories/household_reposit
 import 'package:moneko/features/auth/domain/app_user.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
 
-import 'package:moneko/core/monitoring/performance_monitor.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/utils/settlement_net_calculator.dart';
@@ -306,6 +302,16 @@ void main() {
             .single
             .id,
         'cached');
+    // Another account on the same phone sees nothing of it.
+    final other = ProviderContainer(overrides: [
+      authProvider.overrideWith(() => _TestAuth('other-user')),
+      householdRepositoryProvider.overrideWith((ref) => _NoNetworkRepository()),
+      networkReachabilityProvider.overrideWith((ref) => Stream.value(false)),
+      householdDeletedExpenseIdsProvider.overrideWith((ref, id) async => {}),
+    ]);
+    addTearDown(other.dispose);
+    await other.read(networkReachabilityProvider.future);
+    expect(await other.read(householdSplitsProvider(params).future), isEmpty);
     await clearHouseholdTransactionPersistentCacheForHousehold(_householdId);
     final prefs = await SharedPreferences.getInstance();
     expect(
@@ -462,7 +468,7 @@ void main() {
       expectLater(first.timeout(const Duration(seconds: 1)), throwsStateError),
       expectLater(second.timeout(const Duration(seconds: 1)), throwsStateError),
     ]);
-    deduplicator.invalidate('read');
+    deduplicator.invalidateByPrefix('read');
     pending.completeError(StateError('failed'));
     await assertions;
     expect(await deduplicator.deduplicate('read', () async => 42), 42);
@@ -489,7 +495,6 @@ void main() {
   });
 
   setUp(() {
-    PerformanceMonitor.reset();
     CacheInvalidator().invalidateAll();
   });
 
@@ -512,141 +517,6 @@ void main() {
     expect(disposed, isFalse);
     pending.complete([_expense('loaded')]);
     expect((await result).single.id, 'loaded');
-  });
-
-  test('recognizes only missing recurring occurrence columns for fallback', () {
-    expect(
-      isMissingRecurringOccurrenceColumnError(
-        const PostgrestException(
-          message: 'column expenses.scheduled_occurrence_date does not exist',
-          code: '42703',
-        ),
-      ),
-      isTrue,
-    );
-    expect(
-      isMissingRecurringOccurrenceColumnError(
-        const PostgrestException(
-          message: 'column expenses.category does not exist',
-          code: '42703',
-        ),
-      ),
-      isFalse,
-    );
-  });
-
-  test('a missing merchant relationship still returns household expenses',
-      () async {
-    final requests = <String>[];
-    final client = SupabaseClient(
-      'https://example.test',
-      'test-anon',
-      httpClient: MockClient((request) async {
-        final selection = request.url.queryParameters['select']!;
-        requests.add(selection);
-        expect(request.url.queryParameters['household_id'], 'eq.$_householdId');
-        const headers = {'content-type': 'application/json'};
-        if (selection.contains('merchants(')) {
-          return http.Response(
-            jsonEncode({
-              'code': 'PGRST200',
-              'message': "Could not find a relationship between 'expenses' "
-                  "and 'merchants' in the schema cache",
-            }),
-            400,
-            headers: headers,
-            request: request,
-          );
-        }
-        return http.Response(
-          jsonEncode([
-            {
-              ..._expense('posted-expense').toJson(),
-              'merchant_id': 'canonical-merchant',
-              'merchant_structured_name': 'Local Café',
-              'scheduled_occurrence_date': '2024-01-01',
-            },
-          ]),
-          200,
-          headers: headers,
-          request: request,
-        );
-      }),
-    );
-    addTearDown(client.dispose);
-
-    final result = await fetchHouseholdExpensesWithCompatibility(
-      fetchExpenses: (selectFields) => client
-          .from('expenses')
-          .select(selectFields)
-          .eq('household_id', _householdId),
-      ownsRead: () => true,
-    );
-
-    expect(requests, hasLength(2));
-    expect(requests.last, contains('scheduled_occurrence_date'));
-    expect(result.includesMerchantMetadata, isFalse);
-    final row = ExpenseEntry.fromJson(result.rows.single);
-    expect(row.id, 'posted-expense');
-    expect(row.merchantId, 'canonical-merchant');
-    expect(row.merchantStructuredName, 'Local Café');
-    expect(row.scheduledOccurrenceDate, DateTime(2024));
-  });
-
-  for (final recurringErrorFirst in [true, false]) {
-    final first = recurringErrorFirst ? 'occurrence column' : 'merchant join';
-    test('supports both missing fields when the $first fails first', () async {
-      const merchantError = PostgrestException(
-        message: "Could not find a relationship between 'expenses' "
-            "and 'merchants' in the schema cache",
-        code: 'PGRST200',
-      );
-      const occurrenceError = PostgrestException(
-        message: 'column expenses.scheduled_occurrence_date does not exist',
-        code: '42703',
-      );
-      final errors = recurringErrorFirst
-          ? [occurrenceError, merchantError]
-          : [merchantError, occurrenceError];
-      final requests = <String>[];
-      final result = await fetchHouseholdExpensesWithCompatibility(
-        fetchExpenses: (selectFields) async {
-          requests.add(selectFields);
-          if (errors.isNotEmpty) throw errors.removeAt(0);
-          return [_expense('posted-expense').toJson()];
-        },
-        ownsRead: () => true,
-      );
-
-      expect(requests, hasLength(3));
-      expect(requests[1].contains('merchants('), recurringErrorFirst);
-      expect(requests[1].contains('scheduled_occurrence_date'),
-          !recurringErrorFirst);
-      expect(requests.last, isNot(contains('merchants(')));
-      expect(requests.last, isNot(contains('scheduled_occurrence_date')));
-      expect(result.rows.single['id'], 'posted-expense');
-    });
-  }
-
-  test('an unrelated relationship error preserves the original failure',
-      () async {
-    const error = PostgrestException(
-      message: "Could not find a relationship between 'expenses' "
-          "and 'receipts' in the schema cache",
-      code: 'PGRST200',
-    );
-    var requests = 0;
-    await expectLater(
-      fetchHouseholdExpensesWithCompatibility(
-        fetchExpenses: (_) async {
-          requests++;
-          throw error;
-        },
-        ownsRead: () => true,
-      ),
-      throwsA(same(error)),
-    );
-    expect(requests, 1);
   });
 
   test(

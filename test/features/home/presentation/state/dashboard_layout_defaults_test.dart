@@ -6,7 +6,6 @@ import 'package:moneko/features/home/presentation/widgets/customizable_dashboard
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_repository.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 List<DashboardWidgetConfig> _layout(List<DashboardWidgetType> types) => types
     .asMap()
@@ -47,36 +46,26 @@ List<DashboardWidgetConfig> _legacyHousehold({bool originalOrder = false}) =>
     ]);
 
 class _MemoryDashboardRepository extends DashboardRepository {
-  _MemoryDashboardRepository(SharedPreferences prefs, SupabaseClient client,
-      {this.personal, this.household})
-      : super(prefs, client);
+  _MemoryDashboardRepository(super.prefs, {this.personal, this.household});
 
   List<DashboardWidgetConfig>? personal;
   List<DashboardWidgetConfig>? household;
   int writes = 0;
 
   @override
-  Future<List<DashboardWidgetConfig>?> loadPersonalLayout(
-          String userId) async =>
-      personal;
+  Future<List<DashboardWidgetConfig>?> loadLayout(String id,
+          {required bool isHousehold}) async =>
+      isHousehold ? household : personal;
 
   @override
-  Future<List<DashboardWidgetConfig>?> loadHouseholdLayout(
-          String householdId) async =>
-      household;
-
-  @override
-  Future<void> savePersonalLayout(
-      String userId, List<DashboardWidgetConfig> configs) async {
+  Future<void> saveLayout(String id, List<DashboardWidgetConfig> configs,
+      {required bool isHousehold}) async {
     writes++;
-    personal = List.of(configs);
-  }
-
-  @override
-  Future<void> saveHouseholdLayout(
-      String householdId, List<DashboardWidgetConfig> configs) async {
-    writes++;
-    household = List.of(configs);
+    if (isHousehold) {
+      household = List.of(configs);
+    } else {
+      personal = List.of(configs);
+    }
   }
 }
 
@@ -221,9 +210,7 @@ void main() {
         () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      final client = SupabaseClient('https://example.supabase.co', 'test-key');
-      addTearDown(client.dispose);
-      final repository = _MemoryDashboardRepository(prefs, client,
+      final repository = _MemoryDashboardRepository(prefs,
           personal: _legacyPersonal(), household: _legacyHousehold());
       final container = ProviderContainer(overrides: [
         dashboardRepositoryProvider.overrideWithValue(repository),
@@ -242,8 +229,8 @@ void main() {
               .viewMode,
           DashboardWidgetViewMode.full);
       expect(repository.writes, 1);
-      expect(repository.isPersonalLayoutCustomized('user-1'), isFalse);
-      expect(repository.isHouseholdLayoutCustomized('space-1'), isFalse);
+      expect(repository.isLayoutCustomized('user-1', isHousehold: false), isFalse);
+      expect(repository.isLayoutCustomized('space-1', isHousehold: true), isFalse);
 
       if (isHousehold) {
         container
@@ -266,11 +253,11 @@ void main() {
           DashboardWidgetViewMode.wide);
       expect(
           isHousehold
-              ? repository.isHouseholdLayoutCustomized('space-1')
-              : repository.isPersonalLayoutCustomized('user-1'),
+              ? repository.isLayoutCustomized('space-1', isHousehold: true)
+              : repository.isLayoutCustomized('user-1', isHousehold: false),
           isTrue);
-      expect(repository.isPersonalLayoutCustomized('other-user'), isFalse);
-      expect(repository.isHouseholdLayoutCustomized('other-space'), isFalse);
+      expect(repository.isLayoutCustomized('other-user', isHousehold: false), isFalse);
+      expect(repository.isLayoutCustomized('other-space', isHousehold: true), isFalse);
 
       final restarted = ProviderContainer(overrides: [
         dashboardRepositoryProvider.overrideWithValue(repository),

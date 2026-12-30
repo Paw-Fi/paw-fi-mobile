@@ -32,7 +32,6 @@ class _MonthlyReportAdviceCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _MonthlyReportEyebrow(
-            colorScheme: colorScheme,
             label: label,
             accent: accent,
             icon: icon,
@@ -237,7 +236,6 @@ class _MonthlyReportMerchantShareChart extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _MonthlyReportEyebrow(
-            colorScheme: colorScheme,
             label: context.l10n.concentration,
             accent: colorScheme.info,
             icon: Icons.receipt_long_rounded,
@@ -337,7 +335,7 @@ class _MonthlyReportMerchantLegendItem extends StatelessWidget {
         Flexible(
           child: Text(
             context.l10n.percentOfSpending(
-              _detailPercent(merchant.spendingShare),
+              _formatPercent(merchant.spendingShare),
               formatCurrency(merchant.amount, currencyCode),
             ),
             style: TextStyle(

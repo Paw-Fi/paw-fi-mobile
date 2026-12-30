@@ -389,40 +389,6 @@ void main() {
     });
   });
 
-  group('DeepLinkService - Payment URL Generation', () {
-    test('generates valid payment success URL', () {
-      final url = DeepLinks.paymentSuccess();
-      final uri = Uri.parse(url);
-
-      expect(uri.scheme, 'moneko');
-      expect(uri.host, 'payment');
-      expect(uri.queryParameters['status'], 'success');
-    });
-
-    test('generates payment success URL with session ID', () {
-      final url = DeepLinks.paymentSuccess(sessionId: 'sess_123');
-      final uri = Uri.parse(url);
-
-      expect(uri.queryParameters['status'], 'success');
-      expect(uri.queryParameters['session_id'], 'sess_123');
-    });
-
-    test('generates valid payment failed URL', () {
-      final url = DeepLinks.paymentFailed('Card declined');
-      final uri = Uri.parse(url);
-
-      expect(uri.queryParameters['status'], 'failed');
-      expect(uri.queryParameters['error'], 'Card declined');
-    });
-
-    test('generates valid payment canceled URL', () {
-      final url = DeepLinks.paymentCanceled();
-      final uri = Uri.parse(url);
-
-      expect(uri.queryParameters['status'], 'canceled');
-    });
-  });
-
   group('DeepLinkService - Complex Scenarios', () {
     test('handles household invitation with long token', () {
       final longToken = 'a' * 100;
@@ -440,9 +406,10 @@ void main() {
 
     test('handles payment callback with URL-encoded error', () {
       const error = 'Payment failed: Insufficient funds';
-      final url = DeepLinks.paymentFailed(error);
-      final uri = Uri.parse(url);
+      final uri = Uri.parse(
+          'moneko://payment?status=failed&error=Payment+failed%3A+Insufficient+funds');
 
+      expect(DeepLinks.isPaymentCallback(uri), true);
       expect(uri.queryParameters['error'], error);
     });
 

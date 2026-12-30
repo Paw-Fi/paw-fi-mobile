@@ -134,7 +134,7 @@ class PocketsAiBudgetIntroSheet extends HookConsumerWidget {
             ],
             Center(
               child: Image.asset(
-                'lib/assets/gifs/moneko-celebrate.gif',
+                'lib/assets/gifs/moneko-celebrate.webp',
                 height: 120,
                 fit: BoxFit.contain,
               ),

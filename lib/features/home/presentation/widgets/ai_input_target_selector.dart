@@ -24,6 +24,7 @@ import 'package:moneko/features/pockets/presentation/constants/pocket_style_cons
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
+import 'package:moneko/features/profile/presentation/user_label.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/shared/widgets/moneko_avatar.dart';
@@ -184,9 +185,10 @@ String aiInputSpaceLabel(
     accountType: space.accountType,
     selectedHouseholdId: space.householdId,
     households: households,
-    personalLabel: resolveAiPersonalSpaceLabel(
+    personalLabel: userLabel(
       user,
       profileFullName: profileFullName,
+      shortenEmail: true,
     ),
   );
 }
@@ -430,9 +432,10 @@ class AiInputSpacePicker extends ConsumerWidget {
         ? const <Household>[]
         : ref.watch(userHouseholdsProvider(user.uid)).valueOrNull ??
               const <Household>[];
-    final personalName = resolveAiPersonalSpaceLabel(
+    final personalName = userLabel(
       user,
       profileFullName: profile?.fullName,
+      shortenEmail: true,
     );
     final options = buildAiInputSpaceOptions(
       context,

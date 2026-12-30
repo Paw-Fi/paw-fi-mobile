@@ -11,12 +11,6 @@ class VersionService {
     return packageInfo.version;
   }
 
-  /// Get current build number
-  Future<String> getCurrentBuildNumber() async {
-    final packageInfo = await PackageInfo.fromPlatform();
-    return packageInfo.buildNumber;
-  }
-
   /// Fetch version config from Supabase
   Future<AppVersionConfig?> getVersionConfig() async {
     try {
@@ -78,16 +72,5 @@ class VersionService {
 
     return comparison <
         0; // Current version is older than latest (which is now properly enforced if forceUpdate is true)
-  }
-
-  /// Check if newer version is available (optional update)
-  Future<bool> isNewerVersionAvailable() async {
-    final config = await getVersionConfig();
-    if (config == null) return false;
-
-    final currentVersion = await getCurrentVersion();
-    final comparison = compareVersions(currentVersion, config.latestVersion);
-
-    return comparison < 0; // Current version is older than latest
   }
 }

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/foundation.dart'
@@ -33,7 +32,6 @@ import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_profile.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
-import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -41,7 +39,6 @@ import 'package:moneko/shared/widgets/animated_pulsing_icon.dart';
 import 'package:moneko/shared/widgets/preparation_loading_view.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/shimmering_text.dart';
-import 'package:moneko/shared/widgets/trial_welcome_dialog.dart';
 import 'dart:io';
 
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
@@ -50,10 +47,7 @@ const _kCreatedHouseholdPrefix = 'onboarding_created_household:';
 const _kCreatedInvitePrefix = 'onboarding_created_invite:';
 const _kBudgetSyncFailurePrefix = 'onboarding_budget_sync_failures:';
 const _kCurrencySyncTimeout = Duration(seconds: 8);
-const _kPaywallReturnTrialGrantedPrefix = 'paywall_return_trial:';
-const _kSubscriptionRefreshTimeout = Duration(seconds: 10);
 const _kTrialGrantTimeout = Duration(seconds: 20);
-const _kPostGrantRefreshTimeout = Duration(seconds: 8);
 const _kTrialGrantProgressUpdateInterval = Duration(milliseconds: 750);
 const _kTrialGrantProgressStart = 0.1;
 const _kTrialGrantProgressCap = 0.6;
@@ -130,7 +124,6 @@ class _ExistingAccountState {
     required this.hasBudgetAmounts,
     required this.hasBudgetEnvelopes,
     required this.hasHouseholdMembership,
-    required this.hasSubscriptionData,
     required this.hasWallet,
   }) : isRead = true;
 
@@ -139,7 +132,6 @@ class _ExistingAccountState {
         hasBudgetAmounts = true,
         hasBudgetEnvelopes = true,
         hasHouseholdMembership = true,
-        hasSubscriptionData = false,
         hasWallet = false,
         isRead = false;
 
@@ -147,7 +139,6 @@ class _ExistingAccountState {
   final bool hasBudgetAmounts;
   final bool hasBudgetEnvelopes;
   final bool hasHouseholdMembership;
-  final bool hasSubscriptionData;
 
   /// One the user made; it counts as data like in the account check.
   final bool hasWallet;
@@ -163,11 +154,6 @@ class _ExistingAccountState {
         hasBudgetEnvelopes: hasBudgetEnvelopes,
         hasHouseholdMembership: hasHouseholdMembership,
       );
-
-  bool get hasBudgetData => hasBudgetAmounts || hasBudgetEnvelopes;
-
-  bool get isExternalSubscriptionNewUser =>
-      hasSubscriptionData && !hasMeaningfulData && !hasBudgetData;
 }
 
 class OnboardingAccountPreparingPage extends HookConsumerWidget {
@@ -189,7 +175,6 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
     final completionCopy =
         useState<OnboardingSubscriptionCompletionCopy?>(null);
     final didStart = useState(false);
-    final isGrantingOnboardingTrial = useRef(false);
     final initialDraft = useMemoized(
       () => ref.read(onboardingPreauthDraftStoreProvider).load(),
     );
@@ -301,12 +286,6 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
               .limit(1)
               .maybeSingle(),
           supabase
-              .from('subscriptions')
-              .select('id')
-              .eq('user_id', userId)
-              .limit(1)
-              .maybeSingle(),
-          supabase
               .from('accounts')
               .select('id')
               .eq('user_id', userId)
@@ -320,8 +299,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
           hasBudgetAmounts: checks[1] != null,
           hasBudgetEnvelopes: checks[2] != null,
           hasHouseholdMembership: checks[3] != null,
-          hasSubscriptionData: checks[4] != null,
-          hasWallet: checks[5] != null,
+          hasWallet: checks[4] != null,
         );
       } catch (_) {
         return const _ExistingAccountState.safeFallback();
@@ -439,147 +417,6 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
       );
     }
 
-    String paywallReturnTrialGrantedKey(String userId) =>
-        '$_kPaywallReturnTrialGrantedPrefix$userId:granted';
-
-    Future<bool?> hasSubscriptionRow(String userId) async {
-      try {
-        final row = await supabase
-            .from('subscriptions')
-            .select('id')
-            .eq('user_id', userId)
-            .limit(1)
-            .maybeSingle();
-        return row != null;
-      } catch (error) {
-        return null;
-      }
-    }
-
-    Future<bool> ensureOnboardingSubscription({
-      required String userId,
-      required _ExistingAccountState existingState,
-      required void Function({
-        double? progressValue,
-        String? label,
-        bool? done,
-      }) setProgressState,
-    }) async {
-      if (!context.mounted || isGrantingOnboardingTrial.value) return false;
-
-      final prefs = ref.read(sharedPreferencesProvider);
-      final alreadyGrantedLocally =
-          prefs.getBool(paywallReturnTrialGrantedKey(userId)) ?? false;
-
-      await restoreAppStoreSubscriptionIfAvailable(
-        ProviderScope.containerOf(context, listen: false),
-        userId,
-      );
-      if (!context.mounted) return false;
-
-      await ref
-          .read(subscriptionManagementProvider.notifier)
-          .refresh()
-          .timeout(_kSubscriptionRefreshTimeout, onTimeout: () {});
-      if (!context.mounted) return false;
-      await ref
-          .read(subscriptionNotifierProvider.notifier)
-          .refresh()
-          .timeout(_kSubscriptionRefreshTimeout, onTimeout: () {});
-      if (!context.mounted) return false;
-
-      final subscriptionDetails =
-          ref.read(subscriptionManagementProvider).knownDetails;
-      final hasActiveSubscription =
-          subscriptionDetails?.hasActiveSubscription ?? false;
-      if (hasActiveSubscription) {
-        return true;
-      }
-
-      final hasSubscriptionNow = await hasSubscriptionRow(userId);
-      if (!context.mounted) return false;
-      if (hasSubscriptionNow == null) {
-        return false;
-      }
-      if (hasSubscriptionNow || existingState.hasSubscriptionData) {
-        return true;
-      }
-
-      if (alreadyGrantedLocally) {
-        await prefs.remove(paywallReturnTrialGrantedKey(userId));
-      }
-      if (!context.mounted) return false;
-
-      final subscriptionManagement =
-          ref.read(subscriptionManagementProvider.notifier);
-
-      isGrantingOnboardingTrial.value = true;
-      try {
-        setProgressState(
-          progressValue: _kTrialGrantProgressStart,
-          label: l10n
-              .onboardingPreparingProgressInitial, // Use general word instead of activating free trial text
-        );
-
-        await subscriptionManagement
-            .grantPaywallReturnTrial()
-            .timeout(_kTrialGrantTimeout);
-
-        try {
-          if (context.mounted) {
-            await subscriptionManagement
-                .refresh()
-                .timeout(_kPostGrantRefreshTimeout);
-          }
-          if (context.mounted) {
-            await ref
-                .read(subscriptionNotifierProvider.notifier)
-                .refresh()
-                .timeout(_kPostGrantRefreshTimeout);
-          }
-        } catch (refreshError) {}
-
-        final hasGrantedSubscription = await hasSubscriptionRow(userId);
-        if (hasGrantedSubscription != true) {
-          throw Exception(
-              'Free trial activation did not create a subscription row');
-        }
-
-        await prefs.setBool(paywallReturnTrialGrantedKey(userId), true);
-        await prefs.setBool(trialWelcomePendingKey(userId), true);
-        return true;
-      } on TimeoutException catch (error, stackTrace) {
-        appLog(
-          'Onboarding trial activation timed out',
-          name: 'OnboardingPreparing',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      } catch (error, stackTrace) {
-        appLog(
-          'Onboarding trial activation failed',
-          name: 'OnboardingPreparing',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        final message = error.toString().toLowerCase();
-        if (message.contains('already granted') ||
-            message.contains('already has active subscription access')) {
-          final hasGrantedSubscription = await hasSubscriptionRow(userId);
-          if (hasGrantedSubscription == true) {
-            await prefs.setBool(paywallReturnTrialGrantedKey(userId), true);
-            await prefs.setBool(trialWelcomePendingKey(userId), true);
-            return true;
-          }
-        }
-
-        return false;
-      } finally {
-        isGrantingOnboardingTrial.value = false;
-      }
-      return false;
-    }
-
     Future<void> runSync() async {
       if (didStart.value || isDone.value) return;
       didStart.value = true;
@@ -638,13 +475,14 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
         didStart.value = false;
       }
 
+      final existingStateRead = loadExistingAccountState(user.uid);
       late final _ExistingAccountState existingState;
       late final bool hasRequiredSubscription;
       try {
-        existingState = await loadExistingAccountState(user.uid);
-        if (!context.mounted) return;
         if (isNewPlan && draft.planChoice.isEmpty) {
-          if (!existingState.isRead) {
+          final account = await existingStateRead;
+          if (!context.mounted) return;
+          if (!account.isRead) {
             // Nothing is decided about an account that could not be read.
             failToRetry('account_read_failed');
             return;
@@ -653,7 +491,7 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
             context,
             derivePreauthBudgetProfile(draft),
           );
-          if (!existingState.isEmpty ||
+          if (!account.isEmpty ||
               plan.hasBlockingError ||
               draft.selectedCurrency.isEmpty) {
             // Only a new account's own plan is saved by itself. Any other is
@@ -666,11 +504,11 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
           await store.save(draft);
           if (!context.mounted) return;
         }
-        hasRequiredSubscription = await ensureOnboardingSubscription(
-          userId: user.uid,
-          existingState: existingState,
-          setProgressState: setProgressState,
+        hasRequiredSubscription = await ensurePostAuthTrial(
+          ProviderScope.containerOf(context, listen: false),
+          shouldRestorePurchases: true,
         );
+        existingState = await existingStateRead;
       } finally {
         subscriptionPreparationTimer.cancel();
       }
@@ -703,11 +541,10 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
         progressValue: 0.55,
       );
 
-      await applyCurrencyDefaults(
+      final currencyDefaults = applyCurrencyDefaults(
         fallbackUserId: user.uid,
         draft: draft,
       );
-      if (!context.mounted) return;
 
       // If user selected a shared space in pre-auth onboarding,
       // create the shared space and optional invite now that auth exists.
@@ -952,27 +789,16 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
         }
         await store.markSyncedForUser(user.uid, preparedDraft);
         await prefs.remove(budgetSyncFailureKey);
-        await prefs.setString(
-          'onboarding_profile:${user.uid}',
-          jsonEncode(
-            {
-              'monthlyBudget': preparedDraft.monthlyBudget,
-              'wantsSharedSpace': draft.wantsSharedSpace,
-              'spaceName': draft.spaceName,
-              'spaceImageUrl': draft.spaceImageUrl,
-              'inviteEmail': draft.inviteEmail,
-              'inviteMessage': draft.inviteMessage,
-              'inviteExpiresInDays': draft.inviteExpiresInDays,
-              'wantsStarterPockets': draft.wantsStarterPockets,
-            },
-          ),
-        );
       } catch (_) {}
       if (!context.mounted) return;
 
+      await currencyDefaults;
+      if (!context.mounted) return;
       final doneCopy = onboardingCompletionCopyForSubscription(
         l10n: context.l10n,
-        details: ref.read(subscriptionManagementProvider).knownDetails,
+        details: SubscriptionDetails(
+          subscription: ref.read(subscriptionNotifierProvider).valueOrNull,
+        ),
       );
       completionCopy.value = doneCopy;
       if (shouldApplyStarterSync) {
@@ -1004,9 +830,9 @@ class OnboardingAccountPreparingPage extends HookConsumerWidget {
       context.go(onboardingPostLocation);
     }
 
-    // Only a restored subscription is worth a stop.
-    final subscription =
-        ref.read(subscriptionManagementProvider).knownDetails?.subscription;
+    // Only a restored subscription is worth a stop. Watched, because what the
+    // server said is forgotten once nobody does.
+    final subscription = ref.watch(subscriptionNotifierProvider).valueOrNull;
     final hasNews = isDone.value &&
         (subscription?.isSubscribed ?? false) &&
         (subscription?.provider == 'app_store' ||
@@ -1199,7 +1025,6 @@ class _PreparingIllustration extends StatelessWidget {
               AnimatedPulsingIcon(
                 color: colorScheme.primary,
                 containerSize: 96,
-                iconSize: 32,
               )
             else
               Icon(

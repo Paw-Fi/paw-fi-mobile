@@ -1,5 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart' show Ref;
+import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -21,10 +22,6 @@ enum SubscriptionGateStatus {
 extension SubscriptionGateStatusX on SubscriptionGateStatus {
   bool get isLoading => this == SubscriptionGateStatus.loading;
   bool get requiresPaywall => this == SubscriptionGateStatus.inactive;
-  bool get allowsAppAccess =>
-      this == SubscriptionGateStatus.active ||
-      this == SubscriptionGateStatus.graceActive ||
-      this == SubscriptionGateStatus.unknown;
 }
 
 @riverpod
@@ -34,7 +31,10 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
     final user = ref.watch(authProvider);
     if (user.isEmpty) return null;
 
-    return _fetchSubscription(user.uid);
+    final start = await runningStartOf(ref, user.uid);
+    return start == null
+        ? _fetchSubscription(user.uid)
+        : _remember(user.uid, start.subscription);
   }
 
   Future<Subscription?> _fetchSubscription(String userId) async {
@@ -49,12 +49,7 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
         .order('updated_at', ascending: false)
         .limit(1);
 
-    if (response.isEmpty) {
-      appLog('No subscription found - returning null',
-          name: 'SubscriptionProvider');
-      await _persistVerificationSnapshot(userId, isActive: false);
-      return null;
-    }
+    if (response.isEmpty) return _remember(userId, null);
 
     final subData =
         Map<String, dynamic>.from(response.first as Map<String, dynamic>);
@@ -63,7 +58,19 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
       name: 'SubscriptionProvider',
     );
 
-    final subscription = Subscription.fromJson(subData);
+    return _remember(userId, Subscription.fromJson(subData));
+  }
+
+  /// Notes on the device what the server just answered.
+  Future<Subscription?> _remember(
+      String userId, Subscription? subscription) async {
+    if (subscription == null) {
+      appLog('No subscription found - returning null',
+          name: 'SubscriptionProvider');
+      await _persistVerificationSnapshot(userId, isActive: false);
+      return null;
+    }
+
     final isActive = subscription.isSubscribed;
     appLog(
       'Created Subscription object, isSubscribed=$isActive',
@@ -71,19 +78,6 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
     );
 
     await _persistVerificationSnapshot(userId, isActive: isActive);
-
-    // Track if user ever had a subscription for paywall mode determination
-    if (_hasEverSubscribed(subscription)) {
-      try {
-        final prefs = ref.read(sharedPreferencesProvider);
-        await prefs.setBool('ever_subscribed:$userId', true);
-        appLog('Set ever_subscribed flag for user: $userId',
-            name: 'SubscriptionProvider');
-      } catch (e) {
-        appLog('Failed to set ever_subscribed flag',
-            name: 'SubscriptionProvider', error: e);
-      }
-    }
 
     return subscription;
   }
@@ -106,23 +100,8 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
     }
   }
 
-  bool _hasEverSubscribed(Subscription subscription) {
-    final plan = (subscription.plan ?? '').toLowerCase();
-    if (plan.isNotEmpty && plan != 'free') return true;
-
-    final status = (subscription.status ?? '').toLowerCase();
-    final hasStripeSubscriptionId =
-        (subscription.stripeSubscriptionId?.isNotEmpty ?? false);
-    final isIap = subscription.isIap;
-
-    if (status == 'trialing') return true;
-    if (hasStripeSubscriptionId) return true;
-    if (isIap) return true;
-
-    return false;
-  }
-
   Future<void> refresh() async {
+    final before = state.valueOrNull;
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       final user = ref.read(authProvider);
@@ -135,9 +114,15 @@ class SubscriptionNotifier extends _$SubscriptionNotifier {
     // When subscriptionManagementProvider is next watched, it will refetch.
     // This pattern maintains performance (router uses fast direct DB query)
     // while ensuring both providers stay in sync.
+    if (!ref.exists(subscriptionManagementProvider)) return;
     ref.invalidate(subscriptionManagementProvider);
     appLog('Cross-invalidated subscriptionManagementProvider',
         name: 'SubscriptionProvider');
+
+    // Settings must not open with the plan from before.
+    if ('${before?.toJson()}' != '${state.valueOrNull?.toJson()}') {
+      ref.read(subscriptionManagementProvider);
+    }
   }
 }
 
@@ -201,16 +186,4 @@ bool hasActiveSubscription(Ref ref) {
   );
   appLog('hasActiveSubscription result: $result', name: 'SubscriptionProvider');
   return result;
-}
-
-// Helper provider to check subscription loading state
-// Returns true if subscription check is complete (loaded or error)
-@riverpod
-bool isSubscriptionLoaded(Ref ref) {
-  final subscriptionAsync = ref.watch(subscriptionNotifierProvider);
-  return subscriptionAsync.maybeWhen(
-    data: (_) => true,
-    error: (_, __) => true,
-    orElse: () => false,
-  );
 }

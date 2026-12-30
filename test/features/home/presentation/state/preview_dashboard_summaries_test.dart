@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter/material.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/preview/preview_data.dart';
@@ -20,8 +19,6 @@ import 'package:moneko/features/home/presentation/state/spending_daily_overview_
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
 import 'package:moneko/features/home/presentation/widgets/budget_companion_card.dart';
-import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_config.dart';
-import 'package:moneko/features/home/presentation/widgets/spending_card.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
@@ -123,7 +120,7 @@ void main() {
   }
 
   testWidgets(
-      'guest preview resolves default household mode and renders both cards',
+      'guest preview resolves default household mode and renders the card',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -153,18 +150,9 @@ void main() {
           data: const MediaQueryData(disableAnimations: true),
           child: Scaffold(
             body: SingleChildScrollView(
-              child: Column(children: [
-                const LazyDashboardBudgetHeader(),
-                const LazyDashboardBudgetCompanionCard(),
-                LazyDashboardSpendingSummaryCard(
-                  config: const DashboardWidgetConfig(
-                      id: 'preview-spending',
-                      type: DashboardWidgetType.spendingSummary,
-                      order: 0),
-                  colorScheme: theme.colorScheme,
-                  contact: PreviewMockData.contact,
-                  userNow: now,
-                ),
+              child: Column(children: const [
+                LazyDashboardBudgetHeader(),
+                LazyDashboardBudgetCompanionCard(),
               ]),
             ),
           ),
@@ -178,10 +166,6 @@ void main() {
     expect(container.read(householdScopeProvider).viewMode, ViewMode.personal);
     expect(container.read(budgetCompanionRequestProvider), isNotNull);
     expect(find.byType(BudgetCompanionCard), findsOneWidget);
-    expect(find.byType(LineChart), findsOneWidget);
-    final spending = tester.widget<SpendingCard>(find.byType(SpendingCard));
-    expect(spending.overview, isNotNull);
-    expect(spending.overview!.previousAverage.hasValue, isTrue);
     expect(find.byType(Skeletonizer), findsNothing);
     expect(
         find.byKey(const ValueKey('budget-companion-content')), findsOneWidget);

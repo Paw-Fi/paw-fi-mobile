@@ -14,8 +14,6 @@ class SpotlightTourController {
   /// it, and one that already started stays hidden while it is false.
   static final ValueNotifier<bool> isClear = ValueNotifier(false);
 
-  static const String _prefsPrefix = 'onboarding_tour_completed_';
-
   final String tourId;
   final List<SpotlightStep> _steps = [];
 
@@ -26,16 +24,6 @@ class SpotlightTourController {
     List<SpotlightStep> steps = const [],
   }) {
     _steps.addAll(steps);
-  }
-
-  /// Clears completion flags for all spotlight tours. Intended for
-  /// development/debugging so tours can be re-run easily.
-  static Future<void> resetAllTours() async {
-    final prefs = await SharedPreferences.getInstance();
-    final keys = prefs.getKeys().where((key) => key.startsWith(_prefsPrefix));
-    for (final key in keys) {
-      await prefs.remove(key);
-    }
   }
 
   OverlayEntry? _overlayEntry;
@@ -104,16 +92,6 @@ class SpotlightTourController {
     isClear.addListener(listener);
     await cleared.future;
     isClear.removeListener(listener);
-  }
-
-  /// Forces the tour to start ignoring the completion status (useful for debugging or manual triggers)
-  void forceStart(BuildContext context) {
-    // If another tour is currently active, finish it before starting
-    // this one so that we never have overlapping overlays.
-    if (_activeController != null && _activeController != this) {
-      _activeController!._finish();
-    }
-    _showOverlay(context);
   }
 
   /// Waits until all step target widgets have a mounted context and a

@@ -244,7 +244,7 @@ class _ExpenseAction extends HookConsumerWidget {
     final isWorking = status.phase == AiLogPhase.working;
     final canStart = !isBusy.value && !isWaiting && !isWorking;
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-receipt.png',
+      image: 'lib/assets/mascots/moneko-receipt.webp',
       title: l10n.onboardingFirstExpenseTitle,
       body: l10n.onboardingFirstExpenseBody,
       onBack: onBack,
@@ -350,7 +350,7 @@ class _LoggedExpense extends HookConsumerWidget {
     );
     if (isWaiting || isRefused) {
       return OnboardingPageFrame(
-        image: 'lib/assets/mascots/moneko-receipt.png',
+        image: 'lib/assets/mascots/moneko-receipt.webp',
         title: isTakingLong.value
             ? l10n.onboardingWaitingToSyncTitle
             : l10n.saving,
@@ -363,7 +363,7 @@ class _LoggedExpense extends HookConsumerWidget {
       );
     }
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-celebrating.png',
+      image: 'lib/assets/mascots/moneko-celebrating.webp',
       title: saved.every((item) => item.isIncome)
           ? l10n.incomeSaved
           : l10n.onboardingFirstExpenseDone,
@@ -476,8 +476,8 @@ class _ImportAction extends HookConsumerWidget {
 
     return OnboardingPageFrame(
       image: isImported.value
-          ? 'lib/assets/mascots/moneko-celebrating.png'
-          : 'lib/assets/mascots/moneko-box.png',
+          ? 'lib/assets/mascots/moneko-celebrating.webp'
+          : 'lib/assets/mascots/moneko-box.webp',
       title: isImported.value
           ? l10n.onboardingImportDone
           : l10n.onboardingImportTitle,
@@ -596,13 +596,12 @@ class _SpaceAction extends HookConsumerWidget {
       MaterialPageRoute(
         builder: (pageContext) => InviteMembersPage(
           householdId: space.id,
-          householdName: space.name,
           onDone: () => Navigator.of(pageContext).pop(),
         ),
       ),
     );
 
-    const image = 'lib/assets/mascots/moneko-splitting.png';
+    const image = 'lib/assets/mascots/moneko-splitting.webp';
     final ready = opened.value;
     if (ready != null && hasPlan.value) {
       return _SpaceBudget(space: ready, onDone: () => hasPlan.value = false);
@@ -740,7 +739,7 @@ class _SpaceBudget extends HookConsumerWidget {
 
     final hasFailed = error.value != null;
     return OnboardingPageFrame(
-      image: 'lib/assets/mascots/moneko-planning.png',
+      image: 'lib/assets/mascots/moneko-planning.webp',
       title: hasFailed ? l10n.onboardingPreparingTitleError : l10n.saving,
       body: hasFailed ? l10n.onboardingPreparingBodyErrorRetry : null,
       actions: [

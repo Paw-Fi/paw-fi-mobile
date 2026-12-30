@@ -280,7 +280,8 @@ class HouseholdMember {
       userEmail: userData?['email'] as String? ?? json['user_email'] as String?,
       userName:
           userData?['full_name'] as String? ?? json['user_name'] as String?,
-      avatarUrl: userData?['avatar_url'] as String?,
+      avatarUrl: userData?['avatar_url'] as String? ??
+          json['avatar_url'] as String?,
     );
   }
 
@@ -297,32 +298,6 @@ class HouseholdMember {
       'user_name': userName,
       'avatar_url': avatarUrl,
     };
-  }
-
-  HouseholdMember copyWith({
-    String? id,
-    String? householdId,
-    String? userId,
-    HouseholdRole? role,
-    DateTime? joinedAt,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-    String? userEmail,
-    String? userName,
-    String? avatarUrl,
-  }) {
-    return HouseholdMember(
-      id: id ?? this.id,
-      householdId: householdId ?? this.householdId,
-      userId: userId ?? this.userId,
-      role: role ?? this.role,
-      joinedAt: joinedAt ?? this.joinedAt,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-      userEmail: userEmail ?? this.userEmail,
-      userName: userName ?? this.userName,
-      avatarUrl: avatarUrl ?? this.avatarUrl,
-    );
   }
 
   @override
@@ -467,44 +442,6 @@ class HouseholdInvite {
       'inviter_email': inviterEmail,
       'household_name': householdName,
     };
-  }
-
-  HouseholdInvite copyWith({
-    bool? isReusable,
-    HouseholdRole? invitedRole,
-    String? id,
-    String? token,
-    String? householdId,
-    String? inviterId,
-    String? invitedUserId,
-    InviteStatus? status,
-    DateTime? expiresAt,
-    DateTime? acceptedAt,
-    String? invitedEmail,
-    String? personalMessage,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-    String? inviterEmail,
-    String? householdName,
-  }) {
-    return HouseholdInvite(
-      isReusable: isReusable ?? this.isReusable,
-      invitedRole: invitedRole ?? this.invitedRole,
-      id: id ?? this.id,
-      token: token ?? this.token,
-      householdId: householdId ?? this.householdId,
-      inviterId: inviterId ?? this.inviterId,
-      invitedUserId: invitedUserId ?? this.invitedUserId,
-      status: status ?? this.status,
-      expiresAt: expiresAt ?? this.expiresAt,
-      acceptedAt: acceptedAt ?? this.acceptedAt,
-      invitedEmail: invitedEmail ?? this.invitedEmail,
-      personalMessage: personalMessage ?? this.personalMessage,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-      inviterEmail: inviterEmail ?? this.inviterEmail,
-      householdName: householdName ?? this.householdName,
-    );
   }
 
   @override

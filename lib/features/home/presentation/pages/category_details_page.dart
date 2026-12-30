@@ -14,6 +14,7 @@ import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/auth/presentation/states/auth.dart';
+import 'package:moneko/features/home/presentation/utils/center_chip_in_row.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -66,7 +67,7 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
   final ScrollController _dateFilterScrollController = ScrollController();
   final GlobalKey _dateFilterScrollViewKey = GlobalKey();
   final Map<DateRangeFilter, GlobalKey> _dateFilterChipKeys = {
-    for (final filter in _dateFilterOptions) filter: GlobalKey(),
+    for (final filter in dateFilterChips) filter: GlobalKey(),
   };
   bool _didScrollInitialDateFilterIntoView = false;
   _CategoryRenderCacheKey? _renderCacheKey;
@@ -75,21 +76,6 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
   late DateRangeFilter _selectedDateFilter;
   DateTime? _customStart;
   DateTime? _customEnd;
-
-  static const _dateFilterOptions = [
-    DateRangeFilter.last7Days,
-    DateRangeFilter.today,
-    DateRangeFilter.yesterday,
-    DateRangeFilter.thisWeek,
-    DateRangeFilter.lastWeek,
-    DateRangeFilter.thisMonth,
-    DateRangeFilter.lastMonth,
-    DateRangeFilter.last3Months,
-    DateRangeFilter.last30Days,
-    DateRangeFilter.thisYear,
-    DateRangeFilter.allTime,
-    DateRangeFilter.custom,
-  ];
 
   @override
   void initState() {
@@ -131,42 +117,13 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
     }
     _didScrollInitialDateFilterIntoView = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollSelectedDateFilterIntoView();
+      if (!mounted) return;
+      centerChipInRow(
+        _dateFilterScrollController,
+        row: _dateFilterScrollViewKey,
+        chip: _dateFilterChipKeys[_selectedDateFilter],
+      );
     });
-  }
-
-  void _scrollSelectedDateFilterIntoView() {
-    if (!mounted || !_dateFilterScrollController.hasClients) {
-      return;
-    }
-
-    final chipContext =
-        _dateFilterChipKeys[_selectedDateFilter]?.currentContext;
-    final scrollContext = _dateFilterScrollViewKey.currentContext;
-    if (chipContext == null || scrollContext == null) {
-      return;
-    }
-
-    final chipBox = chipContext.findRenderObject() as RenderBox?;
-    final scrollBox = scrollContext.findRenderObject() as RenderBox?;
-    if (chipBox == null || scrollBox == null) {
-      return;
-    }
-
-    final chipLeft = chipBox.localToGlobal(Offset.zero).dx;
-    final scrollLeft = scrollBox.localToGlobal(Offset.zero).dx;
-    final targetOffset = (_dateFilterScrollController.offset +
-            chipLeft -
-            scrollLeft -
-            (scrollBox.size.width - chipBox.size.width) / 2)
-        .clamp(0.0, _dateFilterScrollController.position.maxScrollExtent)
-        .toDouble();
-
-    _dateFilterScrollController.animateTo(
-      targetOffset,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-    );
   }
 
   void _onScroll() {
@@ -985,21 +942,6 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
   }
 
   Widget _buildDateFilterChips(ColorScheme colorScheme) {
-    const filters = [
-      DateRangeFilter.last7Days,
-      DateRangeFilter.today,
-      DateRangeFilter.yesterday,
-      DateRangeFilter.thisWeek,
-      DateRangeFilter.lastWeek,
-      DateRangeFilter.thisMonth,
-      DateRangeFilter.lastMonth,
-      DateRangeFilter.last3Months,
-      DateRangeFilter.last30Days,
-      DateRangeFilter.thisYear,
-      DateRangeFilter.allTime,
-      DateRangeFilter.custom,
-    ];
-
     return SizedBox(
       height: MediaQuery.textScalerOf(context).scale(16) > 20 ? 60 : 52,
       child: ListView.separated(
@@ -1008,10 +950,10 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
         cacheExtent: 10000,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        itemCount: filters.length,
+        itemCount: dateFilterChips.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
-          final filter = filters[index];
+          final filter = dateFilterChips[index];
           final isSelected = _selectedDateFilter == filter;
 
           String label;

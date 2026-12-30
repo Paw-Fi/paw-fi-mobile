@@ -153,8 +153,6 @@ void main() {
     };
     expect(summary.totals.totalExpensesCents, 7000);
     expect(spent, {'user-1': 3501, 'user-2': 3499});
-    // A refund makes nobody owe more.
-    expect(summary.balances, {'user-1': 5000, 'user-2': -5000});
   });
 
   test('a Space counts a recurring payment in the month it was paid', () async {

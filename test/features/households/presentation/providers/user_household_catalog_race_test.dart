@@ -76,22 +76,6 @@ void main() {
         [original, created]);
   });
 
-  test('a pre-removal read cannot resurrect a removed space', () async {
-    final started = Completer<void>();
-    final response = Completer<List<Household>>();
-    when(() => repository.getUserHouseholds('u1')).thenAnswer((_) {
-      started.complete();
-      return response.future;
-    });
-    final notifier = container.read(userHouseholdsProvider('u1').notifier);
-    final loading = notifier.load();
-    await started.future;
-    notifier.removeHousehold(original.id);
-    response.complete([original]);
-    await loading;
-    expect(container.read(userHouseholdsProvider('u1')).valueOrNull, isEmpty);
-  });
-
   test('failed refresh retains the confirmed created space', () async {
     when(() => repository.getUserHouseholds('u1'))
         .thenThrow(TimeoutException('offline'));

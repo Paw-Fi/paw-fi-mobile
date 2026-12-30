@@ -671,6 +671,14 @@ List<String> categoryFeedFilterValuesForKey(String? category) {
   return sorted;
 }
 
+/// The category an entry is counted in; without one it is uncategorized.
+String normalizeCategoryId(String? category) {
+  final trimmed = category?.trim();
+  return normalizeCategory(
+    trimmed == null || trimmed.isEmpty ? 'uncategorized' : trimmed,
+  );
+}
+
 /// Normalizes category names from external sources (AI, backend) to canonical categories
 String normalizeCategory(String rawCategory) {
   final normalized = rawCategory.toLowerCase().trim();

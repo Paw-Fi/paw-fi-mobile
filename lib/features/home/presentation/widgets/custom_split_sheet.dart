@@ -13,7 +13,6 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:moneko/shared/widgets/moneko_input.dart';
-import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
 
 enum SplitType { equal, amount, percentage, shares }
@@ -245,51 +244,6 @@ bool splitValuesAddUp({
     case SplitType.equal:
       return true;
   }
-}
-
-/// Shows custom split configuration sheet
-void showCustomSplitSheet({
-  required BuildContext context,
-  required List<HouseholdMember> members,
-  required double totalAmount,
-  required String currencySymbol,
-  required Function(SplitType splitType, List<MemberSplit> splits) onSave,
-  SplitType? initialSplitType,
-  List<MemberSplit>? initialSplits,
-  bool showEqualOption = false,
-}) {
-  SplitType? latestType;
-  List<MemberSplit>? latestSplits;
-
-  MonekoBottomSheet.show(
-    context: context,
-    title: context.l10n.splitExpense,
-    isScrollControlled: true,
-    onClose: () {
-      if (latestType != null && latestSplits != null) {
-        onSave(latestType!, latestSplits!);
-      }
-      Navigator.pop(context);
-    },
-    builder: (context) {
-      return SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        child: CustomSplitEditor(
-          members: members,
-          totalAmount: totalAmount,
-          currencySymbol: currencySymbol,
-          initialSplitType: initialSplitType,
-          initialSplits: initialSplits,
-          showEqualOption: showEqualOption,
-          onChanged: (type, splits) {
-            latestType = type;
-            latestSplits = splits;
-          },
-        ),
-      );
-    },
-  );
 }
 
 /// Public, embeddable split editor used both inline and inside the bottom sheet

@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:moneko/core/app/locale_provider.dart';
-import 'package:moneko/features/home/presentation/utils/chart_interval_utils.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,8 +23,8 @@ void main() {
 
   void expectDashboardFormattingWorks() {
     // These are the two formatting paths reported by Crashlytics.
-    expect(formatDateForInterval(date, 'daily'), isNotEmpty);
-    expect(formatDateForInterval(date, 'monthly'), isNotEmpty);
+    expect(DateFormat('d').format(date), isNotEmpty);
+    expect(DateFormat('MMM').format(date), isNotEmpty);
     expect(DateFormat.E().format(date), isNotEmpty);
     expect(NumberFormat.decimalPattern().format(1234.5), isNotEmpty);
   }
@@ -41,7 +40,7 @@ void main() {
       await initializeAppDateFormatting(locale);
 
       expect(Intl.defaultLocale, 'en');
-      expect(formatDateForInterval(date, 'daily'), '7');
+      expect(DateFormat('d').format(date), '7');
       expectDashboardFormattingWorks();
     });
   }

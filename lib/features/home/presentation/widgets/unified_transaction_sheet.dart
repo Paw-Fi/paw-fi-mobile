@@ -14,7 +14,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
@@ -30,8 +29,6 @@ import 'package:moneko/features/bank_payments/presentation/providers/bank_paymen
 import 'package:moneko/features/bank_payments/presentation/providers/stored_transaction_provider.dart';
 import 'package:moneko/features/bank_payments/presentation/widgets/bank_payment_kind_sheet.dart';
 import 'package:moneko/features/bank_payments/presentation/widgets/bank_payment_match_row.dart';
-import 'package:moneko/features/income/domain/models/income_entry.dart';
-import 'package:moneko/features/income/presentation/providers/income_providers.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/transaction_update_projection.dart';
 import 'package:moneko/features/pockets/presentation/widgets/transaction_pocket_membership_section.dart';
@@ -39,10 +36,9 @@ import 'package:moneko/features/home/presentation/models/parsed_expense.dart';
 import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_notifier.dart';
-import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
-import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
 import 'package:moneko/features/home/presentation/utils/payer_resolver.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_edit_intent.dart';
@@ -93,7 +89,6 @@ import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
-import 'package:moneko/shared/widgets/merchant_entry_sheet.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
 import 'package:moneko/features/home/presentation/pages/merchant_selection_page.dart';
 import 'package:moneko/features/home/presentation/pages/merchant_bulk_update_page.dart';
@@ -3387,289 +3382,6 @@ class _UnifiedTransactionSheetV2State
     );
   }
 
-  // ignore: unused_element
-  Future<void> _showMerchantSearch(
-    ExpenseEntry expense,
-    String? initialQuery,
-  ) async {
-    final initialText = initialQuery?.trim() ?? '';
-    final controller = _merchantSearchController ??= TextEditingController();
-    controller.value = TextEditingValue(
-      text: initialText,
-      selection: TextSelection.collapsed(offset: initialText.length),
-    );
-    final tryAgain = context.l10n.tryAgain;
-    var isSearching = false;
-    var errorMessage = '';
-    var candidates = <Map<String, String>>[];
-    var searchGeneration = 0;
-    var lastCompletedQuery = '';
-    var hasSearched = false;
-    Timer? debounce;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      backgroundColor: Theme.of(context).colorScheme.sheetBackground,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) {
-          Future<void> search() async {
-            final query = controller.text.trim();
-            if (query.isEmpty) return;
-            if (query == lastCompletedQuery) return;
-            final generation = ++searchGeneration;
-            setSheetState(() {
-              isSearching = true;
-              errorMessage = '';
-            });
-            try {
-              final response = await Supabase.instance.client.functions.invoke(
-                'merchant-user-search',
-                body: {
-                  'action': 'search',
-                  'query': query,
-                  'transactionId': expense.id,
-                },
-              );
-              final data = response.data is Map
-                  ? Map<String, dynamic>.from(response.data as Map)
-                  : <String, dynamic>{};
-              final rawCandidates = data['candidates'] as List? ?? const [];
-              if (!sheetContext.mounted || generation != searchGeneration) {
-                return;
-              }
-              candidates = rawCandidates
-                  .whereType<Map>()
-                  .map(
-                    (item) => Map<String, String>.fromEntries(
-                      item.entries
-                          .where((entry) => entry.value is String)
-                          .map(
-                            (entry) => MapEntry(
-                              entry.key.toString(),
-                              entry.value as String,
-                            ),
-                          ),
-                    ),
-                  )
-                  .where(
-                    (item) =>
-                        item['name']?.isNotEmpty == true &&
-                        item['domain']?.isNotEmpty == true,
-                  )
-                  .toList();
-              lastCompletedQuery = query;
-              hasSearched = true;
-            } catch (_) {
-              if (!sheetContext.mounted || generation != searchGeneration) {
-                return;
-              }
-              errorMessage = tryAgain;
-              hasSearched = true;
-            } finally {
-              if (sheetContext.mounted && generation == searchGeneration) {
-                setSheetState(() => isSearching = false);
-              }
-            }
-          }
-
-          Future<void> selectCandidate(Map<String, String> candidate) async {
-            final query = controller.text.trim();
-            if (query.isEmpty) return;
-            setSheetState(() => isSearching = true);
-            try {
-              final response = await Supabase.instance.client.functions.invoke(
-                'merchant-user-search',
-                body: {
-                  'action': candidate['source'] == 'manual'
-                      ? 'manual'
-                      : 'select',
-                  'query': query,
-                  'transactionId': expense.id,
-                  'selectedName': candidate['name'],
-                  'selectedDomain': candidate['domain'],
-                  'selectedSource': candidate['source'],
-                  'selectedMerchantId': candidate['id'],
-                },
-              );
-              final data = response.data is Map
-                  ? Map<String, dynamic>.from(response.data as Map)
-                  : <String, dynamic>{};
-              if (data['success'] != true) {
-                throw StateError('Merchant update failed');
-              }
-              if (!mounted) return;
-              // Identity correction is deliberately distinct from editing the
-              // user-facing merchant text.  The RPC changed merchant_id only;
-              // retaining this sheet's original value prevents a later save
-              // from rewriting "STARBUCKS 123" to a canonical label.
-              ref.read(transactionsFeedRefreshSignalProvider.notifier).state +=
-                  1;
-              ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-              if (sheetContext.mounted) {
-                Navigator.of(sheetContext).pop();
-              }
-            } catch (_) {
-              setSheetState(() {
-                errorMessage = tryAgain;
-                isSearching = false;
-              });
-            }
-          }
-
-          Future<void> clearMerchant() async {
-            setSheetState(() => isSearching = true);
-            try {
-              final response = await Supabase.instance.client.functions.invoke(
-                'merchant-user-search',
-                body: {'action': 'clear', 'transactionId': expense.id},
-              );
-              final data = response.data is Map
-                  ? Map<String, dynamic>.from(response.data as Map)
-                  : <String, dynamic>{};
-              if (data['success'] != true) {
-                throw StateError('Merchant reset failed');
-              }
-              if (!mounted) return;
-              ref.read(transactionsFeedRefreshSignalProvider.notifier).state +=
-                  1;
-              ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
-              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-            } catch (_) {
-              setSheetState(() {
-                errorMessage = tryAgain;
-                isSearching = false;
-              });
-            }
-          }
-
-          Future<void> addMerchantWebsite() async {
-            final merchantName = controller.text.trim();
-            if (merchantName.isEmpty) return;
-            final website = await showMerchantEntrySheet(
-              context: sheetContext,
-              title: context.l10n.merchantWebsite,
-              placeholder: 'https://example.com',
-              initialValue: '',
-              saveLabel: context.l10n.save,
-              cancelLabel: context.l10n.cancel,
-            );
-            if (!sheetContext.mounted ||
-                website == null ||
-                website.value.isEmpty) {
-              return;
-            }
-            await selectCandidate({
-              'name': merchantName,
-              'domain': website.value,
-              'source': 'manual',
-            });
-          }
-
-          return Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  onSubmitted: (_) {
-                    debounce?.cancel();
-                    search();
-                  },
-                  onChanged: (value) {
-                    debounce?.cancel();
-                    final query = value.trim();
-                    if (query.isEmpty) {
-                      searchGeneration += 1;
-                      setSheetState(() {
-                        candidates = [];
-                        errorMessage = '';
-                        isSearching = false;
-                        hasSearched = false;
-                      });
-                      return;
-                    }
-                    debounce = Timer(const Duration(milliseconds: 400), search);
-                  },
-                  decoration: InputDecoration(
-                    labelText: context.l10n.merchant,
-                    suffixIcon: IconButton(
-                      tooltip: context.l10n.search,
-                      icon: const Icon(Icons.search),
-                      onPressed: isSearching ? null : search,
-                    ),
-                  ),
-                ),
-                if (errorMessage.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(errorMessage),
-                  ),
-                if (expense.merchantId?.trim().isNotEmpty == true)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: isSearching ? null : clearMerchant,
-                      child: Text(
-                        '${context.l10n.reset} ${context.l10n.merchant}',
-                      ),
-                    ),
-                  ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: isSearching ? null : addMerchantWebsite,
-                    child: Text(context.l10n.addMerchantWebsite),
-                  ),
-                ),
-                if (isSearching)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(),
-                  ),
-                if (!isSearching &&
-                    controller.text.trim().isNotEmpty &&
-                    candidates.isEmpty &&
-                    hasSearched &&
-                    errorMessage.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(context.l10n.noResultsFound),
-                  ),
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: candidates.length,
-                    itemBuilder: (_, index) {
-                      final candidate = candidates[index];
-                      return ListTile(
-                        leading: SizedBox.square(
-                          dimension: 36,
-                          child: MerchantCandidateLogo(
-                            domain: candidate['domain']!,
-                            fallback: const Icon(Icons.storefront_outlined),
-                          ),
-                        ),
-                        title: Text(candidate['name']!),
-                        subtitle: Text(candidate['domain']!),
-                        onTap: isSearching
-                            ? null
-                            : () => selectCandidate(candidate),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-    debounce?.cancel();
-  }
-
   /// The split settings of the Space an expense moves to, as they are now;
   /// offline, as last read.
   Future<Household?> _readMoveTarget(String householdId) async {
@@ -4653,14 +4365,6 @@ class _UnifiedTransactionSheetV2State
       container
           .read(householdOptimisticSplitsProvider.notifier)
           .removeSplitByExpenseIdAcrossHouseholds(optimisticId);
-      container
-          .read(incomeSaveProvider.notifier)
-          .reconcileQueuedIncome(optimisticId, null);
-    }
-    if (expenseWithTime.isIncome) {
-      container
-          .read(incomeSaveProvider.notifier)
-          .publishQueuedIncome(IncomeEntry.fromJson(localEntry.toJson()));
     }
     addOptimisticTransactionWithContainer(
       container: container,
@@ -4672,8 +4376,7 @@ class _UnifiedTransactionSheetV2State
           .read(householdOptimisticSplitsProvider.notifier)
           .addSplitGroup(effectiveHouseholdId, optimisticSplitGroup);
     }
-    ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-    ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    announceUnsentEntries(ref.read);
     ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
         1;
 

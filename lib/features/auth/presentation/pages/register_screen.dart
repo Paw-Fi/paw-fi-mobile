@@ -254,7 +254,6 @@ class RegistrationFormView extends HookConsumerWidget {
                         children: [
                           // OAuth Sign Up
                           GoogleLoginButton(
-                            redirectUrl: '/splash',
                             disabled: isLoading.value,
                           ),
                           if (defaultTargetPlatform == TargetPlatform.iOS) ...[

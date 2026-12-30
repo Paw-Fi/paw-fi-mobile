@@ -167,7 +167,7 @@ HouseholdSplitAwareExpenseSnapshot stabilizeHouseholdExpenseSplitSnapshot({
     if (expectedGroupId == null || expectedGroupId.isEmpty) return true;
     return group != null &&
         group.totalAmountCents == expense.amountCents.abs() &&
-        _hasCompleteSplitLines(group);
+        group.hasCompleteSplitLines;
   }
 
   ExpenseEntry? retainedMatch(ExpenseEntry current) {
@@ -322,12 +322,6 @@ class OptimisticHouseholdExpensesNotifier
         next[entry.key] = filtered;
       }
     }
-    state = next;
-  }
-
-  void clearHousehold(String householdId) {
-    if (!state.containsKey(householdId)) return;
-    final next = {...state}..remove(householdId);
     state = next;
   }
 }
@@ -506,7 +500,7 @@ class OptimisticHouseholdSplitsNotifier
     if (existing == null || existing.isEmpty || sent.isEmpty) return const [];
     final serverExpenseIds = {
       for (final group in server)
-        if (_hasCompleteSplitLines(group)) group.expenseId,
+        if (group.hasCompleteSplitLines) group.expenseId,
     };
     final dropped = [
       for (final group in existing)
@@ -529,12 +523,6 @@ class OptimisticHouseholdSplitsNotifier
     state = next;
     return dropped;
   }
-
-  void clearHousehold(String householdId) {
-    if (!state.containsKey(householdId)) return;
-    final next = {...state}..remove(householdId);
-    state = next;
-  }
 }
 
 String? _normalizedSplitGroupReference(String? value) {
@@ -552,17 +540,7 @@ bool _isExactCanonicalSplit({
   return canonical.id == optimistic.id &&
       canonical.expenseId == optimistic.expenseId &&
       canonical.totalAmountCents == optimistic.totalAmountCents &&
-      _hasCompleteSplitLines(canonical);
-}
-
-bool _hasCompleteSplitLines(ExpenseSplitGroup group) {
-  final lines = group.splitLines;
-  if (lines == null || lines.isEmpty) return false;
-  final total = lines.fold<int>(
-    0,
-    (sum, line) => sum + (line.amountCents ?? 0).abs(),
-  );
-  return total == group.totalAmountCents.abs();
+      canonical.hasCompleteSplitLines;
 }
 
 final householdOptimisticSplitsProvider = StateNotifierProvider<

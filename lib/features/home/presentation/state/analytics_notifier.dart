@@ -25,6 +25,9 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   int _loadOperationId = 0;
   String? _activeLoadUserId;
 
+  /// When the last read the server has answered was sent.
+  DateTime? readAt;
+
   /// Loads contact and budgets, and retires pending rows the device has
   /// confirmed since. Values already shown stay when the server is
   /// unreachable.
@@ -84,8 +87,10 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
       if (!mounted || _loadOperationId != currentOperationId) return;
 
       final online = ref.read(networkReachabilityProvider).valueOrNull != false;
+      final requestedAt = DateTime.now();
       final loaded = online ? await _loadProfile(userId) : null;
       if (!mounted || _loadOperationId != currentOperationId) return;
+      if (loaded != null) readAt = requestedAt;
 
       if (state.hasLoadedOnce == true &&
           !state.isLoading &&
@@ -114,6 +119,18 @@ class AnalyticsNotifier extends StateNotifier<AnalyticsData> {
   /// Refresh the profile - simply reloads it
   void refresh(String userId) {
     loadData(userId, forceReload: true);
+  }
+
+  /// The server stored a change of entries: retires the pending rows the
+  /// device has confirmed since. The profile is what it was, except that a
+  /// first save sets a currency where there was none.
+  Future<void> reconcileEntries(String userId) async {
+    if (state.contact?.preferredCurrency?.trim().isNotEmpty != true) {
+      await loadData(userId, forceReload: true);
+      return;
+    }
+    await reconcileOptimisticTransactionsFromLocalCache(userId);
+    if (mounted) await _retireSyncedPendingRows();
   }
 
   /// Contact and budgets in one round-trip. Null when the server cannot be

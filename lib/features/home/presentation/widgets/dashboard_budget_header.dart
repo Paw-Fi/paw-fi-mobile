@@ -35,9 +35,6 @@ class DashboardBudgetHeader extends StatelessWidget {
     required this.onRetry,
     this.onSpentTap,
     this.onBudgetSummaryTap,
-    this.onAddTap,
-    this.onTransferTap,
-    this.onInsightsTap,
   });
 
   final AsyncValue<BudgetCompanionSummary> summary;
@@ -48,9 +45,6 @@ class DashboardBudgetHeader extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback? onSpentTap;
   final VoidCallback? onBudgetSummaryTap;
-  final VoidCallback? onAddTap;
-  final VoidCallback? onTransferTap;
-  final VoidCallback? onInsightsTap;
 
   @override
   Widget build(BuildContext context) {
@@ -77,9 +71,6 @@ class DashboardBudgetHeader extends StatelessWidget {
                   onBudgetTap: onBudgetTap,
                   onSpentTap: onSpentTap,
                   onBudgetSummaryTap: onBudgetSummaryTap,
-                  onAddTap: onAddTap,
-                  onTransferTap: onTransferTap,
-                  onInsightsTap: onInsightsTap,
                 )
               : summary.hasError
               ? _HeaderError(
@@ -136,9 +127,6 @@ class _SummaryValues extends StatelessWidget {
     this.onSpentTap,
     this.onBudgetSummaryTap,
     this.isSkeleton = false,
-    this.onAddTap,
-    this.onTransferTap,
-    this.onInsightsTap,
   });
 
   final BudgetCompanionSummary summary;
@@ -150,9 +138,6 @@ class _SummaryValues extends StatelessWidget {
   final VoidCallback? onSpentTap;
   final VoidCallback? onBudgetSummaryTap;
   final bool isSkeleton;
-  final VoidCallback? onAddTap;
-  final VoidCallback? onTransferTap;
-  final VoidCallback? onInsightsTap;
 
   @override
   Widget build(BuildContext context) {

@@ -90,6 +90,10 @@ class EmailImportSettingsPage extends HookConsumerWidget {
 
     String selectedWalletLabel() {
       return walletsAsync.when(
+        // They are read again meanwhile. What is known stays, also when that
+        // read fails.
+        skipLoadingOnReload: true,
+        skipError: true,
         data: (wallets) {
           if (wallets.isEmpty) return context.l10n.noWallet;
           final selectedId = settings?.accountId;
@@ -516,7 +520,8 @@ class EmailImportSettingsPage extends HookConsumerWidget {
                           title: context.l10n.defaultWallet,
                           subtitle: selectedWalletLabel(),
                           enabled: current.enabled && !hasNoWalletOptions,
-                          trailing: walletsAsync.isLoading
+                          trailing: walletsAsync.isLoading &&
+                                  !walletsAsync.hasValue
                               ? const SizedBox(
                                   width: 20,
                                   height: 20,

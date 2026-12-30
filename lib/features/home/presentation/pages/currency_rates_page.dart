@@ -41,8 +41,6 @@ class _CurrencyRatesPageState extends ConsumerState<CurrencyRatesPage> {
   static const String _shownCurrenciesKey = 'currency_rates_shown_currencies';
   static const String _orderedCurrenciesKey =
       'currency_rates_ordered_currencies';
-  static const String _localLastUpdatedAtKey =
-      'currency_rates_local_last_updated_at';
 
   @override
   void initState() {
@@ -76,19 +74,8 @@ class _CurrencyRatesPageState extends ConsumerState<CurrencyRatesPage> {
 
     setState(() => _isCheckingPlusAccess = false);
     await _loadShownCurrencies();
-    unawaited(_markLocalLastUpdatedAt());
+    if (mounted) setState(() => _localLastUpdatedAt = DateTime.now());
     unawaited(_refreshRatesOnOpen());
-  }
-
-  Future<void> _markLocalLastUpdatedAt() async {
-    final updatedAt = DateTime.now().toUtc();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_localLastUpdatedAtKey, updatedAt.toIso8601String());
-    if (mounted) {
-      setState(() {
-        _localLastUpdatedAt = updatedAt;
-      });
-    }
   }
 
   Future<void> _refreshRatesOnOpen() async {

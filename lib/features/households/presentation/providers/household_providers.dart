@@ -1,10 +1,9 @@
+import 'package:moneko/core/app/app_initialization_provider_v2.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
-import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/auth/auth.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -19,7 +18,6 @@ import 'package:moneko/core/preview/preview_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/entities/household.dart';
-import '../../domain/entities/household_summary.dart';
 import '../../domain/entities/expense_split.dart';
 import '../../domain/entities/settlement_v2.dart';
 import '../../domain/entities/shared_budget.dart';
@@ -31,66 +29,19 @@ import '../utils/space_default_split.dart';
 import '../../domain/repositories/household_repository.dart';
 import '../../data/repositories/household_repository_impl.dart';
 import '../../data/services/household_service.dart';
-import '../../data/services/shared_budget_identity.dart';
 import '../../data/services/device_registration_service.dart';
 import '../../../home/presentation/models/expense_entry.dart';
 
 import '../../../home/presentation/state/dashboard_lazy_providers.dart';
+import '../../../home/presentation/state/entry_refresh.dart';
+import '../../../profile/presentation/providers/avatar_urls_provider.dart';
 import 'cached_providers.dart';
 import 'household_optimistic_providers.dart';
 
 const _householdEntityCacheTtl = Duration(minutes: 30);
 const _householdTransactionCacheTtl = Duration(minutes: 10);
-const _householdExpenseBaseFields =
-    'id, contact_id, user_id, household_id, date, amount_cents, currency, category, category_icon_key, raw_text, merchant, merchant_id, merchant_structured_name, breakdown, receipt_image_url, created_at, updated_at, split_group_id, parent_recurring_id, type, is_recurring, account_id';
-const _householdOccurrenceFields =
-    ', scheduled_occurrence_date, recurring_confirmed_at, recurring_confirmation_source';
-const _householdMerchantRelation = ', merchants(domain, logo_identifier)';
-
-bool isMissingRecurringOccurrenceColumnError(Object error) {
-  if (error is! PostgrestException || error.code != '42703') return false;
-  final message =
-      '${error.message} ${error.details} ${error.hint}'.toLowerCase();
-  return message.contains('scheduled_occurrence_date') ||
-      message.contains('recurring_confirmed_at') ||
-      message.contains('recurring_confirmation_source');
-}
-
-@visibleForTesting
-Future<({List<Map<String, dynamic>> rows, bool includesMerchantMetadata})>
-    fetchHouseholdExpensesWithCompatibility({
-  required Future<List<Map<String, dynamic>>> Function(String selectFields)
-      fetchExpenses,
-  required bool Function() ownsRead,
-}) async {
-  var includeOccurrenceFields = true;
-  var includeMerchantRelation = true;
-  while (ownsRead()) {
-    final selectFields = _householdExpenseBaseFields +
-        (includeOccurrenceFields ? _householdOccurrenceFields : '') +
-        (includeMerchantRelation ? _householdMerchantRelation : '');
-    try {
-      return (
-        rows: await fetchExpenses(selectFields),
-        includesMerchantMetadata: includeMerchantRelation,
-      );
-    } on PostgrestException catch (error) {
-      if (includeOccurrenceFields &&
-          isMissingRecurringOccurrenceColumnError(error)) {
-        includeOccurrenceFields = false;
-      } else if (includeMerchantRelation &&
-          error.code == 'PGRST200' &&
-          error.message.contains(
-            "relationship between 'expenses' and 'merchants'",
-          )) {
-        includeMerchantRelation = false;
-      } else {
-        rethrow;
-      }
-    }
-  }
-  return (rows: const <Map<String, dynamic>>[], includesMerchantMetadata: false);
-}
+const _householdExpenseFields =
+    'id, contact_id, user_id, household_id, date, amount_cents, currency, category, category_icon_key, raw_text, merchant, merchant_id, merchant_structured_name, breakdown, receipt_image_url, created_at, updated_at, split_group_id, parent_recurring_id, type, is_recurring, account_id, scheduled_occurrence_date, recurring_confirmed_at, recurring_confirmation_source, merchants(domain, logo_identifier)';
 
 String _userHouseholdsCacheKey(String userId) =>
     'households:user-list:v1:$userId';
@@ -107,10 +58,6 @@ String _householdSplitsCacheKey(HouseholdSplitsParams params, String userId) =>
 String _householdExpensesCacheKey(
         HouseholdExpensesParams params, String userId) =>
     'households:expenses:v2:${params.householdId}:$userId:${params.limit}:${params.startDate?.toIso8601String() ?? '<none>'}:${params.endDate?.toIso8601String() ?? '<none>'}';
-
-String _householdSummaryCacheKey(
-        HouseholdSummaryParams params, String userId) =>
-    'households:summary:v2:${params.householdId}:$userId:${params.currency}:${params.startDate}:${params.endDate}';
 
 String _householdSettlementPaymentsCacheKey(
         String householdId, String userId) =>
@@ -154,25 +101,6 @@ Future<({DateTime? cachedAt, List<T> items})?> _readHouseholdCachedList<T>(
         .map((row) => decode(Map<String, dynamic>.from(row)))
         .toList(growable: false);
     return (cachedAt: _cachedAtFromPayload(payload), items: items);
-  } catch (_) {
-    return null;
-  }
-}
-
-Future<T?> _readHouseholdCachedObject<T>(
-  String key,
-  T Function(Map<String, dynamic>) decode,
-) async {
-  final prefs = await _householdPrefsOrNull();
-  final raw = prefs?.getString(key);
-  if (raw == null || raw.isEmpty) return null;
-
-  try {
-    final payload = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-    final state = _statePayload(payload);
-    final rawItem = state?['item'];
-    if (rawItem is! Map) return null;
-    return decode(Map<String, dynamic>.from(rawItem));
   } catch (_) {
     return null;
   }
@@ -257,22 +185,6 @@ Future<void> clearHouseholdSettlementPaymentsPersistentCache(
   await Future.wait(keys.map(prefs.remove));
 }
 
-Future<void> _writeHouseholdCachedObject<T>(
-  String key,
-  T item,
-  Map<String, dynamic> Function(T) encode,
-) async {
-  final prefs = await _householdPrefsOrNull();
-  if (prefs == null) return;
-  await prefs.setString(
-    key,
-    jsonEncode({
-      'cached_at': DateTime.now().toIso8601String(),
-      'state': {'item': encode(item)},
-    }),
-  );
-}
-
 bool _isFresh(DateTime? cachedAt, Duration ttl) {
   if (cachedAt == null) return false;
   return DateTime.now().difference(cachedAt) <= ttl;
@@ -342,6 +254,7 @@ class UserHouseholdsNotifier
   final Ref _ref;
   Future<void>? _inFlightLoad;
   int _revision = 0;
+  bool _hasCurrentList = false;
 
   int get revision => _revision;
 
@@ -393,7 +306,10 @@ class UserHouseholdsNotifier
     }
 
     await Future.delayed(const Duration(milliseconds: 700));
-    if (!mounted || _inFlightLoad != null) {
+    if (!mounted) return;
+    // The start of the app brings the server's list along.
+    await runningStartOf(_ref, _userId);
+    if (!mounted || _inFlightLoad != null || _hasCurrentList) {
       return;
     }
     await load();
@@ -454,11 +370,14 @@ class UserHouseholdsNotifier
     }
   }
 
-  bool hydrate(List<Household> households, {int? expectedRevision}) {
+  /// [isCurrent]: the server sent [households] just now.
+  bool hydrate(List<Household> households,
+      {int? expectedRevision, bool isCurrent = true}) {
     if (!mounted ||
         (expectedRevision != null && expectedRevision != _revision)) {
       return false;
     }
+    _hasCurrentList = isCurrent;
     _publishCatalog(_withoutOptimisticHouseholds(households));
     return true;
   }
@@ -500,36 +419,6 @@ class UserHouseholdsNotifier
     }
 
     _publishCatalog(updated);
-  }
-
-  void removeHousehold(String householdId) {
-    if (!mounted) return;
-    final current = state.valueOrNull ?? const <Household>[];
-    _publishCatalog(
-      current
-          .where((household) => household.id != householdId)
-          .toList(growable: false),
-    );
-  }
-
-  Future<void> createHousehold({
-    required String name,
-    required String currency,
-    String? coverImageUrl,
-    String? themeColor,
-  }) async {
-    try {
-      final created = await _repository.createHousehold(
-        name: name,
-        currency: currency,
-        coverImageUrl: coverImageUrl,
-        themeColor: themeColor,
-      );
-      addOrReplaceHousehold(created);
-      unawaited(load());
-    } catch (_) {
-      rethrow;
-    }
   }
 }
 
@@ -605,6 +494,20 @@ class HouseholdMembersNotifier
     if (result.hasValue || !state.hasValue) {
       state = result;
     }
+    _rememberAvatars(result.valueOrNull ?? const []);
+  }
+
+  /// The pictures come along with the members, so nobody asks for them again.
+  /// The own one follows the own profile, which knows a new one first.
+  void _rememberAvatars(List<HouseholdMember> members) {
+    final ref = _ref;
+    if (ref == null || members.isEmpty) return;
+    final ownId = ref.read(currentUserIdProvider);
+    if (ownId == null) return;
+    ref.read(avatarUrlsProvider.notifier).remember({
+      for (final member in members)
+        if (member.userId != ownId) member.userId: member.avatarUrl,
+    });
   }
 
   Future<void> removeMember(String memberId) async {
@@ -693,115 +596,6 @@ class HouseholdBudgetsNotifier
       state = result;
     }
   }
-
-  Future<void> createBudget({
-    required String name,
-    required String period,
-    required String currency,
-    required int amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    String? budgetType,
-    bool? countSplitPortionOnly,
-  }) async {
-    final now = DateTime.now();
-    final optimisticId =
-        'optimistic-shared-budget-${now.microsecondsSinceEpoch}';
-    final optimistic = SharedBudget(
-      id: optimisticId,
-      householdId: _householdId,
-      name: name,
-      period: BudgetPeriod.fromJson(period),
-      currency: currency,
-      amountCents: amountCents,
-      warnThreshold: warnThreshold ?? 0.8,
-      alertThreshold: alertThreshold ?? 1.0,
-      isActive: true,
-      budgetType: BudgetType.fromJson(budgetType ?? 'household'),
-      countSplitPortionOnly: countSplitPortionOnly ?? false,
-      createdAt: now,
-      updatedAt: now,
-    );
-    final previous = state;
-    state = AsyncValue.data([
-      optimistic,
-      ...(state.valueOrNull ?? const <SharedBudget>[]),
-    ]);
-    unawaited(_writeHouseholdCachedList(
-      _householdBudgetsCacheKey(_householdId),
-      state.valueOrNull ?? const <SharedBudget>[],
-      (budget) => budget.toJson(),
-    ));
-
-    final actorUserId = _ref?.read(authProvider).uid ?? '';
-    final mutationId = actorUserId.isEmpty
-        ? null
-        : sharedBudgetMutationId(
-            householdId: _householdId,
-            userId: actorUserId,
-            budgetType: budgetType,
-            currency: currency,
-            period: period,
-          );
-    String? queuedPayloadJson;
-    try {
-      final ref = _ref;
-      if (ref != null && mutationId != null) {
-        final database = await ref.read(localDatabaseProvider.future);
-        final payload = {
-          'userId': actorUserId,
-          'householdId': _householdId,
-          'name': name,
-          'period': period,
-          'currency': currency,
-          'amountCents': amountCents,
-          'warnThreshold': warnThreshold,
-          'alertThreshold': alertThreshold,
-          'budgetType': budgetType,
-          'countSplitPortionOnly': countSplitPortionOnly,
-        };
-        await database.enqueueMutation(
-          clientMutationId: mutationId,
-          entityType: 'shared_budget',
-          entityId: optimisticId,
-          operation: 'save_shared_budget',
-          payload: payload,
-        );
-        queuedPayloadJson = jsonEncode(payload);
-      }
-    } catch (_) {}
-
-    try {
-      await _repository.createBudget(
-        householdId: _householdId,
-        name: name,
-        period: period,
-        currency: currency,
-        amountCents: amountCents,
-        warnThreshold: warnThreshold,
-        alertThreshold: alertThreshold,
-        budgetType: budgetType,
-        countSplitPortionOnly: countSplitPortionOnly,
-      );
-      final ref = _ref;
-      if (ref != null && mutationId != null && queuedPayloadJson != null) {
-        final database = await ref.read(localDatabaseProvider.future);
-        await database.markMutationSyncedIfPayloadMatches(
-          clientMutationId: mutationId,
-          expectedPayloadJson: queuedPayloadJson,
-        );
-      }
-      if (!mounted) return;
-      await load();
-    } catch (error) {
-      if (_shouldKeepQueuedLocalMutation(error)) {
-        return;
-      }
-      if (!mounted) return;
-      state = previous;
-      rethrow;
-    }
-  }
 }
 
 /// Household budgets provider
@@ -885,87 +679,6 @@ final householdInvitesProvider = StateNotifierProvider.family<
 // SHARING PREFERENCES
 // ============================================================================
 
-/// Parameter class for sharing preferences provider
-class SharingPrefsParams {
-  final String userId;
-  final String householdId;
-
-  const SharingPrefsParams({
-    required this.userId,
-    required this.householdId,
-  });
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SharingPrefsParams &&
-          runtimeType == other.runtimeType &&
-          userId == other.userId &&
-          householdId == other.householdId;
-
-  @override
-  int get hashCode => userId.hashCode ^ householdId.hashCode;
-}
-
-/// Sharing preferences state notifier
-class SharingPrefsNotifier
-    extends StateNotifier<AsyncValue<SharingPreferences?>> {
-  final HouseholdRepository _repository;
-  final String _userId;
-  final String _householdId;
-
-  SharingPrefsNotifier(this._repository, this._userId, this._householdId)
-      : super(const AsyncValue.loading()) {
-    load();
-  }
-
-  Future<void> load() async {
-    if (!mounted) return;
-    final previous = state;
-    state = previous.hasValue
-        ? const AsyncLoading<SharingPreferences?>().copyWithPrevious(previous)
-        : const AsyncValue.loading();
-    final result =
-        await AsyncValue.guard(() => _repository.getSharingPreferences(
-              userId: _userId,
-              householdId: _householdId,
-            ));
-    if (!mounted) return;
-    state = result.hasError && previous.hasValue ? previous : result;
-  }
-
-  Future<void> updatePreferences({
-    ShareScope? defaultTransactionShareScope,
-    ShareScope? defaultAccountShareScope,
-    Map<String, String>? perCategoryOverrides,
-    bool? enableNudges,
-    String? nudgeQuietHoursStart,
-    String? nudgeQuietHoursEnd,
-  }) async {
-    await _repository.updateSharingPreferences(
-      userId: _userId,
-      householdId: _householdId,
-      defaultTransactionShareScope: defaultTransactionShareScope,
-      defaultAccountShareScope: defaultAccountShareScope,
-      perCategoryOverrides: perCategoryOverrides,
-      enableNudges: enableNudges,
-      nudgeQuietHoursStart: nudgeQuietHoursStart,
-      nudgeQuietHoursEnd: nudgeQuietHoursEnd,
-    );
-    if (!mounted) return;
-    await load();
-  }
-}
-
-/// Sharing preferences provider
-final sharingPrefsProvider = StateNotifierProvider.family<SharingPrefsNotifier,
-    AsyncValue<SharingPreferences?>, SharingPrefsParams>(
-  (ref, params) {
-    final repository = ref.watch(householdRepositoryProvider);
-    return SharingPrefsNotifier(repository, params.userId, params.householdId);
-  },
-);
-
 // ============================================================================
 // HOUSEHOLD SUMMARY
 // ============================================================================
@@ -1001,89 +714,6 @@ class HouseholdSummaryParams {
       startDate.hashCode ^
       endDate.hashCode;
 }
-
-/// Household summary provider with currency and date range support
-final householdSummaryProvider =
-    FutureProvider.family<HouseholdSummary?, HouseholdSummaryParams>(
-  (ref, params) async {
-    if (!isBackendHouseholdId(params.householdId)) {
-      return null;
-    }
-    // The summary includes the actor's own private rows: never share a
-    // device cache entry between accounts.
-    final userId = ref.watch(authProvider.select((user) => user.uid));
-    if (userId.isEmpty) return null;
-
-    ref.watch(dashboardRefreshSignalProvider);
-    final repository = ref.watch(householdRepositoryProvider);
-    final cacheKey = _householdSummaryCacheKey(params, userId);
-    final cached = await _readHouseholdCachedObject(
-      cacheKey,
-      HouseholdSummary.fromJson,
-    );
-    if (ref.watch(networkReachabilityProvider).valueOrNull == false) {
-      if (cached != null) {
-        return cached;
-      }
-
-      return null;
-    }
-
-    // Use a tighter timeout so dashboard widgets fail fast instead of
-    // appearing to load forever when the backend is slow/unresponsive.
-    const timeout = Duration(seconds: 10);
-    const maxAttempts = 1;
-    Exception? lastError;
-
-    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-      if (attempt > 1) {
-        // Simple backoff between retries
-        await Future.delayed(Duration(milliseconds: 250 * attempt));
-      }
-
-      try {
-        final summary = await repository
-            .getHouseholdSummary(
-              householdId: params.householdId,
-              currency: params.currency,
-              startDate: params.startDate,
-              endDate: params.endDate,
-            )
-            .timeout(timeout);
-        unawaited(_writeHouseholdCachedObject(
-          cacheKey,
-          summary,
-          (value) => value.toJson(),
-        ));
-
-        return summary;
-      } on TimeoutException catch (e) {
-        lastError = e;
-
-        FirebaseCrashlytics.instance.log(
-            '⚠️ householdSummaryProvider timeout (attempt $attempt/$maxAttempts) for ${params.householdId} ${params.currency}');
-      } on FunctionException catch (e) {
-        lastError = e;
-
-        FirebaseCrashlytics.instance.log(
-            '⚠️ householdSummaryProvider function error ${e.status} (attempt $attempt/$maxAttempts) for ${params.householdId} ${params.currency}');
-        // For auth/permission issues, do not keep retrying
-        if (e.status == 401 || e.status == 403) break;
-      } catch (e) {
-        lastError = e is Exception ? e : Exception(e.toString());
-
-        FirebaseCrashlytics.instance.log(
-            '⚠️ householdSummaryProvider error (attempt $attempt/$maxAttempts) for ${params.householdId} ${params.currency}: $e');
-      }
-    }
-
-    if (cached != null) {
-      return cached;
-    }
-
-    throw lastError ?? Exception('Unknown household summary error');
-  },
-);
 
 // ============================================================================
 // HOUSEHOLD SPLITS
@@ -1223,9 +853,12 @@ final householdHomeSplitGroupsProvider = FutureProvider.autoDispose
     if (!isBackendHouseholdId(params.householdId)) {
       return const <ExpenseSplitGroup>[];
     }
-    final dashboardGeneration = ref.watch(dashboardRefreshSignalProvider);
-    final transactionGeneration =
-        ref.watch(transactionsFeedRefreshSignalProvider);
+    final dashboardGeneration = ref.watch(
+      serverTotalsSignalProvider(dashboardRefreshSignalProvider),
+    );
+    final transactionGeneration = ref.watch(
+      serverTotalsSignalProvider(transactionsFeedRefreshSignalProvider),
+    );
     final generation = '$dashboardGeneration:$transactionGeneration';
     var disposed = false;
     ref.onDispose(() => disposed = true);
@@ -1707,10 +1340,10 @@ final householdExpensesProvider = FutureProvider.autoDispose
       // Fetch expenses (RLS allows: own or any with same household membership)
       // Include ALL expenses with this household_id, regardless of split_group_id.
       // Expenses logged via WhatsApp AI bot may not have a split group yet.
-      dynamic buildExpensesQuery(String selectFields) {
+      dynamic buildExpensesQuery() {
         var query = supabase
             .from('expenses')
-            .select(selectFields)
+            .select(_householdExpenseFields)
             .eq('household_id', params.householdId)
             .or('is_recurring.eq.false,is_recurring.is.null')
             .isFilter('deleted_at', null);
@@ -1725,8 +1358,7 @@ final householdExpensesProvider = FutureProvider.autoDispose
         return query;
       }
 
-      Future<List<Map<String, dynamic>>> fetchExpenses(
-          String selectFields) async {
+      Future<List<Map<String, dynamic>>> fetchExpenses() async {
         if (params.limit <= 0) {
           const pageSize = 1000;
           const maxPages = 200;
@@ -1736,7 +1368,7 @@ final householdExpensesProvider = FutureProvider.autoDispose
 
           for (var page = 0; page < maxPages; page++) {
             if (!ownsRead()) return const <Map<String, dynamic>>[];
-            final response = await buildExpensesQuery(selectFields)
+            final response = await buildExpensesQuery()
                 .order('date', ascending: false)
                 .order('created_at', ascending: false)
                 .order('id', ascending: false)
@@ -1766,7 +1398,7 @@ final householdExpensesProvider = FutureProvider.autoDispose
           return allRows;
         }
 
-        final response = await buildExpensesQuery(selectFields)
+        final response = await buildExpensesQuery()
             .order('date', ascending: false)
             .order('created_at', ascending: false)
             .order('id', ascending: false)
@@ -1775,11 +1407,7 @@ final householdExpensesProvider = FutureProvider.autoDispose
         return (response as List).cast<Map<String, dynamic>>();
       }
 
-      final result = await fetchHouseholdExpensesWithCompatibility(
-        fetchExpenses: fetchExpenses,
-        ownsRead: ownsRead,
-      );
-      final expensesList = result.rows;
+      final expensesList = await fetchExpenses();
       if (!ownsRead()) return const <ExpenseEntry>[];
 
       if (expensesList.isEmpty) {
@@ -1837,21 +1465,10 @@ final householdExpensesProvider = FutureProvider.autoDispose
         }
       }
 
-      final cachedExpensesById = <String, ExpenseEntry>{
-        if (!result.includesMerchantMetadata && cached != null)
-          for (final expense in cached.items) expense.id: expense,
-      };
       for (final expense in expensesList) {
         final userId = expense['user_id'] as String?;
         if (userId != null && usersMap.containsKey(userId)) {
           expense['users'] = usersMap[userId];
-        }
-        final cachedExpense = cachedExpensesById[expense['id']];
-        if (cachedExpense != null &&
-            cachedExpense.merchantId != null &&
-            cachedExpense.merchantId == expense['merchant_id']) {
-          expense['merchant_domain'] = cachedExpense.merchantDomain;
-          expense['merchant_logo_url'] = cachedExpense.merchantLogoUrl;
         }
       }
 
@@ -2125,11 +1742,6 @@ class OptimisticSettlementPaymentsNotifier
       if (updated.isNotEmpty) householdId: updated,
     };
   }
-
-  void clearHousehold(String householdId) {
-    if (!state.containsKey(householdId)) return;
-    state = {...state}..remove(householdId);
-  }
 }
 
 final optimisticSettlementPaymentsProvider = StateNotifierProvider<
@@ -2313,7 +1925,9 @@ final householdPairwiseSettlementBalancesV2Provider = FutureProvider.autoDispose
     .family<List<SettlementPairwiseBalance>, PairwiseSettlementBalancesParams>(
   (ref, params) async {
     ref.watch(householdRemoteMutationRefreshSignalProvider(params.householdId));
-    ref.watch(transactionsFeedRefreshSignalProvider);
+    ref.watch(
+      serverTotalsSignalProvider(transactionsFeedRefreshSignalProvider),
+    );
     if (!isBackendHouseholdId(params.householdId)) {
       return const <SettlementPairwiseBalance>[];
     }
@@ -2390,7 +2004,9 @@ final householdSettlementCalculationV3Provider = FutureProvider.autoDispose
     .family<SettlementCalculationV3, SettlementBreakdownV2Params>(
   (ref, params) async {
     ref.watch(householdRemoteMutationRefreshSignalProvider(params.householdId));
-    ref.watch(transactionsFeedRefreshSignalProvider);
+    ref.watch(
+      serverTotalsSignalProvider(transactionsFeedRefreshSignalProvider),
+    );
     if (!isBackendHouseholdId(params.householdId)) {
       return SettlementCalculationV3(
         netCents: 0,
@@ -2546,7 +2162,3 @@ final householdSettlementHistoryProvider = FutureProvider.autoDispose
       params.limit > 0 ? events.take(params.limit).toList() : events;
   return limited;
 });
-
-bool _shouldKeepQueuedLocalMutation(Object error) {
-  return ErrorHandler.isRetryable(error);
-}

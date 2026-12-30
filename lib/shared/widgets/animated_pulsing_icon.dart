@@ -7,13 +7,11 @@ class AnimatedPulsingIcon extends HookWidget {
     required this.color,
     this.icon = Icons.auto_awesome_rounded,
     this.containerSize = 72.0,
-    this.iconSize = 36.0,
   });
 
   final Color color;
   final IconData icon;
   final double containerSize;
-  final double iconSize;
 
   @override
   Widget build(BuildContext context) {

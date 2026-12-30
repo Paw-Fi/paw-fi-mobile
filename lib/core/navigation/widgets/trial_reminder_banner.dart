@@ -12,7 +12,6 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
-import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_products_provider.dart';
 import 'package:moneko/features/subscription/presentation/providers/iap_controller_provider.dart';
@@ -57,25 +56,10 @@ class TrialReminderBannerGate extends HookConsumerWidget {
     final subscription = subscriptionAsync.valueOrNull;
     final isSubscriptionResolved =
         subscriptionAsync.hasValue || subscriptionAsync.hasError;
-    final subscriptionManagementAsync =
-        ref.watch(subscriptionManagementProvider);
-    final managedSubscription =
-        subscriptionManagementAsync.knownDetails?.subscription;
 
-    final hasPaidAccessFromPrimary = (subscription?.isSubscribed ?? false) &&
-        subscription?.status?.toLowerCase() != 'trialing';
-    final hasPaidAccessFromManagement =
-        (managedSubscription?.isSubscribed ?? false) &&
-            managedSubscription?.status?.toLowerCase() != 'trialing';
-    final hasConfirmedPaidAccess =
-        hasPaidAccessFromPrimary || hasPaidAccessFromManagement;
-
-    final trialSubscription = subscription?.status?.toLowerCase() == 'trialing'
-        ? subscription
-        : managedSubscription?.status?.toLowerCase() == 'trialing'
-            ? managedSubscription
-            : null;
-    final trialEndsAt = trialSubscription?.currentPeriodEnd;
+    final trialEndsAt = subscription?.status?.toLowerCase() == 'trialing'
+        ? subscription?.currentPeriodEnd
+        : null;
     final computedTrialDaysLeft = _computeTrialDaysLeft(trialEndsAt);
     final effectiveTrialDaysLeft = computedTrialDaysLeft;
     final trialReminderMilestone =
@@ -120,21 +104,8 @@ class TrialReminderBannerGate extends HookConsumerWidget {
       };
     }, [trialReminderDismissKey, trialReminderMilestone]);
 
-    useEffect(() {
-      final lifecycle = AppLifecycleListener(
-        onStateChange: (state) {
-          if (state != AppLifecycleState.resumed || auth.uid.isEmpty) return;
-          unawaited(ref.read(subscriptionNotifierProvider.notifier).refresh());
-          unawaited(
-              ref.read(subscriptionManagementProvider.notifier).refresh());
-        },
-      );
-      return lifecycle.dispose;
-    }, [auth.uid]);
-
     final shouldShowTrialReminderBanner = !previewState.isActive &&
         isSubscriptionResolved &&
-        !hasConfirmedPaidAccess &&
         effectiveTrialDaysLeft != null &&
         trialReminderMilestone != null &&
         hasResolvedTrialReminderVisibility.value &&
@@ -154,28 +125,16 @@ class TrialReminderBannerGate extends HookConsumerWidget {
             await context.push('/plan-selection?mode=resubscribe');
             if (auth.uid.isEmpty) return;
 
-            Future<void> refreshSubscriptionState() async {
-              await ref.read(subscriptionNotifierProvider.notifier).refresh();
-              await ref.read(subscriptionManagementProvider.notifier).refresh();
-            }
+            Future<void> refreshSubscriptionState() =>
+                ref.read(subscriptionNotifierProvider.notifier).refresh();
 
             await refreshSubscriptionState();
 
             for (var attempt = 0; attempt < 3; attempt++) {
-              final primary =
+              final current =
                   ref.read(subscriptionNotifierProvider).valueOrNull;
-              final managed = ref
-                  .read(subscriptionManagementProvider)
-                  .knownDetails
-                  ?.subscription;
-              final hasPaidAccessFromPrimary =
-                  (primary?.isSubscribed ?? false) &&
-                      primary?.status?.toLowerCase() != 'trialing';
-              final hasPaidAccessFromManagement =
-                  (managed?.isSubscribed ?? false) &&
-                      managed?.status?.toLowerCase() != 'trialing';
-
-              if (hasPaidAccessFromPrimary || hasPaidAccessFromManagement) {
+              if ((current?.isSubscribed ?? false) &&
+                  current?.status?.toLowerCase() != 'trialing') {
                 break;
               }
 
@@ -215,18 +174,6 @@ class ExpiredSubscriptionBannerGate extends HookConsumerWidget {
     final subscription = subscriptionAsync.valueOrNull;
     final isSubscriptionResolved =
         subscriptionAsync.hasValue || subscriptionAsync.hasError;
-    final subscriptionManagementAsync =
-        ref.watch(subscriptionManagementProvider);
-    final managedSubscription =
-        subscriptionManagementAsync.knownDetails?.subscription;
-    final productsAsync = ref.watch(subscriptionProductsProvider);
-    final iapStateAsync = ref.watch(iapControllerProvider);
-
-    final expiredSubscription = hasExpiredSubscriptionAccess(subscription)
-        ? subscription
-        : hasExpiredSubscriptionAccess(managedSubscription)
-            ? managedSubscription
-            : null;
     final dismissKey = auth.uid.isNotEmpty
         ? _expiredSubscriptionBannerDismissedKey(auth.uid)
         : null;
@@ -262,7 +209,7 @@ class ExpiredSubscriptionBannerGate extends HookConsumerWidget {
 
     final shouldShowExpiredBanner = !previewState.isActive &&
         isSubscriptionResolved &&
-        expiredSubscription != null &&
+        hasExpiredSubscriptionAccess(subscription) &&
         dismissKey != null &&
         hasResolvedVisibility.value &&
         !hasDismissed.value;
@@ -287,8 +234,8 @@ class ExpiredSubscriptionBannerGate extends HookConsumerWidget {
     final plans = buildPlusPlanOptions(
       context: context,
       useIap: useIap,
-      productsAsync: productsAsync,
-      iapStateAsync: iapStateAsync,
+      productsAsync: ref.watch(subscriptionProductsProvider),
+      iapStateAsync: ref.watch(iapControllerProvider),
     );
     final yearlyPlan =
         plans.where((p) => p.billingInterval == 'yearly').firstOrNull;
@@ -303,7 +250,6 @@ class ExpiredSubscriptionBannerGate extends HookConsumerWidget {
             await context.push('/plan-selection?mode=resubscribe');
             if (auth.uid.isEmpty) return;
             await ref.read(subscriptionNotifierProvider.notifier).refresh();
-            await ref.read(subscriptionManagementProvider.notifier).refresh();
           }());
         },
         onDismissTap: () {

@@ -11,12 +11,10 @@ class InviteMembersPage extends ConsumerWidget {
   const InviteMembersPage({
     super.key,
     required this.householdId,
-    required this.householdName,
     required this.onDone,
   });
 
   final String householdId;
-  final String householdName;
   final VoidCallback onDone;
 
   @override
@@ -39,7 +37,6 @@ class InviteMembersPage extends ConsumerWidget {
                 delegate: SliverChildListDelegate([
                   HouseholdMembersPanel(
                     householdId: householdId,
-                    householdName: householdName,
                     onDone: onDone,
                   ),
                 ]),

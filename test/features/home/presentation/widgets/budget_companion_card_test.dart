@@ -747,11 +747,11 @@ void main() {
   );
 
   for (final sample in [
-    (28.0, 'cat-pecentage-0-50.png'),
-    (60.0, 'cat-pecentage-50-75.png'),
-    (80.0, 'cat-pecentage-75-99.png'),
-    (100.0, 'cat-pecentage-overlimit.png'),
-    (108.0, 'cat-pecentage-overlimit.png'),
+    (28.0, 'cat-pecentage-0-50.webp'),
+    (60.0, 'cat-pecentage-50-75.webp'),
+    (80.0, 'cat-pecentage-75-99.webp'),
+    (100.0, 'cat-pecentage-overlimit.webp'),
+    (108.0, 'cat-pecentage-overlimit.webp'),
   ]) {
     testWidgets('mascot, message and progress at ${sample.$1}%', (
       tester,

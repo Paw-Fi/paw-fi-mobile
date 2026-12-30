@@ -185,22 +185,3 @@ const onboardingSharedQuestionSteps = <OnboardingQuestionStep>[
     ],
   ),
 ];
-
-String? onboardingQuestionLabelFromValue({
-  required BuildContext context,
-  required int stepIndex,
-  required String? value,
-}) {
-  if (value == null || value.isEmpty) {
-    return null;
-  }
-  if (stepIndex < 0 || stepIndex >= onboardingSharedQuestionSteps.length) {
-    return null;
-  }
-  for (final option in onboardingSharedQuestionSteps[stepIndex].options) {
-    if (option.value == value) {
-      return option.getLabel(context);
-    }
-  }
-  return null;
-}

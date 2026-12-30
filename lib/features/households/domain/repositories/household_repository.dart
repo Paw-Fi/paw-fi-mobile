@@ -1,5 +1,4 @@
 import '../entities/household.dart';
-import '../entities/household_summary.dart';
 import '../entities/expense_split.dart';
 import '../entities/shared_budget.dart';
 
@@ -56,56 +55,6 @@ abstract class HouseholdRepository {
     String? startDate,
     String? endDate,
   });
-  Future<Map<String, dynamic>> computeSplit(SplitRequest request);
   // Budgets
   Future<List<SharedBudget>> getHouseholdBudgets(String householdId);
-  Future<SharedBudget> createBudget({
-    required String householdId,
-    required String name,
-    required String period,
-    required String currency,
-    required int amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    String? budgetType,
-    bool? countSplitPortionOnly,
-  });
-  Future<SharedBudget> updateBudget({
-    required String budgetId,
-    String? name,
-    int? amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    bool? isActive,
-  });
-  Future<void> deleteBudget(String budgetId);
-
-  // Sharing preferences
-  Future<SharingPreferences?> getSharingPreferences({
-    required String userId,
-    required String householdId,
-  });
-  Future<SharingPreferences> updateSharingPreferences({
-    required String userId,
-    required String householdId,
-    ShareScope? defaultTransactionShareScope,
-    ShareScope? defaultAccountShareScope,
-    Map<String, String>? perCategoryOverrides,
-    bool? enableNudges,
-    String? nudgeQuietHoursStart,
-    String? nudgeQuietHoursEnd,
-  });
-
-  // Summary
-  Future<HouseholdSummary> getHouseholdSummary({
-    required String householdId,
-    required String currency,
-    String? startDate,
-    String? endDate,
-  });
-
-  // Realtime subscriptions (optional)
-  Stream<List<HouseholdMember>>? watchHouseholdMembers(String householdId);
-  Stream<List<HouseholdInvite>>? watchHouseholdInvites(String householdId);
-  Stream<List<SharedBudget>>? watchHouseholdBudgets(String householdId);
 }

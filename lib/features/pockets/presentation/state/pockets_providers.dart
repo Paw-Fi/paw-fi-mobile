@@ -29,6 +29,7 @@ import 'package:moneko/features/auth/presentation/states/auth_session_renewed_pr
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/utils/converted_transaction_summary.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/domain/held_pocket_plan.dart';
@@ -38,9 +39,11 @@ import 'package:moneko/features/pockets/domain/pocket_transaction_reference.dart
 import 'package:moneko/features/pockets/presentation/state/pocket_feature_hint_provider.dart';
 import 'package:moneko/features/pockets/data/pocket_assignment_mutation_service.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
+import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/pockets/data/pocket_month_mutation_service.dart';
 import 'package:moneko/features/pockets/data/pockets_month_request_gate.dart';
+import 'package:moneko/features/pockets/data/pockets_months_reader.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_cache_store.dart';
 import 'package:moneko/features/pockets/presentation/constants/budget_templates.dart';
 
@@ -49,6 +52,7 @@ import 'package:moneko/features/recurring/domain/models/recurring_transaction.da
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
+import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 
 final pocketWallClockProvider = Provider<DateTime Function()>((ref) {
@@ -196,6 +200,9 @@ class _PocketsMonthCache {
 
   final _entries = <_CacheKey, _PocketsMonthCacheEntry>{};
 
+  /// When something a month depends on last may have changed, by user.
+  final _changedAt = <String, DateTime>{};
+
   void clear() => _entries.clear();
 
   void invalidate(_CacheKey key) => _entries.remove(key);
@@ -204,6 +211,16 @@ class _PocketsMonthCache {
     if (userId.trim().isEmpty) return;
     _entries.removeWhere((key, _) => key.userId == userId);
   }
+
+  void noticeChange(String userId) {
+    _changedAt[userId] = DateTime.now();
+    invalidateUser(userId);
+  }
+
+  /// Whether a month the device saved at [savedAt] may miss a change: it is
+  /// shown, but the server has to be asked.
+  bool isFromBeforeChange(String userId, DateTime savedAt) =>
+      _changedAt[userId]?.isBefore(savedAt) == false;
 
   PocketsState? getAny(_CacheKey key, DateTime now) {
     final entry = _entries[key];
@@ -239,18 +256,24 @@ class _PocketsMonthCache {
     entry.inFlight = null;
   }
 
-  void set(_CacheKey key, PocketsState state, DateTime now) {
+  /// [answeredAt] is when the server gave [state], if that was not just now.
+  void set(
+    _CacheKey key,
+    PocketsState state,
+    DateTime now, {
+    DateTime? answeredAt,
+  }) {
     final entry = _entries.putIfAbsent(
       key,
       () => _PocketsMonthCacheEntry(
         state: state,
-        fetchedAt: now,
+        fetchedAt: answeredAt ?? now,
         lastAccessAt: now,
       ),
     );
 
     entry.state = state;
-    entry.fetchedAt = now;
+    entry.fetchedAt = answeredAt ?? now;
     entry.lastAccessAt = now;
     entry.inFlight = null;
 
@@ -606,7 +629,8 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
     if (prevId != nextId) {
       ref.read(pocketsMonthRequestGateProvider)
         ..invalidate()
-        ..resetBackoff();
+        ..resetBackoff()
+        ..monthsReader?.forget();
       _pocketsMonthCache.clear();
       if (prevId.isNotEmpty) {
         unawaited(clearPocketsCachesForUser(ref, userId: prevId));
@@ -659,47 +683,27 @@ final _pocketsMonthCacheInvalidationProvider = Provider<void>((ref) {
     }
   });
 
-  // Push-triggered refreshes (new transactions, sync, etc.).
-  ref.listen(transactionsFeedRefreshSignalProvider, (previous, next) {
-    if (previous == null) return;
-    if (previous != next) {
-      invalidateSharedReads();
-      final uid = ref.read(authProvider).uid;
-      if (uid.isNotEmpty) {
-        _invalidatePocketsCachesForUser(ref, uid);
-      } else {
-        _pocketsMonthCache.clear();
-      }
-    }
-  });
-
-  // UI-triggered refreshes (e.g., transaction saves) typically bump this.
-  ref.listen(dashboardRefreshSignalProvider, (previous, next) {
-    if (previous == null) return;
-    if (previous != next) {
-      invalidateSharedReads();
-      final uid = ref.read(authProvider).uid;
-      if (uid.isNotEmpty) {
-        _invalidatePocketsCachesForUser(ref, uid);
-      } else {
-        _pocketsMonthCache.clear();
-      }
-    }
-  });
-
-  // Budget edits do not change transactions, so they need their own signal.
-  // This keeps every mounted month provider (including Home's visible period
-  // rings) in sync with the optimistic persisted pocket snapshot.
-  ref.listen(pocketsRefreshSignalProvider, (previous, next) {
+  void noticeChange(int? previous, int next) {
     if (previous == null || previous == next) return;
     invalidateSharedReads();
     final uid = ref.read(authProvider).uid;
     if (uid.isNotEmpty) {
-      _invalidatePocketsCachesForUser(ref, uid);
+      _pocketsMonthCache.noticeChange(uid);
     } else {
       _pocketsMonthCache.clear();
     }
-  });
+  }
+
+  // Push-triggered refreshes (new transactions, sync, etc.).
+  ref.listen(transactionsFeedRefreshSignalProvider, noticeChange);
+
+  // UI-triggered refreshes (e.g., transaction saves) typically bump this.
+  ref.listen(dashboardRefreshSignalProvider, noticeChange);
+
+  // Budget edits do not change transactions, so they need their own signal.
+  // This keeps every mounted month provider (including Home's visible period
+  // rings) in sync with the optimistic persisted pocket snapshot.
+  ref.listen(pocketsRefreshSignalProvider, noticeChange);
 });
 
 @foundation.visibleForTesting
@@ -3619,6 +3623,8 @@ const String pocketsOfflineUnavailableError = 'pockets_offline_unavailable';
 
 class PocketsNotifier extends StateNotifier<PocketsState> {
   PocketsNotifier(this.ref, this.params) : super(PocketsState.initial()) {
+    _seenTotalsStep = serverTotalsStep(ref.read);
+    _seenUnsentStep = unsentEntriesStep(ref.read);
     // Auto-load once when the notifier is created.
     // This ensures that:
     // - The first time a pockets provider is watched, data starts loading immediately.
@@ -3642,10 +3648,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           previousRevision == nextRevision) {
         return;
       }
-      _scheduleSilentReload();
+      _scheduleSilentReload(onlyEntriesStored: true);
     });
     ref.listen<int>(pocketsRefreshSignalProvider, (previous, next) {
       if (previous == null || previous == next) return;
+      _serverMayDiffer = true;
       _scheduleSilentReload();
       if (state.hasChanges) {
         unawaited(_applyLocalV2PocketSpendOverlay(preserveBudgetDraft: true));
@@ -3721,6 +3728,15 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   Timer? _silentReloadTimer;
   bool _isFastLocalOverlayScheduled = false;
   int _refreshRevision = 0;
+
+  /// The reload that is due was asked for by more than entries stored on this
+  /// device. It stays so until a month read after that is on show.
+  bool _isReloadUrgent = false;
+
+  /// The server's month may be another one than the one on show was made of.
+  bool _serverMayDiffer = true;
+  int _seenTotalsStep = 0;
+  int _seenUnsentStep = 0;
   int _pocketsMutationSequence = 0;
   String? _latestPocketsMutationRevision;
   Object? _stagedEnvelopeSnapshot;
@@ -4104,10 +4120,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     super.dispose();
   }
 
-  void _scheduleSilentReload() {
+  void _scheduleSilentReload({bool onlyEntriesStored = false}) {
     if (!mounted) return;
     _refreshRevision++;
     _hasPendingSilentReload = true;
+    if (!onlyEntriesStored) _isReloadUrgent = true;
     if (state.hasChanges) return;
     _applyFastInMemoryPocketExpenseOverlay();
     if (!_isFastLocalOverlayScheduled) {
@@ -4122,8 +4139,12 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
       _pocketsMonthCache.clearInFlight(cacheKey);
     }
     if (state.isLoading && _hasLoadedOnce) return;
-    // Trailing debounce: every signal of one burst restarts the wait, so the
-    // burst ends in a single reload. The local overlay above is not delayed.
+    _reloadAfterBurst();
+  }
+
+  /// Trailing debounce: every signal of one burst restarts the wait, so the
+  /// burst ends in a single reload. The local overlay is not delayed.
+  void _reloadAfterBurst() {
     _silentReloadTimer?.cancel();
     _silentReloadTimer = Timer(pocketsSilentReloadDebounce, () {
       _silentReloadTimer = null;
@@ -4175,12 +4196,56 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           _hasPendingSilentReload &&
           !state.hasChanges &&
           _silentReloadTimer == null) {
+        if (_incomingPages() case final pages?) {
+          unawaited(
+            pages
+                .timeout(
+                  // A dead connection holds a month up no longer than its own.
+                  PocketsMonthRequestGate.defaultSendTimeout,
+                  onTimeout: () => _isReloadUrgent = true,
+                )
+                .then((_) {
+                  if (mounted) _reloadAfterBurst();
+                }),
+          );
+          return;
+        }
         _hasPendingSilentReload = false;
-        await _load(bypassCache: true);
+        _noticeWhatChanged();
+        await _load(bypassCache: true, isUnchanged: !_serverMayDiffer);
       }
     } finally {
       _isDrainingSilentReload = false;
     }
+  }
+
+  /// Set while a sync still brings pages and nothing but stored entries asks
+  /// for the reload: the server is asked once, when they are in, and not again
+  /// for every list that is stored meanwhile.
+  Future<void>? _incomingPages() =>
+      _isReloadUrgent ||
+          !state.hasDisplayData ||
+          !ref.exists(mobileSyncServiceProvider)
+      ? null
+      : ref.read(mobileSyncServiceProvider).valueOrNull?.incomingPages;
+
+  /// Entries stored on this device that still wait to be sent cannot have
+  /// changed the server's month; the reload counts them over the month it read
+  /// last. Whatever else ended in this burst may have.
+  void _noticeWhatChanged() {
+    final totals = serverTotalsStep(ref.read);
+    final unsent = unsentEntriesStep(ref.read);
+    if (totals != _seenTotalsStep || unsent == _seenUnsentStep) {
+      _serverMayDiffer = true;
+    }
+    _seenTotalsStep = totals;
+    _seenUnsentStep = unsent;
+  }
+
+  /// The month on show holds all that was known when it was read.
+  void _noticeShown() {
+    _serverMayDiffer = false;
+    _isReloadUrgent = false;
   }
 
   Future<bool> _applyFastLocalPocketExpenseOverlay() async {
@@ -4446,7 +4511,11 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     await load(bypassCache: true, force: true);
   }
 
-  Future<void> _load({bool bypassCache = false, bool force = false}) async {
+  Future<void> _load({
+    bool bypassCache = false,
+    bool force = false,
+    bool isUnchanged = false,
+  }) async {
     final refreshRevision = _refreshRevision;
 
     if (!mounted || _stagedEnvelopeSnapshot != null) return;
@@ -4634,6 +4703,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                           _refreshRevision != backgroundRefreshRevision) {
                         return;
                       }
+                      _noticeShown();
                       state = _withPendingCategoryAssignments(reviewed);
                     })
                     .catchError((Object error, StackTrace stackTrace) {}),
@@ -4659,12 +4729,27 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
               final cachedAt = resolvePersistedPocketsCachedAt(
                 persistedPayload,
               );
-              final isFresh = !pending.any && cachedAt != null
-                  ? now.difference(cachedAt) <=
-                        _pocketsCacheTtl(cacheKey, monthStart)
-                  : false;
+              // From before a change it counts as old, also when the read that
+              // follows fails.
+              final answeredAt =
+                  cachedAt == null ||
+                      _pocketsMonthCache.isFromBeforeChange(
+                        authUser.uid,
+                        cachedAt,
+                      )
+                  ? DateTime.fromMillisecondsSinceEpoch(0)
+                  : cachedAt;
+              final isFresh =
+                  !pending.any &&
+                  now.difference(answeredAt) <=
+                      _pocketsCacheTtl(cacheKey, monthStart);
 
-              _pocketsMonthCache.set(cacheKey, persistedState, now);
+              _pocketsMonthCache.set(
+                cacheKey,
+                persistedState,
+                now,
+                answeredAt: answeredAt,
+              );
               if (!mounted) return;
               // A cold start (also offline) offers Pocket decisions as the
               // server last reported them; the next read confirms or hides.
@@ -4707,6 +4792,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                         _refreshRevision != backgroundRefreshRevision) {
                       return;
                     }
+                    _noticeShown();
                     state = _withPendingCategoryAssignments(reviewed);
                   } catch (error) {}
                 });
@@ -4772,17 +4858,28 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
         allowCurrencyFallback: allowCurrencyFallback,
         showLoadingIndicator: true,
         force: force,
+        isUnchanged: isUnchanged,
       );
-      if (!mounted) return;
-      if (_refreshRevision != refreshRevision) {
-        return;
-      }
+      // Something changed since this read began, and another one follows. What
+      // is on show may hold that change already and stays. Where nothing is on
+      // show yet, this answer is shown until then.
+      bool isOutdated() => _refreshRevision != refreshRevision;
+      bool isUseless() =>
+          !mounted ||
+          authUser.uid != ref.read(authProvider).uid ||
+          (isOutdated() && (state.hasDisplayData || state.hasChanges));
+      if (isUseless()) return;
       final loadedWithReviewDraft = await _withNeedsReviewPocketDraft(
         loadedState,
         userId: authUser.uid,
       );
-      if (!mounted || _refreshRevision != refreshRevision) return;
+      if (isUseless()) return;
       state = _withPendingCategoryAssignments(loadedWithReviewDraft);
+      if (isOutdated()) {
+        await _applyFastLocalOverlays();
+      } else {
+        _noticeShown();
+      }
 
       return;
     } catch (e) {
@@ -4852,8 +4949,14 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
   }
 
   /// Reads of the month the user is looking at (Home period or Pockets page)
-  /// start before neighbour preloads.
+  /// start before neighbour preloads and those for the home-screen widgets of
+  /// the other Spaces.
   bool _isForegroundMonth(DateTime monthStart) {
+    if (ref.exists(householdScopeProvider) &&
+        ref.read(householdScopeProvider).activeAccountHouseholdId !=
+            params.householdId) {
+      return false;
+    }
     bool isMonth(DateTime? date) =>
         date != null &&
         financialCycleStartForDate(
@@ -4879,6 +4982,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required bool allowCurrencyFallback,
     required bool highPriority,
     required bool force,
+    required bool isUnchanged,
   }) {
     // Identical overlapping reads from any provider instance share one call.
     return ref
@@ -4902,8 +5006,21 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
             includeUpcomingRecurring: includeUpcomingRecurring,
             allowCurrencyFallback: allowCurrencyFallback,
           ),
+          // Only a read without forecasts, which every read is, can go
+          // together with others.
+          ask: includeUpcomingRecurring
+              ? null
+              : PocketsMonthAsk(
+                  userId: userId,
+                  scope: scopeType.name,
+                  householdId: householdId,
+                  budgetMonth: _budgetMonthForPeriod(periodMonth),
+                  currency: selectedCurrency,
+                  allowCurrencyFallback: allowCurrencyFallback,
+                ),
           highPriority: highPriority,
           force: force,
+          isUnchanged: isUnchanged,
         );
   }
 
@@ -4995,6 +5112,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
     required bool allowCurrencyFallback,
     required bool showLoadingIndicator,
     bool force = false,
+    bool isUnchanged = false,
   }) async {
     final refreshRevision = _refreshRevision;
     final existingInFlight = _pocketsMonthCache.getInFlight(cacheKey);
@@ -5026,6 +5144,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                   allowCurrencyFallback: false,
                   highPriority: highPriority,
                   force: force,
+                  isUnchanged: isUnchanged,
                 ),
               ),
             )
@@ -5040,6 +5159,7 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
                 allowCurrencyFallback: allowCurrencyFallback,
                 highPriority: highPriority,
                 force: force,
+                isUnchanged: isUnchanged,
               ),
             ];
       final payload = payloads.firstWhere(
@@ -5126,7 +5246,8 @@ class PocketsNotifier extends StateNotifier<PocketsState> {
           .map((e) => e['id'] as String)
           .toList(growable: false);
 
-      if (envIds.isNotEmpty) {
+      // Servers before 20261230110000 return the Pockets without their picture.
+      if (envRows.any((row) => !row.containsKey('logo_url'))) {
         try {
           final logoRows = await supabase
               .from('budget_envelopes')

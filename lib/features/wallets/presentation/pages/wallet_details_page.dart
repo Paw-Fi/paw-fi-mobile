@@ -466,7 +466,6 @@ class WalletDetailsPage extends HookConsumerWidget {
       ref.invalidate(bankConnectionsProvider);
       ref.invalidate(bankAccountsProvider);
       await Future.wait([
-        ref.read(scopedWalletsProvider.notifier).refreshFromNetwork(),
         ref
             .read(walletsPageStateProvider(walletsScopeQuery).notifier)
             .refresh(),

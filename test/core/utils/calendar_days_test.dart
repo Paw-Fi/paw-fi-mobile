@@ -4,8 +4,9 @@ import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/home/presentation/state/date_range_utils.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection.dart';
-import 'package:moneko/features/home/presentation/utils/recurrence_counting.dart';
 import 'package:moneko/features/insights/presentation/state/monthly_report_provider.dart';
+import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 
 /// Every day of four years, in the time zone of this machine: the days on which
 /// it changes its clocks are the ones that matter (23 or 25 hours). A machine
@@ -144,17 +145,29 @@ void main() {
 
   test('a weekly series has one payment in every week', () {
     for (final day in _days) {
+      final series = RecurringTransaction(
+        id: 'weekly',
+        date: day,
+        category: 'food',
+        amount: 10,
+        currency: 'EUR',
+        ownerType: 'me',
+        privacyScope: 'full',
+        recurrenceRule: RecurrenceRule(frequency: 'weekly', anchorDate: day),
+        type: 'expense',
+        attachments: const [],
+        createdAt: day,
+      );
       for (final weeks in [1, 2, 30]) {
-        expect(
-          countOccurrencesByDayStep(
-            anchor: day,
-            rangeStart: _expected(day, weeks * 7),
-            rangeEnd: _expected(day, weeks * 7 + 6),
-            stepDays: 7,
-          ),
-          1,
-          reason: '$day, week $weeks',
+        final payments = projectRecurringTransactionsAsExpenseEntries(
+          recurringTransactions: [series],
+          rangeStart: _expected(day, weeks * 7),
+          rangeEnd: _expected(day, weeks * 7 + 6),
+          includeUnconfirmedOccurrences: true,
         );
+        expect(payments.map((payment) => payment.date), [
+          _expected(day, weeks * 7),
+        ], reason: '$day, week $weeks');
       }
     }
   });

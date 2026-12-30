@@ -2,10 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/sync/transaction_write_refusal.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
-import 'package:moneko/core/ui/notifications/transaction_edit_l10n.dart';
 import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart'
@@ -13,7 +11,6 @@ import 'package:moneko/features/home/presentation/state/category_preferences_pro
 import 'package:moneko/features/home/presentation/widgets/pocket_save_review_sheet.dart';
 import 'package:moneko/features/households/presentation/held_settlement_l10n.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
-import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
 import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_refusal.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 

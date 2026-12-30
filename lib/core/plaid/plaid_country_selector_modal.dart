@@ -4,7 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/plaid/plaid_countries.dart';
 import 'package:moneko/core/plaid/plaid_country_flags.dart';
-import 'package:moneko/core/navigation/main_menu_screen.dart';
+import 'package:moneko/core/plaid/plaid_country_code_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 
 Future<String?> showPlaidCountrySelectorModal(

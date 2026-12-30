@@ -131,22 +131,6 @@ class MockRecurringTransactionsNotifier extends RecurringTransactionsNotifier {
   }
 }
 
-class MockHouseholdDashboardController extends HouseholdDashboardController {
-  MockHouseholdDashboardController(super.repo, super.householdId);
-
-  Future<List<DashboardWidgetConfig>> build() async {
-    return [
-      const DashboardWidgetConfig(
-        id: 'spent-by-you',
-        type: DashboardWidgetType.householdSpentByYou,
-        dateRange: DateRangeFilter.allTime,
-        isVisible: true,
-        order: 0,
-      ),
-    ];
-  }
-}
-
 ExpenseEntry _expense({
   required String id,
   String? userId,
@@ -210,10 +194,7 @@ void main() {
         seededLayout,
       );
 
-      final dashboardRepo = DashboardRepository(
-        prefs,
-        SupabaseClient('http://localhost', 'anon'),
-      );
+      final dashboardRepo = DashboardRepository(prefs);
 
       final household = Household(
         id: _householdId,
@@ -248,8 +229,7 @@ void main() {
           authProvider.overrideWith(() => MockAuth()),
           currentUserIdProvider.overrideWithValue('u1'),
           householdRepositoryProvider.overrideWithValue(householdRepository),
-          dashboardRepositoryFutureProvider
-              .overrideWith((ref) async => dashboardRepo),
+          dashboardRepositoryProvider.overrideWithValue(dashboardRepo),
           analyticsProvider.overrideWith(
             (ref) => MockAnalyticsNotifier(ref, AnalyticsData()),
           ),

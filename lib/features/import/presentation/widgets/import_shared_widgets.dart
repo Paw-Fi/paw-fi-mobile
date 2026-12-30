@@ -2,38 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
-import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
-
-/// Truncates a label for display in menus/pills.
-String truncateMenuLabel(String label, {int maxLength = 20}) {
-  final trimmed = label.trim();
-  if (trimmed.length <= maxLength) return trimmed;
-  return '${trimmed.substring(0, maxLength - 1)}…';
-}
-
-/// Extracts the local-part of an email address (before the '@').
-String emailLocalPart(String email) {
-  final trimmed = email.trim();
-  final atIndex = trimmed.indexOf('@');
-  if (atIndex <= 0) return trimmed;
-  return trimmed.substring(0, atIndex);
-}
-
-/// Returns a short user label: display name if available, or email (optionally
-/// shortened to local-part only).
-String userLabel(
-  AppUser user, {
-  String? profileFullName,
-  required bool shortenEmail,
-}) {
-  final displayName = profileFullName?.trim().isNotEmpty == true
-      ? profileFullName!.trim()
-      : user.displayName?.trim();
-  if (displayName != null && displayName.isNotEmpty) return displayName;
-
-  return shortenEmail ? emailLocalPart(user.email) : user.email.trim();
-}
 
 /// Human-readable label for a known import source app.
 String importSourceLabel(AppLocalizations l10n, ImportSourceApp source) {
@@ -258,49 +227,6 @@ class StandardTile extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// A trailing widget that shows a value with a chevron indicator.
-class ValueChevron extends StatelessWidget {
-  const ValueChevron({
-    super.key,
-    required this.value,
-    this.isPlaceholder = false,
-  });
-
-  final String value;
-  final bool isPlaceholder;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 160),
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: 14,
-              color: isPlaceholder
-                  ? scheme.mutedForeground
-                  : scheme.foreground.withValues(alpha: 0.7),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Icon(
-          Icons.chevron_right,
-          size: 20,
-          color: scheme.mutedForeground.withValues(alpha: 0.6),
-        ),
-      ],
     );
   }
 }

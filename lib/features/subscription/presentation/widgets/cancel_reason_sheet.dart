@@ -131,7 +131,6 @@ class _CancelReasonSheetState extends State<CancelReasonSheet> {
                 itemBuilder: (context, index) {
                   final reason = reasons[index];
                   return _CancelReasonTile(
-                    reason: reason,
                     label: _labelFor(context, reason),
                     isSelected: _selected == reason,
                     onTap: () => setState(() {
@@ -179,13 +178,11 @@ class _CancelReasonSheetState extends State<CancelReasonSheet> {
 
 class _CancelReasonTile extends StatelessWidget {
   const _CancelReasonTile({
-    required this.reason,
     required this.label,
     required this.isSelected,
     required this.onTap,
   });
 
-  final CancelReasonId reason;
   final String label;
   final bool isSelected;
   final VoidCallback onTap;

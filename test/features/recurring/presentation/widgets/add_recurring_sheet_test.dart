@@ -23,7 +23,6 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart'
     as household_split;
 import 'package:moneko/features/households/domain/entities/shared_budget.dart';
-import 'package:moneko/features/households/domain/entities/household_summary.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
@@ -38,7 +37,6 @@ import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/calculator_keypad.dart';
 import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
-import 'package:moneko/features/recurring/presentation/recurring_space_l10n.dart';
 
 class _TestRecurringSaveNotifier extends RecurringTransactionSaveNotifier {
   _TestRecurringSaveNotifier(Ref ref) : super(ref);
@@ -343,76 +341,8 @@ class _FakeHouseholdRepository implements HouseholdRepository {
       throw UnimplementedError();
 
   @override
-  Future<Map<String, dynamic>> computeSplit(
-    household_split.SplitRequest request,
-  ) => throw UnimplementedError();
-
-  @override
   Future<List<SharedBudget>> getHouseholdBudgets(String householdId) async =>
       const [];
-
-  @override
-  Future<SharedBudget> createBudget({
-    required String householdId,
-    required String name,
-    required String period,
-    required String currency,
-    required int amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    String? budgetType,
-    bool? countSplitPortionOnly,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<SharedBudget> updateBudget({
-    required String budgetId,
-    String? name,
-    int? amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    bool? isActive,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<void> deleteBudget(String budgetId) => throw UnimplementedError();
-
-  @override
-  Future<SharingPreferences?> getSharingPreferences({
-    required String userId,
-    required String householdId,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<SharingPreferences> updateSharingPreferences({
-    required String userId,
-    required String householdId,
-    ShareScope? defaultTransactionShareScope,
-    ShareScope? defaultAccountShareScope,
-    Map<String, String>? perCategoryOverrides,
-    bool? enableNudges,
-    String? nudgeQuietHoursStart,
-    String? nudgeQuietHoursEnd,
-  }) => throw UnimplementedError();
-
-  @override
-  Future<HouseholdSummary> getHouseholdSummary({
-    required String householdId,
-    required String currency,
-    String? startDate,
-    String? endDate,
-  }) => throw UnimplementedError();
-
-  @override
-  Stream<List<HouseholdMember>>? watchHouseholdMembers(String householdId) =>
-      null;
-
-  @override
-  Stream<List<HouseholdInvite>>? watchHouseholdInvites(String householdId) =>
-      null;
-
-  @override
-  Stream<List<SharedBudget>>? watchHouseholdBudgets(String householdId) => null;
 }
 
 HouseholdMember _member(

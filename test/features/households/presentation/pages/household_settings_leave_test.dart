@@ -3,13 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
-import 'package:moneko/features/households/presentation/household_membership_l10n.dart';
 import 'package:moneko/features/households/presentation/pages/household_settings_page.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
@@ -94,7 +92,10 @@ class _Selection extends SelectedHouseholdNotifier {
   final List<Household> Function() next;
 
   @override
-  Future<void> initialize({List<Household>? preloadedHouseholds}) async {
+  Future<void> initialize({
+    List<Household>? preloadedHouseholds,
+    String? defaultId,
+  }) async {
     events.add('selection');
     final households = next();
     state = households.isEmpty

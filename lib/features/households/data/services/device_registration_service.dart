@@ -607,7 +607,6 @@ class DeviceRegistrationService {
       final prefs = await SharedPreferences.getInstance();
       final cachePrefix = 'device_reg:$userId:';
       final previousToken = prefs.getString('${cachePrefix}token');
-      final now = DateTime.now();
       if (!_isCurrentAttempt(userId, attemptGeneration)) {
         return DeviceRegistrationResult.unauthenticated;
       }
@@ -643,14 +642,6 @@ class DeviceRegistrationService {
         }
       }
       await prefs.setString('${cachePrefix}token', pushToken);
-      if (!_isCurrentAttempt(userId, attemptGeneration)) {
-        await _clearRegistrationCacheForUser(prefs, userId);
-        return DeviceRegistrationResult.unauthenticated;
-      }
-      await prefs.setString(
-        '${cachePrefix}registered_at',
-        now.toIso8601String(),
-      );
       if (!_isCurrentAttempt(userId, attemptGeneration)) {
         await _clearRegistrationCacheForUser(prefs, userId);
         return DeviceRegistrationResult.unauthenticated;
@@ -814,34 +805,6 @@ class DeviceRegistrationService {
         .enqueueIntent(intent, source: source);
   }
 
-  /// Check if device is registered with backend (checks cache and token existence)
-  Future<bool> isRegistered() async {
-    try {
-      final userId = _gateway.currentUserId;
-      if (userId == null) return false;
-
-      final prefs = await SharedPreferences.getInstance();
-      final cachePrefix = 'device_reg:$userId:';
-      final cachedToken = prefs.getString('${cachePrefix}token');
-
-      // Check if we have a cached token and it's recent
-      if (cachedToken != null && cachedToken.isNotEmpty) {
-        final lastAtIso = prefs.getString('${cachePrefix}registered_at');
-        if (lastAtIso != null) {
-          final lastAt = DateTime.tryParse(lastAtIso);
-          if (lastAt != null &&
-              DateTime.now().difference(lastAt) < const Duration(days: 7)) {
-            return true;
-          }
-        }
-      }
-
-      return false;
-    } catch (e) {
-      return false;
-    }
-  }
-
   /// Unregister device (call on logout)
   Future<void> unregisterDevice() {
     final userId = _gateway.currentUserId;
@@ -908,7 +871,6 @@ class DeviceRegistrationService {
       try {
         if (userId == null) {
           await prefs.remove('${cachePrefix}token');
-          await prefs.remove('${cachePrefix}registered_at');
         } else {
           await _clearRegistrationCacheForUser(prefs, userId);
         }
@@ -1014,7 +976,6 @@ class DeviceRegistrationService {
     String userId,
   ) async {
     await prefs.remove('device_reg:$userId:token');
-    await prefs.remove('device_reg:$userId:registered_at');
   }
 
   Future<void> clearAllNotifications() async {

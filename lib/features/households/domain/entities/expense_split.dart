@@ -77,6 +77,17 @@ class ExpenseSplitGroup {
     this.isIncome = false,
   });
 
+  /// Whether the shares are known and add up to the whole amount.
+  bool get hasCompleteSplitLines {
+    final lines = splitLines;
+    if (lines == null || lines.isEmpty) return false;
+    final total = lines.fold<int>(
+      0,
+      (sum, line) => sum + (line.amountCents ?? 0).abs(),
+    );
+    return total == totalAmountCents.abs();
+  }
+
   factory ExpenseSplitGroup.fromJson(Map<String, dynamic> json) {
     // Handle both 'expense_split_lines' (from Supabase nested query) and 'split_lines' (from direct JSON)
     final linesData = json['expense_split_lines'] ?? json['split_lines'];
@@ -194,93 +205,6 @@ class ExpenseSplitLine {
       'user_email': userEmail,
       'user_name': userName,
       'settled_by_user_id': settledByUserId,
-    };
-  }
-}
-
-/// Split creation request
-class SplitRequest {
-  final String
-      expenseId; // FIXED: Changed from transactionId to match database schema
-  final String householdId;
-  final String payerUserId;
-  final SplitType splitType;
-  final String currency;
-  final int totalAmountCents;
-  final String? description;
-  final List<SplitLineRequest> splits;
-
-  const SplitRequest({
-    required this.expenseId,
-    required this.householdId,
-    required this.payerUserId,
-    required this.splitType,
-    required this.currency,
-    required this.totalAmountCents,
-    this.description,
-    required this.splits,
-  });
-
-  factory SplitRequest.fromJson(Map<String, dynamic> json) {
-    return SplitRequest(
-      expenseId: json['expense_id'] as String,
-      householdId: json['household_id'] as String,
-      payerUserId: json['payer_user_id'] as String,
-      splitType: SplitType.fromJson(json['split_type'] as String),
-      currency: json['currency'] as String,
-      totalAmountCents: json['total_amount_cents'] as int,
-      description: json['description'] as String?,
-      splits: (json['splits'] as List)
-          .map((e) => SplitLineRequest.fromJson(e as Map<String, dynamic>))
-          .toList(),
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'expense_id': expenseId,
-      'household_id': householdId,
-      'payer_user_id': payerUserId,
-      'split_type': splitType.toJson(),
-      'currency': currency,
-      'total_amount_cents': totalAmountCents,
-      'description': description,
-      'splits': splits.map((e) => e.toJson()).toList(),
-    };
-  }
-}
-
-/// Split line request
-class SplitLineRequest {
-  final String userId;
-  final int? amountCents;
-  final double? percentage;
-  final int? shares;
-
-  const SplitLineRequest({
-    required this.userId,
-    this.amountCents,
-    this.percentage,
-    this.shares,
-  });
-
-  factory SplitLineRequest.fromJson(Map<String, dynamic> json) {
-    return SplitLineRequest(
-      userId: json['user_id'] as String,
-      amountCents: json['amount_cents'] as int?,
-      percentage: json['percentage'] != null
-          ? (json['percentage'] as num).toDouble()
-          : null,
-      shares: json['shares'] as int?,
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'user_id': userId,
-      'amount_cents': amountCents,
-      'percentage': percentage,
-      'shares': shares,
     };
   }
 }

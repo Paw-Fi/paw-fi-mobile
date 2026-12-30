@@ -183,19 +183,6 @@ DateTime userNowFromOffsetMinutes(int offsetMinutes) {
   return DateTime.now().toUtc().add(Duration(minutes: offsetMinutes));
 }
 
-DateTime userTodayFromOffsetMinutes(int offsetMinutes) {
-  final wallNow = userNowFromOffsetMinutes(offsetMinutes);
-  return DateTime(wallNow.year, wallNow.month, wallNow.day);
-}
-
-DateTime utcInstantForUserLocalMidnight({
-  required DateTime localDate,
-  required int offsetMinutes,
-}) {
-  return DateTime.utc(localDate.year, localDate.month, localDate.day)
-      .subtract(Duration(minutes: offsetMinutes));
-}
-
 DateTime utcInstantForUserLocalDateTime({
   required DateTime localDateTime,
   required int offsetMinutes,

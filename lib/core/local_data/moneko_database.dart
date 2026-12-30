@@ -933,6 +933,20 @@ class MonekoDatabase {
   /// remote reload.
   Stream<void> get transactionChanges => _transactionChanges.stream;
 
+  /// Runs [writes] and wakes readers once when it ends, not after each write
+  /// it makes. [transactionRevision] still rises with every write, and what is
+  /// written elsewhere meanwhile, such as the user's own edit, announces
+  /// itself at once.
+  Future<T> announceOnce<T>(Future<T> Function() writes) async {
+    final held = _HeldAnnouncement();
+    try {
+      return await runZoned(writes, zoneValues: {_HeldAnnouncement: held});
+    } finally {
+      held.isOpen = false;
+      if (held.hasChanges) _announceChange();
+    }
+  }
+
   Future<void> close() async {
     await _changes.close();
     await _transactionChanges.close();
@@ -4852,31 +4866,6 @@ class MonekoDatabase {
     return {'userId': owner, 'saveKey': key};
   }
 
-  Future<bool> hasPendingOptimisticTransactionCreate(
-    String transactionId,
-  ) async {
-    final rows = _db.select(
-      '''
-      SELECT 1
-      FROM local_mutation_outbox
-      WHERE entity_type = ?
-        AND entity_id = ?
-        AND operation = ?
-        AND status IN (?, ?, ?)
-      LIMIT 1
-      ''',
-      [
-        'transaction',
-        transactionId,
-        'create',
-        localMutationStatusQueued,
-        localMutationStatusFailed,
-        localMutationStatusSyncing,
-      ],
-    );
-    return rows.isNotEmpty;
-  }
-
   Future<void> deleteTransactionsByIds(List<String> ids) async {
     final normalizedIds = ids
         .map((id) => id.trim())
@@ -5650,11 +5639,17 @@ class MonekoDatabase {
         .toSet();
   }
 
+  /// Confirmed rows this device stored after [changedAfter]. With a period,
+  /// only the ones dated in it and those of [ids], wherever they are now: a
+  /// first sync stores thousands that a list of one month never shows.
   Future<List<ExpenseEntry>> getSyncedTransactionsChangedSince({
     required String userId,
     required DateTime changedAfter,
     String? householdId,
     bool includeAllHouseholds = false,
+    DateTime? startDate,
+    DateTime? endDate,
+    Iterable<String> ids = const [],
   }) async {
     final conditions = <String>[
       'sync_status = ?',
@@ -5677,6 +5672,17 @@ class MonekoDatabase {
       if (!includeAllHouseholds) {
         conditions.add("(household_id IS NULL OR TRIM(household_id) = '')");
       }
+    }
+    if (startDate != null || endDate != null) {
+      conditions.add(
+        '(COALESCE(date >= ?, 1) AND COALESCE(date <= ?, 1) '
+        'OR id IN (SELECT value FROM json_each(?)))',
+      );
+      args.addAll([
+        startDate == null ? null : _dateOnly(startDate),
+        endDate == null ? null : _dateOnly(endDate),
+        jsonEncode(ids.toList()),
+      ]);
     }
     final rows = _db.select('''
       SELECT *
@@ -7822,8 +7828,6 @@ class MonekoDatabase {
     _db.execute('DELETE FROM local_sync_cursors');
     _db.execute('DELETE FROM local_sync_scopes');
     _db.execute('DELETE FROM monthly_summaries');
-    _db.execute('DELETE FROM category_monthly_summaries');
-    _db.execute('DELETE FROM wallet_balance_snapshots');
     _db.execute('DELETE FROM local_transaction_tombstones');
     _db.execute('DELETE FROM local_transaction_feed_cache');
     _db.execute('DELETE FROM local_json_cache');
@@ -7847,26 +7851,6 @@ class MonekoDatabase {
     );
     if (rows.isEmpty) return false;
     return _rowInt(rows.first['is_complete']) == 1;
-  }
-
-  Stream<List<ExpenseEntry>> watchRecentTransactions({
-    required String userId,
-    required String? householdId,
-    int limit = 60,
-  }) async* {
-    yield await getRecentTransactions(
-      userId: userId,
-      householdId: householdId,
-      limit: limit,
-    );
-
-    await for (final _ in _changes.stream) {
-      yield await getRecentTransactions(
-        userId: userId,
-        householdId: householdId,
-        limit: limit,
-      );
-    }
   }
 
   MonthlySummary? getMonthlySummarySync({
@@ -8487,36 +8471,6 @@ class MonekoDatabase {
         })
         .whereType<LocalCategoryRemapPreference>()
         .toList(growable: false);
-  }
-
-  Future<Map<String, String>> getCategoryRemaps({
-    required String userId,
-    required String transactionType,
-  }) async {
-    final normalizedUserId = userId.trim();
-    final normalizedType = _normalizeCategoryRemapValue(transactionType);
-    if (normalizedUserId.isEmpty ||
-        (normalizedType != 'expense' && normalizedType != 'income')) {
-      return const <String, String>{};
-    }
-
-    final rows = _db.select(
-      '''
-      SELECT from_category_name, to_category_name
-      FROM local_category_remaps
-      WHERE user_id = ? AND transaction_type = ? AND held = 0
-      ORDER BY last_used_at DESC
-      ''',
-      [normalizedUserId, normalizedType],
-    );
-    return {
-      for (final row in rows)
-        if ((row['from_category_name']?.toString().trim().isNotEmpty ??
-                false) &&
-            (row['to_category_name']?.toString().trim().isNotEmpty ?? false))
-          row['from_category_name'].toString(): row['to_category_name']
-              .toString(),
-    };
   }
 
   Future<LocalMutationOutboxData?> getOutboxMutation(
@@ -9535,29 +9489,9 @@ class MonekoDatabase {
         PRIMARY KEY (scope_key, month, currency)
       );
     ''');
-    _db.execute('''
-      CREATE TABLE IF NOT EXISTS category_monthly_summaries (
-        scope_key TEXT NOT NULL,
-        month TEXT NOT NULL,
-        currency TEXT NOT NULL,
-        category TEXT NOT NULL,
-        type TEXT NOT NULL,
-        amount_cents INTEGER NOT NULL DEFAULT 0,
-        transaction_count INTEGER NOT NULL DEFAULT 0,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (scope_key, month, currency, category, type)
-      );
-    ''');
-    _db.execute('''
-      CREATE TABLE IF NOT EXISTS wallet_balance_snapshots (
-        scope_key TEXT NOT NULL,
-        wallet_id TEXT NOT NULL,
-        currency TEXT NOT NULL,
-        balance_cents INTEGER NOT NULL DEFAULT 0,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (scope_key, wallet_id, currency)
-      );
-    ''');
+    // Written until 6.0.5, never read.
+    _db.execute('DROP TABLE IF EXISTS category_monthly_summaries;');
+    _db.execute('DROP TABLE IF EXISTS wallet_balance_snapshots;');
     _db.execute('''
       CREATE TABLE IF NOT EXISTS local_transaction_tombstones (
         transaction_id TEXT PRIMARY KEY,
@@ -10354,7 +10288,7 @@ class MonekoDatabase {
     final nextMonth = DateTime(key.month.year, key.month.month + 1);
     final rows = _db.select(
       '''
-      SELECT amount_cents, type, category, wallet_id, analytics_is_final,
+      SELECT amount_cents, type, analytics_is_final,
         analytics_spending_multiplier, analytics_counts_toward_income
       FROM local_transactions
       WHERE scope_key = ?
@@ -10375,8 +10309,6 @@ class MonekoDatabase {
 
     var expenseCents = 0;
     var incomeCents = 0;
-    final categoryTotals = <_CategorySummaryKey, _CategorySummaryValue>{};
-    final walletTotals = <String, int>{};
 
     for (final row in rows) {
       final amountCents = (row['amount_cents'] as int).abs();
@@ -10398,28 +10330,8 @@ class MonekoDatabase {
       } else if (spendingMultiplier != 0) {
         expenseCents += amountCents * spendingMultiplier;
       }
-
-      final category = row['category']?.toString().trim();
-      if (category != null &&
-          category.isNotEmpty &&
-          (countsTowardIncome || spendingMultiplier != 0)) {
-        final summaryType = countsTowardIncome ? 'income' : 'expense';
-        final categoryKey = _CategorySummaryKey(category, summaryType);
-        final current =
-            categoryTotals[categoryKey] ?? const _CategorySummaryValue();
-        categoryTotals[categoryKey] = current.adding(
-          countsTowardIncome ? amountCents : amountCents * spendingMultiplier,
-        );
-      }
-
-      final walletId = row['wallet_id']?.toString().trim();
-      if (walletId != null && walletId.isNotEmpty) {
-        final signedAmount = type == 'income' ? amountCents : -amountCents;
-        walletTotals[walletId] = (walletTotals[walletId] ?? 0) + signedAmount;
-      }
     }
 
-    final now = _instant(DateTime.now());
     _db.execute(
       '''
       INSERT INTO monthly_summaries (
@@ -10439,55 +10351,9 @@ class MonekoDatabase {
         incomeCents,
         expenseCents,
         rows.length,
-        now,
+        _instant(DateTime.now()),
       ],
     );
-
-    _db.execute(
-      '''
-      DELETE FROM category_monthly_summaries
-      WHERE scope_key = ? AND month = ? AND currency = ?
-      ''',
-      [key.scopeKey, _dateOnly(key.month), key.currency],
-    );
-    for (final entry in categoryTotals.entries) {
-      _db.execute(
-        '''
-        INSERT INTO category_monthly_summaries (
-          scope_key, month, currency, category, type, amount_cents,
-          transaction_count, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ''',
-        [
-          key.scopeKey,
-          _dateOnly(key.month),
-          key.currency,
-          entry.key.category,
-          entry.key.type,
-          entry.value.amountCents,
-          entry.value.transactionCount,
-          now,
-        ],
-      );
-    }
-
-    _db.execute(
-      '''
-      DELETE FROM wallet_balance_snapshots
-      WHERE scope_key = ? AND currency = ?
-      ''',
-      [key.scopeKey, key.currency],
-    );
-    for (final entry in walletTotals.entries) {
-      _db.execute(
-        '''
-        INSERT INTO wallet_balance_snapshots (
-          scope_key, wallet_id, currency, balance_cents, updated_at
-        ) VALUES (?, ?, ?, ?, ?)
-        ''',
-        [key.scopeKey, entry.key, key.currency, entry.value, now],
-      );
-    }
   }
 
   _SummaryKey? _summaryKeyForTransactionId(String id) {
@@ -10554,6 +10420,15 @@ class MonekoDatabase {
 
   void _notifyChanged() {
     _transactionRevision++;
+    _announceChange();
+  }
+
+  void _announceChange() {
+    final held = Zone.current[_HeldAnnouncement];
+    if (held is _HeldAnnouncement && held.isOpen) {
+      held.hasChanges = true;
+      return;
+    }
     if (!_changes.isClosed) {
       _changes.add(null);
     }
@@ -10561,6 +10436,12 @@ class MonekoDatabase {
       _transactionChanges.add(null);
     }
   }
+}
+
+/// The change announcement [MonekoDatabase.announceOnce] makes at its end.
+class _HeldAnnouncement {
+  bool isOpen = true;
+  bool hasChanges = false;
 }
 
 ExpenseEntry _entryFromTransactionRow(Row row) {
@@ -11028,38 +10909,4 @@ class _SummaryKey {
 
   @override
   int get hashCode => Object.hash(scopeKey, month, currency);
-}
-
-class _CategorySummaryKey {
-  const _CategorySummaryKey(this.category, this.type);
-
-  final String category;
-  final String type;
-
-  @override
-  bool operator ==(Object other) {
-    return other is _CategorySummaryKey &&
-        other.category == category &&
-        other.type == type;
-  }
-
-  @override
-  int get hashCode => Object.hash(category, type);
-}
-
-class _CategorySummaryValue {
-  const _CategorySummaryValue({
-    this.amountCents = 0,
-    this.transactionCount = 0,
-  });
-
-  final int amountCents;
-  final int transactionCount;
-
-  _CategorySummaryValue adding(int amountCents) {
-    return _CategorySummaryValue(
-      amountCents: this.amountCents + amountCents,
-      transactionCount: transactionCount + 1,
-    );
-  }
 }

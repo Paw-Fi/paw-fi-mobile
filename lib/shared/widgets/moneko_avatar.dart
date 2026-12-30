@@ -1,8 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/features/profile/presentation/providers/avatar_urls_provider.dart';
 
 enum _MonekoAvatarMode {
   network,
@@ -123,50 +124,31 @@ class MonekoAvatar extends StatelessWidget {
     );
   }
 
-  Widget _buildNetworkAvatar(ColorScheme colorScheme) {
-    final validatedUrl = _validateImageUrl(imageUrl);
-    if (validatedUrl == null) {
+  Widget _buildNetworkAvatar(ColorScheme colorScheme) =>
+      _buildImage(colorScheme, _validateImageUrl(imageUrl));
+
+  Widget _buildSupabaseUserAvatar(ColorScheme colorScheme) {
+    if (!isAccountId(userId)) {
+      return _buildNetworkAvatar(colorScheme);
+    }
+
+    return Consumer(
+      builder: (context, ref, _) => _buildImage(
+        colorScheme,
+        watchAvatarUrl(ref, userId, given: imageUrl),
+      ),
+    );
+  }
+
+  Widget _buildImage(ColorScheme colorScheme, String? url) {
+    if (url == null) {
       return _fallback(colorScheme);
     }
 
     return CachedNetworkImage(
-      imageUrl: validatedUrl,
+      imageUrl: url,
       fit: BoxFit.cover,
       errorWidget: (context, url, error) => _fallback(colorScheme),
-    );
-  }
-
-  Widget _buildSupabaseUserAvatar(ColorScheme colorScheme) {
-    final id = userId;
-    if (id == null || id.isEmpty) {
-      return _fallback(colorScheme);
-    }
-
-    return FutureBuilder<Map<String, dynamic>?>(
-      future: Supabase.instance.client
-          .from('users')
-          .select('avatar_url')
-          .eq('id', id)
-          .maybeSingle(),
-      builder: (context, snapshot) {
-        final dbAvatarUrl = snapshot.data != null
-            ? snapshot.data!['avatar_url'] as String?
-            : null;
-
-        final validatedDbUrl = _validateImageUrl(dbAvatarUrl);
-        final validatedFallbackUrl = _validateImageUrl(imageUrl);
-
-        final resolvedUrl = validatedDbUrl ?? validatedFallbackUrl;
-        if (resolvedUrl == null) {
-          return _fallback(colorScheme);
-        }
-
-        return CachedNetworkImage(
-          imageUrl: resolvedUrl,
-          fit: BoxFit.cover,
-          errorWidget: (context, url, error) => _fallback(colorScheme),
-        );
-      },
     );
   }
 

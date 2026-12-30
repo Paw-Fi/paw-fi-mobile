@@ -108,8 +108,6 @@ class BankConnection {
     return needsRepair;
   }
 
-  bool get isHealthy => itemStatus == 'active' && itemHealthState == 'healthy';
-
   bool get canRequestManualRefresh =>
       itemStatus == 'active' &&
       itemHealthState == 'healthy' &&

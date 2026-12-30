@@ -20,23 +20,3 @@ Map<String, String> sharedBudgetIdentityFilters({
     if (resolvedType == 'personal') 'user_id': userId!,
   };
 }
-
-/// Coalesce only edits to the same actor, budget type and native plan.
-String sharedBudgetMutationId({
-  required String householdId,
-  required String userId,
-  required String? budgetType,
-  required String currency,
-  required String period,
-}) {
-  final filters = sharedBudgetIdentityFilters(
-    householdId: householdId,
-    budgetType: budgetType,
-    userId: userId,
-  );
-  if (userId.trim().isEmpty) {
-    throw ArgumentError.value(userId, 'userId');
-  }
-  return 'mobile:shared_budget_${userId}_${filters['budget_type']}_${householdId}_${currency.trim().toUpperCase()}_${period.trim()}'
-      .replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
-}

@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:intl/intl.dart';
-import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/l10n/app_localizations.dart';
@@ -1556,22 +1555,5 @@ String monthlyReportStatusLabel(
       return localizations.needsAttention;
     case MonthlyReportStatus.unusualSpending:
       return localizations.unusualActivity;
-  }
-}
-
-String monthlySubscriptionStatusLabel(
-  MonthlySubscriptionStatus status, {
-  AppLocalizations? l10n,
-}) {
-  final localizations = l10n ?? AppLocalizationsEn();
-  switch (status) {
-    case MonthlySubscriptionStatus.active:
-      return localizations.active;
-    case MonthlySubscriptionStatus.upcoming:
-      return localizations.scheduled;
-    case MonthlySubscriptionStatus.priceIncrease:
-      return localizations.patternsChanged;
-    case MonthlySubscriptionStatus.duplicatePossible:
-      return localizations.duplicates;
   }
 }

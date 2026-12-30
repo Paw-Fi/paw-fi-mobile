@@ -9,7 +9,6 @@ import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/import_review/presentation/providers/import_review_provider.dart';
 import 'package:moneko/features/import_review/domain/import_review_models.dart';
-import 'package:moneko/features/import_review/presentation/import_review_l10n.dart';
 import 'package:moneko/features/import_review/presentation/widgets/import_review_completed_view.dart';
 import 'package:moneko/features/import_review/presentation/widgets/import_review_source_card.dart';
 import 'package:moneko/features/import_review/presentation/widgets/import_review_transaction_card.dart';

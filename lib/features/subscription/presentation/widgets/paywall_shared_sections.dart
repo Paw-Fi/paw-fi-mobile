@@ -330,7 +330,7 @@ class PaywallAppRatingBadge extends StatelessWidget {
           alignment: Alignment.center,
           children: [
             Image.asset(
-              'lib/assets/images/paywall/laurel-wreath.png',
+              'lib/assets/images/paywall/laurel-wreath.webp',
               width: 170,
               color: planSelection ? scheme.planSelectionRatingAccent : null,
             ),

@@ -312,8 +312,8 @@ void main() {
     });
 
     test('builds UTC instant for user local midnight', () {
-      final utcMidnightForSg = utcInstantForUserLocalMidnight(
-        localDate: DateTime(2026, 2, 10),
+      final utcMidnightForSg = utcInstantForUserLocalDateTime(
+        localDateTime: DateTime(2026, 2, 10),
         offsetMinutes: 480,
       );
       expect(utcMidnightForSg.toIso8601String(), '2026-02-09T16:00:00.000Z');

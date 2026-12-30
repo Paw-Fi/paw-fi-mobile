@@ -244,7 +244,6 @@ Widget buildRecentTransactionsCard(
     allExpenses: allExpenses,
     contact: contact,
     selectedCurrency: selectedCurrency,
-    selectedCurrencies: selectedCurrencies,
     householdId: householdId,
     recurringTransactionsById: recurringTransactionsById,
     recurringOccurrencesByActualTransactionId:
@@ -261,7 +260,6 @@ class _RecentTransactionsCard extends ConsumerStatefulWidget {
     required this.allExpenses,
     required this.contact,
     required this.selectedCurrency,
-    required this.selectedCurrencies,
     required this.householdId,
     required this.recurringTransactionsById,
     required this.recurringOccurrencesByActualTransactionId,
@@ -273,7 +271,6 @@ class _RecentTransactionsCard extends ConsumerStatefulWidget {
   final List<ExpenseEntry> allExpenses;
   final UserContact? contact;
   final String? selectedCurrency;
-  final List<String>? selectedCurrencies;
   final String? householdId;
   final Map<String, RecurringTransaction> recurringTransactionsById;
   final Map<String, RecurringOccurrenceTimelineItem>

@@ -14,6 +14,7 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:crypto/crypto.dart';
 import 'package:moneko/features/pockets/presentation/pockets_v2_l10n.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
@@ -24,6 +25,7 @@ import 'package:moneko/core/core.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/monitoring/ai_capture_diagnostics.dart';
+import 'package:moneko/core/network/ai_analysis_wake.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/network/network_request_evidence.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
@@ -1116,8 +1118,7 @@ Future<void> _persistAiTransactions(
     }
     queuedLocally = true;
 
-    container.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
-    container.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    announceUnsentEntries(container.read);
   } catch (error, stackTrace) {
     logAiCaptureStage(
       'transaction_handoff_failed',
@@ -1718,6 +1719,18 @@ DateTime resolveAiTransactionCreatedAt({
   return fallbackNow ?? DateTime.now();
 }
 
+/// Where a user starts an AI entry. Once they agreed to it, the function that
+/// reads it wakes up while they still type, speak or pick a photo.
+Future<bool> _beginAiEntry(BuildContext context, WidgetRef ref) async {
+  if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
+    return false;
+  }
+  if (!ref.read(previewModeProvider).isActive) {
+    unawaited(ref.read(aiAnalysisWakeProvider).wake());
+  }
+  return true;
+}
+
 Future<void> handleAiCameraCapture(
   BuildContext context,
   WidgetRef ref, {
@@ -1726,7 +1739,7 @@ Future<void> handleAiCameraCapture(
   void Function(AiLogSuccess success)? onSuccess,
   bool isOnboarding = false,
 }) async {
-  if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
+  if (!await _beginAiEntry(context, ref) || !context.mounted) {
     return;
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
@@ -1776,7 +1789,7 @@ Future<void> handleAiLibraryCapture(
   AiInputPocketContext? pocketContext,
   void Function(AiLogSuccess success)? onSuccess,
 }) async {
-  if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
+  if (!await _beginAiEntry(context, ref) || !context.mounted) {
     return;
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
@@ -1986,7 +1999,7 @@ Future<void> handleAiFreeFormText(
   bool isOnboarding = false,
   AiInputPocketContext? pocketContext,
 }) async {
-  if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
+  if (!await _beginAiEntry(context, ref) || !context.mounted) {
     return;
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
@@ -2029,7 +2042,7 @@ Future<void> handleAiFileUpload(
   void Function(AiLogSuccess success)? onSuccess,
   AiInputPocketContext? pocketContext,
 }) async {
-  if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
+  if (!await _beginAiEntry(context, ref) || !context.mounted) {
     return;
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
@@ -2111,7 +2124,7 @@ Future<void> handleAiFileOrGallery(
   void Function(AiLogSuccess success)? onSuccess,
   AiInputPocketContext? pocketContext,
 }) async {
-  if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
+  if (!await _beginAiEntry(context, ref) || !context.mounted) {
     return;
   }
   await AdaptiveAlertDialog.show(
@@ -4205,7 +4218,7 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
     final holdGeneration = _holdGeneration;
     _isHoldStarting = true;
     try {
-      if (!await ensureAiProcessingConsent(context, ref) || !mounted) return;
+      if (!await _beginAiEntry(context, ref) || !mounted) return;
       final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
       bool isHeld() =>
           mounted &&

@@ -52,9 +52,6 @@ class _StaticScopedWalletsNotifier extends ScopedWalletsNotifier {
 
   @override
   Future<List<WalletEntity>> build() async => wallets;
-
-  @override
-  Future<List<WalletEntity>> refreshFromNetwork() async => wallets;
 }
 
 class _StubHouseholdRepository implements HouseholdRepository {

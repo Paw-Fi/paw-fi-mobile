@@ -22,9 +22,6 @@ class _StaticScopedWalletsNotifier extends ScopedWalletsNotifier {
 
   @override
   Future<List<WalletEntity>> build() async => wallets;
-
-  @override
-  Future<List<WalletEntity>> refreshFromNetwork() async => wallets;
 }
 
 WalletEntity _wallet(
@@ -88,9 +85,11 @@ void main() {
       cacheKey: wallets,
     };
     container.read(walletsPersistedCacheBypassCountProvider.notifier).state = 1;
+    container.listen(scopedWalletsProvider, (_, _) {});
     await container.read(scopedWalletsProvider.future);
-
-    await container.read(scopedWalletsProvider.notifier).refreshFromNetwork();
+    // The wallets arrive from the server.
+    await container.read(walletsByHouseholdIdProvider(null).future);
+    await container.read(scopedWalletsProvider.future);
 
     expect(container.read(walletsPersistedCacheBypassCountProvider), 0);
     expect(prefs.getString(cacheKey), isNotNull);

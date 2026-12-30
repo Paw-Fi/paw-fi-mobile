@@ -4,19 +4,6 @@ import 'package:moneko/features/home/presentation/utils/overview_share_resolver.
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 
 void main() {
-  group('normalizeTransactionType', () {
-    test('normalizes whitespace and plural values', () {
-      expect(normalizeTransactionType(' income '), 'income');
-      expect(normalizeTransactionType('INCOMES'), 'income');
-      expect(normalizeTransactionType(' expenses '), 'expense');
-    });
-
-    test('defaults null and empty to expense', () {
-      expect(normalizeTransactionType(null), 'expense');
-      expect(normalizeTransactionType('   '), 'expense');
-    });
-  });
-
   group('overview economic effects', () {
     ExpenseEntry entry({
       required String id,
@@ -109,10 +96,7 @@ void main() {
 
       for (final testCase in cases) {
         expect(
-          resolveOverviewIncomeEffect(
-            entry: testCase.entry,
-            rawShareAmount: 40,
-          ),
+          testCase.entry.countsTowardIncome ? 40 : 0,
           testCase.income,
           reason: testCase.entry.analyticsClass,
         );

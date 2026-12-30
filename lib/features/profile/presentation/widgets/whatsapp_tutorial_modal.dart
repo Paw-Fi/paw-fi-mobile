@@ -23,13 +23,13 @@ class WhatsAppTutorialModal extends HookConsumerWidget {
         title: context.l10n.naturalLanguage,
         description: context.l10n.describeExpenseAutomatically,
         icon: null,
-        imagePath: 'lib/assets/images/whatsapp/text.png',
+        imagePath: 'lib/assets/images/whatsapp/text.webp',
       ),
       _TutorialStep(
         title: context.l10n.snapReceipt,
         description: context.l10n.snapReceiptDescription,
         icon: null,
-        imagePath: 'lib/assets/images/whatsapp/receipt.png',
+        imagePath: 'lib/assets/images/whatsapp/receipt.webp',
       ),
     ];
 

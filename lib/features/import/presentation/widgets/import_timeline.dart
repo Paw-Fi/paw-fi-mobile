@@ -26,7 +26,6 @@ class ImportTimeline extends StatelessWidget {
               label: _labelForStep(context, steps[i]),
               isActive: steps[i] == currentStep,
               isCompleted: steps[i].index < currentStep.index,
-              isLast: i == steps.length - 1,
             ),
           ),
           if (i < steps.length - 1) const TimelineConnector(),
@@ -55,14 +54,12 @@ class TimelineStep extends StatelessWidget {
     required this.label,
     required this.isActive,
     required this.isCompleted,
-    required this.isLast,
   });
 
   final int stepIndex;
   final String label;
   final bool isActive;
   final bool isCompleted;
-  final bool isLast;
 
   @override
   Widget build(BuildContext context) {

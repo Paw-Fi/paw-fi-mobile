@@ -51,12 +51,6 @@ String? resolveBankConnectionId({
   return requestedId == null || requestedId.isEmpty ? null : requestedId;
 }
 
-/// Returns whether the given country is supported by any bank provider.
-bool isCountrySupported(String countryCode) {
-  final code = countryCode.toUpperCase();
-  return plaidSupportedCountries.contains(code);
-}
-
 /// Returns the display name for the bank provider.
 String getProviderDisplayName(BankProvider provider) {
   switch (provider) {

@@ -93,6 +93,10 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
     String selectedWalletLabel(AsyncValue<List<WalletEntity>> state) {
       if (leftSpace) return context.l10n.noWallet;
       return state.when(
+        // They are read again meanwhile. What is known stays, also when that
+        // read fails.
+        skipLoadingOnReload: true,
+        skipError: true,
         data: (wallets) {
           final chosenId = config.value.accountId;
           final wallet = resolveCaptureWallet(wallets, chosenId);
@@ -966,8 +970,8 @@ class AndroidNotificationCapturePage extends HookConsumerWidget {
   ) {
     Future<void> showScreenshotGallery() async {
       const assets = [
-        'lib/assets/images/wallet_sync/android_wallet_1.png',
-        'lib/assets/images/wallet_sync/android_wallet_2.png',
+        'lib/assets/images/wallet_sync/android_wallet_1.webp',
+        'lib/assets/images/wallet_sync/android_wallet_2.webp',
       ];
 
       await showModalBottomSheet<void>(

@@ -441,6 +441,37 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testFunctionsRunNextToTheDatabaseUntilThatRegionFails() async throws {
+    UserDefaults.standard.removeObject(forKey: FunctionRegion.pausedUntilKey)
+    defer { UserDefaults.standard.removeObject(forKey: FunctionRegion.pausedUntilKey) }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [FunctionRegionStub.self]
+    let session = URLSession(configuration: configuration)
+    let request = URLRequest(url: try XCTUnwrap(URL(string: "https://x.test/functions/v1/save-expense")))
+    let start = Date()
+    func regions(_ answer: FunctionRegionStub.Answer, minutes: Double = 0) async -> [String?] {
+      FunctionRegionStub.answer = answer
+      FunctionRegionStub.regions = []
+      _ = try? await FunctionRegion.send(request, session: session, now: start.addingTimeInterval(minutes * 60))
+      return FunctionRegionStub.regions
+    }
+
+    // A refusal of the function itself, an expired sign-in and a phone without a connection keep the region.
+    for answer in [FunctionRegionStub.Answer.function(200), .function(422), .function(503), .gateway(401),
+                   .gateway(429), .failure(.notConnectedToInternet)] {
+      let sent = await regions(answer)
+      XCTAssertEqual(sent, ["us-east-1"])
+    }
+    // Supabase answered in place of the function, or nobody did: sent once, and the next calls name no region.
+    for answer in [FunctionRegionStub.Answer.gateway(503), .failure(.timedOut)] {
+      UserDefaults.standard.removeObject(forKey: FunctionRegion.pausedUntilKey)
+      let failed = await regions(answer)
+      let next = await regions(.function(200), minutes: 9)
+      let later = await regions(.function(200), minutes: 11)
+      XCTAssertEqual([failed, next, later], [["us-east-1"], [nil], ["us-east-1"]])
+    }
+  }
+
   func testAFailingWalletCaptureGoesBehindTheOnesWaitingForIt() {
     let queue: [[String: Any]] = [
       ["idempotencyKey": "fails", "lastAttemptAt": "2026-12-23T10:00:15.250Z", "attemptCount": 9],
@@ -1539,4 +1570,36 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(SiriTransactionCapture.enqueue(captures, userId: "user-2", load: { full }, save: { $0.count == 101 }))
   }
 
+}
+
+/// Answers in place of the network and notes the region each request named.
+private final class FunctionRegionStub: URLProtocol {
+  enum Answer {
+    case function(Int), gateway(Int), failure(URLError.Code)
+  }
+  static var answer = Answer.function(200)
+  static var regions: [String?] = []
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func stopLoading() {}
+
+  override func startLoading() {
+    Self.regions.append(request.value(forHTTPHeaderField: "x-region"))
+    let status: Int
+    var headers: [String: String] = [:]
+    switch Self.answer {
+    case .function(let code): (status, headers) = (code, ["x-deno-execution-id": "run-1"])
+    case .gateway(let code): status = code
+    case .failure(let code):
+      client?.urlProtocol(self, didFailWithError: URLError(code))
+      return
+    }
+    guard let url = request.url,
+          let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)
+    else { return }
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data("{}".utf8))
+    client?.urlProtocolDidFinishLoading(self)
+  }
 }

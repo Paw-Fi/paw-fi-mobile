@@ -149,16 +149,16 @@ void main() {
               body: TextButton(
                 onPressed: () => showUnifiedTransactionSheet(
                   context,
-                  newExpense: ParsedExpense.fromJson({
-                    'isIncome': isIncome,
-                    'amount': 12,
-                    'category': 'other',
-                    'currency': 'USD',
-                    'currencySymbol': r'$',
-                    'currencyIsFallback': isGuess,
-                    'date': '2026-12-09',
-                    'merchant': 'Blue Bottle',
-                  }),
+                  newExpense: ParsedExpense(
+                    isIncome: isIncome,
+                    amount: 12,
+                    category: 'other',
+                    currency: 'USD',
+                    currencySymbol: r'$',
+                    currencyIsFallback: isGuess,
+                    date: DateTime(2026, 12, 9),
+                    merchant: 'Blue Bottle',
+                  ),
                 ),
                 child: const Text('Open'),
               ),

@@ -20,11 +20,6 @@ import 'package:moneko/features/subscription/presentation/subscription_checkout_
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/paywall_shared_sections.dart';
 
-String formatPlusYearlyMonthlyEquivalent(double yearlyPrice) {
-  final monthlyPrice = yearlyPrice / 12;
-  return r'$' + monthlyPrice.toStringAsFixed(2);
-}
-
 /// What the yearly plan charges, in the words of the plan page. The sheet shows
 /// the price of one month, but Continue buys the whole year.
 String plusIntroBillingTerms(BuildContext context, PlanOption yearlyOption) {
@@ -106,8 +101,6 @@ class PlusLockedSheet extends HookConsumerWidget {
 
   final PlusFeature? highlightedFeature;
 
-  static const bool _forceUseStripeCheckout = false;
-
   static Future<void> show(
     BuildContext context, {
     PlusFeature? highlightedFeature,
@@ -164,7 +157,7 @@ class PlusLockedSheet extends HookConsumerWidget {
     final reviewsKey = useMemoized(GlobalKey.new);
 
     final useIap = shouldUseAppStoreCheckout(
-      forceStripeCheckout: _forceUseStripeCheckout,
+      forceStripeCheckout: forceUseStripeCheckout,
     );
     final plans = buildPlusPlanOptions(
       context: context,
@@ -434,7 +427,7 @@ class PlusLockedSheet extends HookConsumerWidget {
                         TextButton(
                           key: const ValueKey('plus-intro-all-plans'),
                           onPressed: () => context.push(
-                              '/plan-selection?mode=resubscribe&plan=plus&interval=yearly'),
+                              '/plan-selection?mode=resubscribe&plan=plus'),
                           style: TextButton.styleFrom(
                               foregroundColor: foreground,
                               disabledForegroundColor:
@@ -540,7 +533,7 @@ class _PlusIntroHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final foreground = Theme.of(context).colorScheme.plusIntroForeground;
     return Column(children: [
-      Image.asset('${_introAssetPath}paywall-plane.png',
+      Image.asset('${_introAssetPath}paywall-plane.webp',
           width: 120, height: 100, excludeFromSemantics: true),
       const SizedBox(height: 12),
       Text(context.l10n.unlockMonekoPlus,
@@ -633,7 +626,7 @@ class _PremiumFeaturesList extends StatelessWidget {
               : null,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: Row(children: [
-            Image.asset('$_introAssetPath${feature.asset}.png',
+            Image.asset('$_introAssetPath${feature.asset}.webp',
                 width: 28, height: 28, excludeFromSemantics: true),
             const SizedBox(width: 10),
             Expanded(
@@ -758,7 +751,7 @@ class _PlusIntroReviews extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.fromLTRB(28, 0, 28, 48),
         child: Column(children: [
-          Image.asset('${_introAssetPath}plus-review-couple.png',
+          Image.asset('${_introAssetPath}plus-review-couple.webp',
               height: 210, fit: BoxFit.contain, excludeFromSemantics: true),
           const SizedBox(height: 20),
           const PaywallReviewsSection(plusIntro: true),

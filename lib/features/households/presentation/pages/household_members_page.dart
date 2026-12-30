@@ -5,7 +5,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:moneko/features/auth/auth.dart';
 import '../../domain/entities/household.dart';
-import '../household_membership_l10n.dart';
 import '../providers/household_providers.dart';
 import '../utils/household_ui_utils.dart';
 import '../utils/household_member_permissions.dart';
@@ -226,6 +225,7 @@ class _MemberCard extends StatelessWidget {
             // Avatar
             MemberAvatar(
               role: member.role,
+              userId: member.userId,
               avatarUrl: member.avatarUrl,
               name: member.userName,
               email: member.userEmail,

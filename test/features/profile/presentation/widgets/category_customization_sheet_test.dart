@@ -14,6 +14,7 @@ import 'package:moneko/features/home/presentation/state/analytics_provider.dart'
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/profile/presentation/widgets/category_customization_sheet.dart';
 import 'package:moneko/features/home/presentation/state/category_preferences_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
@@ -497,9 +498,8 @@ void main() {
     );
   });
 
-  testWidgets('deleting a category re-reads rules and remembered categories', (
-    tester,
-  ) async {
+  testWidgets('deleting a category re-reads rules, remembered categories and '
+      'Pocket months', (tester) async {
     var serverRows = [serverPreference('Blue Bottle', 'restaurants')];
     final (database, container, requests) = await pumpSheet(
       tester,
@@ -510,6 +510,7 @@ void main() {
     requests.clear();
     var ruleReads = 0;
     container.listen(userCategoryRemapsProvider, (_, __) => ruleReads += 1);
+    final pocketsStep = container.read(pocketsRefreshSignalProvider);
 
     late Future<bool> deleted;
     await tester.pumpWidget(
@@ -540,6 +541,8 @@ void main() {
       containsAllInOrder(['delete', 'list_preferences']),
     );
     expect(ruleReads, greaterThan(0));
+    // Its entries went to another category on the server.
+    expect(container.read(pocketsRefreshSignalProvider), pocketsStep + 1);
     // The server no longer lists the preference, so the cache drops it.
     expect(
       await database.getCategoryPreferences(

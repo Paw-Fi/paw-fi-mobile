@@ -6,7 +6,6 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/ui/widgets/transaction_currency_picker.dart';
 import 'package:moneko/core/utils/date_formatter.dart';
-import 'package:moneko/features/home/presentation/ai_document_currency_l10n.dart';
 import 'package:moneko/features/home/presentation/services/ai_document_currency.dart';
 import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/modal_sheet_handle.dart';

@@ -26,7 +26,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               width: 150,
               height: 150,
               child: Image.asset(
-                'lib/assets/gifs/splashscreen-loading.gif',
+                'lib/assets/gifs/splashscreen-loading.webp',
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) =>
                     CircularProgressIndicator(color: colorScheme.foreground),

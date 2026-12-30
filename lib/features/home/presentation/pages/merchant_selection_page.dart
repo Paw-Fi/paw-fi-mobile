@@ -943,7 +943,7 @@ class _MerchantEmptyState extends StatelessWidget {
             Opacity(
               opacity: 0.8,
               child: Image.asset(
-                'lib/assets/mascots/moneko-exploring.png',
+                'lib/assets/mascots/moneko-exploring.webp',
                 width: 120,
                 height: 96,
                 fit: BoxFit.contain,

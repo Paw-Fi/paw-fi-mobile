@@ -289,7 +289,6 @@ class _MerchantBulkUpdatePageState
               _BulkUpdateHeader(
                 isSaving: _isSaving,
                 canSave: _selectedIds.isNotEmpty,
-                selectedCount: _selectedIds.length,
                 onClose: () => Navigator.of(context).pop(),
                 onSave: () => _save(groups),
               ),
@@ -434,14 +433,12 @@ class _BulkUpdateHeader extends StatelessWidget {
   const _BulkUpdateHeader({
     required this.isSaving,
     required this.canSave,
-    required this.selectedCount,
     required this.onClose,
     required this.onSave,
   });
 
   final bool isSaving;
   final bool canSave;
-  final int selectedCount;
   final VoidCallback onClose;
   final VoidCallback onSave;
 

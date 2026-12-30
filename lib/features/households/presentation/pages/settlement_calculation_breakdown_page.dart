@@ -11,12 +11,10 @@ import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/models/user_contact.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_display_datetime.dart';
-import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/settlement_breakdown_display.dart';
-import 'package:moneko/features/households/presentation/utils/settlement_privacy_l10n.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/utils/currency.dart';
@@ -33,10 +31,6 @@ class SettlementCalculationBreakdownPage extends ConsumerWidget {
   final String currencyCode;
   final UserContact? currentUserContact;
   final List<ExpenseEntry> transactions;
-  final List<ExpenseSplitGroup> splits;
-  final int paidToCents;
-  final int paidFromCents;
-  final int netCents;
 
   const SettlementCalculationBreakdownPage({
     super.key,
@@ -47,10 +41,6 @@ class SettlementCalculationBreakdownPage extends ConsumerWidget {
     required this.currencyCode,
     this.currentUserContact,
     this.transactions = const <ExpenseEntry>[],
-    this.splits = const <ExpenseSplitGroup>[],
-    this.paidToCents = 0,
-    this.paidFromCents = 0,
-    required this.netCents,
   });
 
   @override

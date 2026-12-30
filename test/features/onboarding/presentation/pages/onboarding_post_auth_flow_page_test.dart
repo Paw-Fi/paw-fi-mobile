@@ -45,14 +45,12 @@ class _TestSubscriptionManagementNotifier
   void activate() {
     state = AsyncData(SubscriptionDetails(
       subscription: _activeSubscription,
-      invoices: const [],
     ));
   }
 
   @override
   Future<SubscriptionDetails?> build() async => SubscriptionDetails(
         subscription: _trialSubscription,
-        invoices: const [],
       );
 
   @override
@@ -60,7 +58,6 @@ class _TestSubscriptionManagementNotifier
     state = AsyncData(
       SubscriptionDetails(
         subscription: _trialSubscription,
-        invoices: const [],
       ),
     );
   }
@@ -75,7 +72,6 @@ class _DelayedSubscriptionManagementNotifier
   @override
   Future<SubscriptionDetails?> build() async => SubscriptionDetails(
         subscription: _trialSubscription,
-        invoices: const [],
       );
 
   @override
@@ -97,7 +93,6 @@ class _ActiveSubscriptionManagementNotifier
   @override
   Future<SubscriptionDetails?> build() async => SubscriptionDetails(
         subscription: _activeSubscription,
-        invoices: const [],
       );
 }
 
@@ -146,7 +141,7 @@ GoRouter _createRouter({bool useProductionRedirect = false}) {
             children: [
               TextButton(
                 onPressed: () => context.push(
-                    '/plan-selection?mode=resubscribe&plan=plus&interval=yearly'),
+                    '/plan-selection?mode=resubscribe&plan=plus'),
                 child: const Text('See all plans'),
               ),
               TextButton(

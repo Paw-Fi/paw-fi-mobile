@@ -11,15 +11,6 @@ import 'package:moneko/features/home/presentation/providers/ai_input_capture_pro
 import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
 import 'package:moneko/features/home/presentation/widgets/expense_activity_pill.dart';
 import 'package:moneko/features/home/presentation/widgets/home_ai_fab.dart';
-import 'package:moneko/l10n/app_localizations.dart';
-
-/// English fallback until the string in translations.json is exported to the
-/// localization catalogs.
-extension PendingAiInputL10nX on AppLocalizations {
-  String get aiInputWaitingToAnalyze => 'Waiting to analyze';
-  String get aiInputBusyWithAnotherInput =>
-      'Another input is being analyzed. This one will follow.';
-}
 
 typedef PendingAiInput = ({String captureId, ExpenseActivity activity});
 

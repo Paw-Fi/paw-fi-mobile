@@ -133,7 +133,6 @@ class AppLockState {
 
   bool get isEnabled => config != null || status != AppLockStatus.disabled;
   bool get isConfigured => config != null;
-  bool get isUnlocked => status == AppLockStatus.unlocked;
   bool get biometricAvailable => biometricAvailability.canAuthenticate;
   String biometricDisplayName(AppLocalizations l10n) =>
       biometricAvailability.displayName(l10n);

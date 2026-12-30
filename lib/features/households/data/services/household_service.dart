@@ -1,6 +1,5 @@
 import 'package:moneko/core/core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'shared_budget_identity.dart';
 import 'dart:async';
 import '../../domain/entities/household.dart';
 
@@ -534,20 +533,6 @@ class HouseholdService {
     return rows;
   }
 
-  Future<Map<String, dynamic>> computeSplit(
-      Map<String, dynamic> request) async {
-    final response = await _supabase.functions.invoke(
-      'households-compute-splits',
-      body: request,
-    );
-
-    if (response.status != 200) {
-      throw Exception('Failed to compute split: ${response.data}');
-    }
-
-    return response.data as Map<String, dynamic>;
-  }
-
   // ============================================================================
   // BUDGETS
   // ============================================================================
@@ -564,362 +549,25 @@ class HouseholdService {
     return (response as List).cast<Map<String, dynamic>>();
   }
 
-  Future<Map<String, dynamic>> createBudget({
-    required String householdId,
-    required String name,
-    required String period,
-    required String currency,
-    required int amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    String? budgetType,
-    bool? countSplitPortionOnly,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-
-    if (userId == null) {
-      throw Exception('User not authenticated');
-    }
-
-    // Gracefully handle uniqueness on (household_id, currency, period)
-    // If a budget already exists for that tuple, update it instead of failing insert.
-    // Note: We intentionally do NOT change period/currency when updating to avoid
-    // violating the unique index again.
-    final scopeFilters = sharedBudgetIdentityFilters(
-      householdId: householdId,
-      budgetType: budgetType,
-      userId: userId,
-    );
-    var existingQuery = _supabase.from('shared_budgets').select('id');
-    for (final entry in scopeFilters.entries) {
-      existingQuery = existingQuery.eq(entry.key, entry.value);
-    }
-    existingQuery = existingQuery
-        .eq('currency', currency)
-        .eq('period', period)
-        .eq('is_active', true);
-    final existing = await existingQuery.maybeSingle();
-
-    if (existing != null && existing['id'] != null) {
-      // Update existing active budget for this (household, currency, period)
-      var updateQuery = _supabase.from('shared_budgets').update({
-        'name': name,
-        'amount_cents': amountCents,
-        'warn_threshold': warnThreshold ?? 0.8,
-        'alert_threshold': alertThreshold ?? 1.0,
-        'count_split_portion_only': countSplitPortionOnly ?? false,
-        // Keep budget_type/user_id unchanged to respect existing record semantics
-      }).eq('id', existing['id'] as String);
-      for (final entry in scopeFilters.entries) {
-        updateQuery = updateQuery.eq(entry.key, entry.value);
-      }
-      final response = await updateQuery.select().single();
-      return response;
-    }
-
-    // No existing budget: create a new one
-    final data = <String, dynamic>{
-      'household_id': householdId,
-      'name': name,
-      'period': period,
-      'currency': currency,
-      'amount_cents': amountCents,
-      'warn_threshold': warnThreshold ?? 0.8,
-      'alert_threshold': alertThreshold ?? 1.0,
-      'budget_type': budgetType ?? 'household',
-      'count_split_portion_only': countSplitPortionOnly ?? false,
-      'is_active': true,
-    };
-
-    // Only add user_id for personal budgets
-    if (budgetType == 'personal') {
-      data['user_id'] = userId;
-    }
-
-    final response =
-        await _supabase.from('shared_budgets').insert(data).select().single();
-
-    return response;
-  }
-
-  Future<Map<String, dynamic>> updateBudget({
-    required String budgetId,
-    String? name,
-    int? amountCents,
-    double? warnThreshold,
-    double? alertThreshold,
-    bool? isActive,
-  }) async {
-    final updates = <String, dynamic>{};
-    if (name != null) updates['name'] = name;
-    if (amountCents != null) updates['amount_cents'] = amountCents;
-    if (warnThreshold != null) updates['warn_threshold'] = warnThreshold;
-    if (alertThreshold != null) updates['alert_threshold'] = alertThreshold;
-    if (isActive != null) updates['is_active'] = isActive;
-
-    final response = await _supabase
-        .from('shared_budgets')
-        .update(updates)
-        .eq('id', budgetId)
-        .select()
-        .single();
-
-    return response;
-  }
-
-  Future<void> deleteBudget(String budgetId) async {
-    await _supabase.from('shared_budgets').delete().eq('id', budgetId);
-  }
-
   // ============================================================================
   // SHARING PREFERENCES
   // ============================================================================
-
-  Future<Map<String, dynamic>?> getSharingPreferences({
-    required String userId,
-    required String householdId,
-  }) async {
-    final response = await _supabase
-        .from('sharing_prefs')
-        .select()
-        .eq('user_id', userId)
-        .eq('household_id', householdId)
-        .maybeSingle();
-
-    return response;
-  }
-
-  Future<Map<String, dynamic>> upsertSharingPreferences({
-    required String userId,
-    required String householdId,
-    String? defaultTransactionShareScope,
-    String? defaultAccountShareScope,
-    Map<String, String>? perCategoryOverrides,
-    bool? enableNudges,
-    String? nudgeQuietHoursStart,
-    String? nudgeQuietHoursEnd,
-  }) async {
-    final updates = <String, dynamic>{
-      'user_id': userId,
-      'household_id': householdId,
-    };
-
-    if (defaultTransactionShareScope != null) {
-      updates['default_transaction_share_scope'] = defaultTransactionShareScope;
-    }
-    if (defaultAccountShareScope != null) {
-      updates['default_account_share_scope'] = defaultAccountShareScope;
-    }
-    if (perCategoryOverrides != null) {
-      updates['per_category_overrides'] = perCategoryOverrides;
-    }
-    if (enableNudges != null) updates['enable_nudges'] = enableNudges;
-    if (nudgeQuietHoursStart != null) {
-      updates['nudge_quiet_hours_start'] = nudgeQuietHoursStart;
-    }
-    if (nudgeQuietHoursEnd != null) {
-      updates['nudge_quiet_hours_end'] = nudgeQuietHoursEnd;
-    }
-
-    final response =
-        await _supabase.from('sharing_prefs').upsert(updates).select().single();
-
-    return response;
-  }
 
   // ============================================================================
   // SUMMARY (via Edge Function)
   // ============================================================================
 
-  Future<Map<String, dynamic>> getHouseholdSummary({
-    required String householdId,
-    required String currency,
-    String? startDate,
-    String? endDate,
-  }) async {
-    final response = await _supabase.functions.invoke(
-      'households-summary',
-      body: {
-        'household_id': householdId,
-        'currency': currency,
-        if (startDate != null) 'start_date': startDate,
-        if (endDate != null) 'end_date': endDate,
-      },
-    );
-
-    if (response.status != 200) {
-      throw Exception('Failed to get household summary: ${response.data}');
-    }
-
-    return response.data as Map<String, dynamic>;
-  }
-
   // ============================================================================
   // REALTIME SUBSCRIPTIONS
   // ============================================================================
-
-  Stream<List<Map<String, dynamic>>> watchHouseholdMembers(String householdId) {
-    return _supabase
-        .from('household_members')
-        .stream(primaryKey: ['id'])
-        .eq('household_id', householdId)
-        .map((data) => data.cast<Map<String, dynamic>>());
-  }
-
-  Stream<List<Map<String, dynamic>>> watchHouseholdInvites(String householdId) {
-    return _supabase
-        .from('invites')
-        .stream(primaryKey: ['id'])
-        .eq('household_id', householdId)
-        .map((data) => data.cast<Map<String, dynamic>>());
-  }
-
-  Stream<List<Map<String, dynamic>>> watchHouseholdBudgets(String householdId) {
-    return _supabase
-        .from('shared_budgets')
-        .stream(primaryKey: ['id'])
-        .eq('household_id', householdId)
-        .map((data) => data.cast<Map<String, dynamic>>());
-  }
 
   // ============================================================================
   // SETTLEMENT HELPERS
   // ============================================================================
 
-  /// Get total unsettled amount (in cents) the current user owes to a specific member
-  /// within a household, based on split lines where that member is the payer.
-  Future<int> getUnsettledAmountToMember({
-    required String householdId,
-    required String memberUserId,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) return 0;
-
-    final groups = await _supabase
-        .from('expense_split_groups')
-        .select('id')
-        .eq('household_id', householdId)
-        .eq('payer_user_id', memberUserId);
-
-    final groupIds = (groups as List)
-        .map((e) => (e as Map<String, dynamic>)['id'] as String)
-        .toList();
-
-    if (groupIds.isEmpty) return 0;
-
-    final lines = await _supabase
-        .from('expense_split_lines')
-        .select('amount_cents')
-        .inFilter('split_group_id', groupIds)
-        .eq('user_id', userId)
-        .eq('is_settled', false);
-
-    final cents = (lines as List)
-        .map((e) => (e as Map<String, dynamic>)['amount_cents'] as int? ?? 0)
-        .fold<int>(0, (s, v) => s + v.abs());
-
-    return cents;
-  }
-
   // ============================================================================
   // SETTLEMENT RECORDING (server-side RPC + notification enqueuing)
   // ============================================================================
-
-  /// Settle all current user's dues to [memberUserId] and notify involved members (excluding self).
-  /// Optional: provide [youOweCentsBefore] to include in notification payload without extra reads.
-  Future<int> settleAllDebtsToMemberAndNotify({
-    required String householdId,
-    required String memberUserId,
-    int? youOweCentsBefore,
-    String? currency,
-    String? settlementNote,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    // Use supplied precomputed value if provided (avoid extra reads)
-    final amountCents = youOweCentsBefore ?? 0;
-    final normalizedCurrency = currency?.toUpperCase();
-
-    final result = await _supabase.rpc(
-      'households_settle_all_debts_and_notify',
-      params: {
-        'p_household_id': householdId,
-        'p_member_user_id': memberUserId,
-        'p_mode': 'to_member',
-        'p_you_owe_cents_before': amountCents,
-        'p_you_are_owed_cents_before': 0,
-        if (normalizedCurrency != null) 'p_currency': normalizedCurrency,
-        if (settlementNote != null && settlementNote.isNotEmpty)
-          'p_settlement_note': settlementNote,
-      },
-    );
-
-    // RPC returns the number of lines updated
-    return (result as int?) ?? 0;
-  }
-
-  /// Settle all dues where [memberUserId] owes the current user and notify the member.
-  /// Optional: provide [theyOweYouCentsBefore] to include in notification payload without extra reads.
-  Future<int> settleAllDebtsFromMemberAndNotify({
-    required String householdId,
-    required String memberUserId,
-    int? theyOweYouCentsBefore,
-    String? currency,
-    String? settlementNote,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    final amountCents = theyOweYouCentsBefore ?? 0;
-    final normalizedCurrency = currency?.toUpperCase();
-
-    final result = await _supabase.rpc(
-      'households_settle_all_debts_and_notify',
-      params: {
-        'p_household_id': householdId,
-        'p_member_user_id': memberUserId,
-        'p_mode': 'from_member',
-        'p_you_owe_cents_before': 0,
-        'p_you_are_owed_cents_before': amountCents,
-        if (normalizedCurrency != null) 'p_currency': normalizedCurrency,
-        if (settlementNote != null && settlementNote.isNotEmpty)
-          'p_settlement_note': settlementNote,
-      },
-    );
-
-    return (result as int?) ?? 0;
-  }
-
-  Future<int> settleAmountAndNotify({
-    required String householdId,
-    required String memberUserId,
-    required String mode,
-    required int amountCents,
-    String? currency,
-    String? settlementNote,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    final normalizedCurrency = currency?.trim().toUpperCase();
-
-    final result = await _supabase.rpc(
-      'households_settle_amount_and_notify',
-      params: {
-        'p_household_id': householdId,
-        'p_member_user_id': memberUserId,
-        'p_mode': mode,
-        'p_amount_cents': amountCents,
-        if (normalizedCurrency != null && normalizedCurrency.isNotEmpty)
-          'p_currency': normalizedCurrency,
-        if (settlementNote != null && settlementNote.isNotEmpty)
-          'p_settlement_note': settlementNote,
-      },
-    );
-
-    return (result as int?) ?? 0;
-  }
 
   Future<Map<String, dynamic>> settleAmountAndNotifyV2({
     required String householdId,
@@ -991,26 +639,6 @@ class HouseholdService {
         const <Map<String, dynamic>>[];
   }
 
-  Future<List<Map<String, dynamic>>> getSettlementBreakdownRowsV2({
-    required String householdId,
-    required String memberUserId,
-    String? currency,
-  }) async {
-    final normalizedCurrency = currency?.trim().toUpperCase();
-    final result = await _supabase.rpc(
-      'households_get_settlement_breakdown_v2',
-      params: {
-        'p_household_id': householdId,
-        'p_other_user_id': memberUserId,
-        if (normalizedCurrency != null && normalizedCurrency.isNotEmpty)
-          'p_currency': normalizedCurrency,
-      },
-    );
-
-    return (result as List?)?.cast<Map<String, dynamic>>() ??
-        const <Map<String, dynamic>>[];
-  }
-
   Future<Map<String, dynamic>> getSettlementCalculationV3({
     required String householdId,
     required String memberUserId,
@@ -1038,43 +666,4 @@ class HouseholdService {
   // ============================================================================
   // EXPRESS NETTING SUPPORT (pair-wise)
   // ============================================================================
-
-  /// Settle ALL pair-wise dues between current user and [memberUserId] in both directions.
-  ///
-  /// This marks as settled:
-  /// - Lines where current user owes the member (payer=member, user=current)
-  /// - Lines where member owes the current user (payer=current, user=member)
-  ///
-  /// Returns total number of lines updated across both directions.
-  Future<int> settleAllDebtsBetweenUsersAndNotify({
-    required String householdId,
-    required String memberUserId,
-    int? youOweCentsBefore,
-    int? youAreOwedCentsBefore,
-    String? currency,
-    String? settlementNote,
-  }) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) throw Exception('User not authenticated');
-
-    final normalizedCurrency = currency?.trim().toUpperCase();
-    final oweCents = youOweCentsBefore ?? 0;
-    final recvCents = youAreOwedCentsBefore ?? 0;
-
-    final result = await _supabase.rpc(
-      'households_settle_all_debts_and_notify',
-      params: {
-        'p_household_id': householdId,
-        'p_member_user_id': memberUserId,
-        'p_mode': 'both',
-        'p_you_owe_cents_before': oweCents,
-        'p_you_are_owed_cents_before': recvCents,
-        if (normalizedCurrency != null) 'p_currency': normalizedCurrency,
-        if (settlementNote != null && settlementNote.isNotEmpty)
-          'p_settlement_note': settlementNote,
-      },
-    );
-
-    return (result as int?) ?? 0;
-  }
 }

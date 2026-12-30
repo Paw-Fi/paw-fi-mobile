@@ -484,20 +484,6 @@ class ErrorHandler {
     return error.message.isNotEmpty ? error.message : _l10n.errorStorage;
   }
 
-  /// Extracts error code from error object if available
-  static String? getErrorCode(dynamic error) {
-    if (error is PostgrestException) {
-      return error.code;
-    }
-    if (error is StorageException) {
-      return error.statusCode;
-    }
-    if (error is AuthException) {
-      return error.statusCode;
-    }
-    return null;
-  }
-
   /// Copy for a final refusal of a Space expense edit or delete
   /// (see core/sync/transaction_write_refusal.dart), or null.
   static String? transactionWriteRefusalMessage(String? code) {

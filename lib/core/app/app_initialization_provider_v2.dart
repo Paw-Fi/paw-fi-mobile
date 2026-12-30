@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart' show Ref;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:moneko/features/auth/auth.dart';
@@ -92,6 +93,9 @@ class InitData {
   final bool isFromCache;
   final DateTime timestamp;
 
+  /// The account's contact row as the server just sent it; never stored.
+  final Map<String, dynamic>? contactRow;
+
   const InitData({
     this.user,
     this.subscription,
@@ -99,6 +103,7 @@ class InitData {
     this.households = const [],
     this.isFromCache = false,
     required this.timestamp,
+    this.contactRow,
   });
 
   InitData copyWith({
@@ -116,6 +121,7 @@ class InitData {
       households: households ?? this.households,
       isFromCache: isFromCache ?? this.isFromCache,
       timestamp: timestamp ?? this.timestamp,
+      contactRow: contactRow,
     );
   }
 
@@ -203,21 +209,18 @@ class AppInitializationState {
   /// - State is initialized (not initializing or failed)
   /// - We have data available (either from cache or fresh)
   bool get isReady => state == AppInitState.initialized && data != null;
-
-  /// Whether we have fresh (non-cached) data
-  /// Use this when you need to ensure the backend data is current
-  bool get hasFreshData => isReady && data?.isFromCache == false;
-
-  /// Whether we only have cached data (backend fetch pending or failed)
-  bool get hasCachedDataOnly => isReady && data?.isFromCache == true;
-
-  /// Whether initialization failed without any fallback data
-  bool get isFailedWithoutData => state == AppInitState.failed && data == null;
-
-  /// Whether the app is still initializing
-  bool get isInitializing =>
-      state == AppInitState.initializing || state == AppInitState.uninitialized;
 }
+
+/// What the start of the app brings along for [userId] while it is still
+/// asking the server. Whoever needs the same rows for a first look waits for
+/// it instead of asking again. Null when no start is running for this account,
+/// or when it could not load: ask the server then.
+Future<InitData?> runningStartOf(Ref ref, String userId) async =>
+    ref.exists(appInitializationV2Provider)
+        ? await ref
+            .read(appInitializationV2Provider.notifier)
+            ._runningStart(userId)
+        : null;
 
 /// Improved app initialization provider with cache-first strategy
 ///
@@ -239,6 +242,11 @@ class AppInitializationV2 extends _$AppInitializationV2 {
   String? _appVersion;
   int _operationId = 0;
 
+  bool _isStarting = false;
+
+  /// The account of those who wait for the running start, and its answer.
+  (String, Completer<InitData?>)? _waiting;
+
   int? _lastRpcAttemptsUsed;
   int? _lastRpcAttemptMs;
   int? _lastRpcTotalMs;
@@ -254,10 +262,25 @@ class AppInitializationV2 extends _$AppInitializationV2 {
 
   @override
   AppInitializationState build() {
+    _isStarting = true;
     _initialize();
     return const AppInitializationState(
       state: AppInitState.initializing,
     );
+  }
+
+  Future<InitData?> _runningStart(String userId) async {
+    if (!_isStarting || ref.read(authProvider).uid != userId) return null;
+    // Readers of another account start over with the new one.
+    if (_waiting?.$1 != userId) _waiting = (userId, Completer());
+    return _waiting!.$2.future;
+  }
+
+  void _endStart([String? userId, InitData? answer]) {
+    final waiting = _waiting;
+    _isStarting = false;
+    _waiting = null;
+    waiting?.$2.complete(waiting.$1 == userId ? answer : null);
   }
 
   Future<void> _initializeSelectedCurrency(
@@ -371,7 +394,7 @@ class AppInitializationV2 extends _$AppInitializationV2 {
           if (identical(catalog, initialCatalog) &&
               !ref.read(userHouseholdsProvider(userId)).hasValue) {
             catalog.hydrate(initData.households,
-                expectedRevision: cachedCatalogRevision);
+                expectedRevision: cachedCatalogRevision, isCurrent: false);
           }
           final currentHouseholds =
               ref.read(userHouseholdsProvider(userId)).valueOrNull;
@@ -406,6 +429,8 @@ class AppInitializationV2 extends _$AppInitializationV2 {
       }
 
       _recordError(e, stackTrace, stopwatch.elapsed);
+    } finally {
+      if (_operationId == operationId) _endStart();
     }
   }
 
@@ -457,6 +482,7 @@ class AppInitializationV2 extends _$AppInitializationV2 {
         lastInitDuration: stopwatch.elapsed,
         clearError: true,
       );
+      _endStart(userId, initData);
 
       // Save to cache for next startup
       if (_cacheManager != null && _appVersion != null) {
@@ -478,9 +504,12 @@ class AppInitializationV2 extends _$AppInitializationV2 {
           // Always replace the selected object from the fresh canonical list.
           // Matching IDs alone are insufficient because cached metadata may
           // predate fields such as is_portfolio.
-          await ref
-              .read(selectedHouseholdProvider.notifier)
-              .initialize(preloadedHouseholds: households);
+          final byName = data['households'] as List<dynamic>?;
+          await ref.read(selectedHouseholdProvider.notifier).initialize(
+                preloadedHouseholds: households,
+                // A new phone opens the first Space by name.
+                defaultId: byName?.firstOrNull?['id'] as String?,
+              );
         }
       }
     } on TimeoutException {
@@ -586,6 +615,8 @@ class AppInitializationV2 extends _$AppInitializationV2 {
         totalStopwatch.start();
       }
 
+      // Nobody else has to wait for the second attempt.
+      if (_operationId == operationId) _endStart();
       final jitterMs =
           DateTime.now().microsecondsSinceEpoch.remainder(250); // 0..249
       final backoff = _initRpcBaseRetryDelay * (1 << (attempt - 1));
@@ -603,7 +634,18 @@ class AppInitializationV2 extends _$AppInitializationV2 {
     final userJson = data['user_contact'] as Map<String, dynamic>?;
     final subscriptionJson = data['subscription'] as Map<String, dynamic>?;
     final whatsappJson = data['whatsapp_binding'] as Map<String, dynamic>?;
-    final householdsJson = data['households'] as List<dynamic>?;
+    // The server sends them by name; Spaces show in the order they were joined.
+    final householdsJson = [
+      ...?(data['households'] as List<dynamic>?)?.cast<Map<String, dynamic>>()
+    ];
+    if (householdsJson.every((h) => h['joined_at'] is String)) {
+      final joinedAt = {
+        for (final h in householdsJson)
+          h['id']: DateTime.parse(h['joined_at'] as String)
+      };
+      householdsJson
+          .sort((a, b) => joinedAt[a['id']]!.compareTo(joinedAt[b['id']]!));
+    }
 
     return InitData(
       user: userJson != null ? UserContact.fromJson(userJson) : null,
@@ -612,12 +654,10 @@ class AppInitializationV2 extends _$AppInitializationV2 {
           : null,
       whatsappBinding:
           whatsappJson != null ? WhatsAppBinding.fromJson(whatsappJson) : null,
-      households: householdsJson
-              ?.map((h) => Household.fromJson(h as Map<String, dynamic>))
-              .toList() ??
-          [],
+      households: householdsJson.map(Household.fromJson).toList(),
       isFromCache: false,
       timestamp: DateTime.now(),
+      contactRow: userJson,
     );
   }
 
@@ -712,14 +752,10 @@ class AppInitializationV2 extends _$AppInitializationV2 {
   /// Reset and re-initialize (e.g., after login/logout)
   void reset() {
     _operationId++;
+    _isStarting = true;
+    if (_waiting?.$1 != ref.read(authProvider).uid) _waiting = null;
     state = const AppInitializationState(state: AppInitState.initializing);
     _initialize();
-  }
-
-  /// Clear cache and re-initialize
-  Future<void> clearCacheAndReset() async {
-    await _cacheManager?.clear();
-    reset();
   }
 
   /// Clear cache on logout
@@ -727,6 +763,8 @@ class AppInitializationV2 extends _$AppInitializationV2 {
     await _cacheManager?.clear();
     guard?.call();
     _operationId++;
+    _isStarting = false;
+    _waiting = null;
     state = const AppInitializationState(state: AppInitState.uninitialized);
   }
 

@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/app/user_financial_cache_cleanup.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/function_region.dart';
 import 'package:moneko/core/network/queued_request_limit.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
@@ -39,6 +40,11 @@ void main() {
   // Whether requests arrive but are not answered, until the test answers.
   var stalls = false;
   final stalled = <Completer<void>>[];
+  // Whether the region of the functions is down: Supabase answers for them,
+  // and a call that names no region runs elsewhere.
+  var regionIsDown = false;
+  // The function calls: the region they named and what they said.
+  final functionCalls = <(String?, String)>[];
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -49,29 +55,39 @@ void main() {
         localStorage: EmptyLocalStorage(),
         detectSessionInUri: false,
       ),
-      // As the app: requests of queued changes get their time limit.
+      // As the app: requests of queued changes get their time limit, and
+      // functions run next to the database.
       httpClient: QueuedRequestLimitClient(
-        MockClient((request) async {
-          final isScenario = request.url.path.endsWith('/ai_scenario_history');
-          if (!isScenario &&
-              !request.url.path.endsWith('/delete-recurring-template')) {
-            return http.Response('{}', 404, request: request);
-          }
-          requests.add(isScenario ? 'scenario' : 'series');
-          if (stalls) {
-            final answered = Completer<void>();
-            stalled.add(answered);
-            await answered.future;
-          }
-          return isScenario
-              ? http.Response('', 204, request: request)
-              : http.Response(
-                  jsonEncode({'success': true}),
-                  200,
-                  request: request,
-                  headers: {'content-type': 'application/json'},
-                );
-        }),
+        FunctionRegionClient(
+          MockClient((request) async {
+            final isScenario = request.url.path.endsWith(
+              '/ai_scenario_history',
+            );
+            if (!isScenario &&
+                !request.url.path.endsWith('/delete-recurring-template')) {
+              return http.Response('{}', 404, request: request);
+            }
+            requests.add(isScenario ? 'scenario' : 'series');
+            final region = request.headers['x-region'];
+            if (!isScenario) functionCalls.add((region, request.body));
+            if (stalls) {
+              final answered = Completer<void>();
+              stalled.add(answered);
+              await answered.future;
+            }
+            if (regionIsDown && region != null) {
+              return http.Response('', 503, request: request);
+            }
+            return isScenario
+                ? http.Response('', 204, request: request)
+                : http.Response(
+                    jsonEncode({'success': true}),
+                    200,
+                    request: request,
+                    headers: {'content-type': 'application/json'},
+                  );
+          }),
+        ),
       ),
     );
   });
@@ -85,8 +101,10 @@ void main() {
     // Its user is signed in: an answer counts as an answer to them.
     await signInForTest('owner');
     requests.clear();
+    functionCalls.clear();
     stalled.clear();
     stalls = false;
+    regionIsDown = false;
     db = MonekoDatabase.inMemory();
     final preferences = await SharedPreferences.getInstance();
     container = ProviderContainer(
@@ -199,6 +217,24 @@ void main() {
       everyElement(localMutationStatusSynced),
     );
     expect(container.read(appMutationErrorProvider), isNull);
+  });
+
+  test('a queued change whose function region is down stays queued, and is '
+      'sent again, the same, without naming the region', () async {
+    await start();
+    await queueSeriesDelete();
+    regionIsDown = true;
+
+    await drain(const Duration(minutes: 5));
+    expect((await queued('delete-series'))!.status, localMutationStatusFailed);
+    expect(container.read(appMutationErrorProvider), isNull);
+
+    await drain(const Duration(minutes: 5));
+    expect((await queued('delete-series'))!.status, localMutationStatusSynced);
+
+    expect(functionCalls.map((call) => call.$1), [functionRegion, null]);
+    expect(functionCalls.last.$2, functionCalls.first.$2);
+    expect(functionCalls.last.$2, contains(_series));
   });
 
   test('sign-out does not wait for a request that gets no answer, and the '

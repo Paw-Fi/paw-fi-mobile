@@ -5,6 +5,7 @@ import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/navigation/main_shell.dart';
 import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/sync/mobile_sync_service.dart';
+import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/recurring/data/recurring_read_repository.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
@@ -33,6 +34,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authProvider.overrideWith(_SignedIn.new),
           mobileSyncServiceProvider.overrideWith((ref) async => sync),
           recurringReadRepositoryProvider.overrideWith(
             (ref) async =>
@@ -83,12 +85,24 @@ void main() {
   });
 }
 
+class _SignedIn extends Auth {
+  @override
+  AppUser build() => const AppUser(uid: _userId, email: '');
+}
+
 class _Sync implements MobileSyncService {
   bool changedLocally = false;
 
   @override
   Future<MobileSyncResult> sync({required String userId}) async =>
       MobileSyncResult(finished: true, changedLocally: changedLocally);
+
+  @override
+  int begunPasses = 0;
+
+  @override
+  Future<MobileSyncResult> syncAfter(int begun, {required String userId}) =>
+      sync(userId: userId);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

@@ -42,25 +42,6 @@ void main() {
     });
   });
 
-  group('ShareScope - Enum', () {
-    test('toJson converts enum to string correctly', () {
-      expect(ShareScope.private.toJson(), 'private');
-      expect(ShareScope.household.toJson(), 'household');
-      expect(ShareScope.custom.toJson(), 'custom');
-    });
-
-    test('fromJson parses string to enum correctly', () {
-      expect(ShareScope.fromJson('private'), ShareScope.private);
-      expect(ShareScope.fromJson('household'), ShareScope.household);
-      expect(ShareScope.fromJson('custom'), ShareScope.custom);
-    });
-
-    test('fromJson throws on invalid value', () {
-      expect(() => ShareScope.fromJson('invalid'), throwsArgumentError);
-      expect(() => ShareScope.fromJson(''), throwsArgumentError);
-    });
-  });
-
   group('SharedBudget - Model Creation', () {
     test('creates budget with all required fields', () {
       final now = DateTime(2024, 1, 1);
@@ -259,40 +240,6 @@ void main() {
     });
   });
 
-  group('SharedBudget - CopyWith', () {
-    test('copyWith creates new instance with updated fields', () {
-      final now = DateTime(2024, 1, 1);
-      final original = SharedBudget(
-        id: 'budget_1',
-        householdId: 'hh_1',
-        name: 'Monthly Budget',
-        period: BudgetPeriod.monthly,
-        currency: 'USD',
-        amountCents: 100000,
-        warnThreshold: 0.8,
-        alertThreshold: 0.9,
-        isActive: true,
-        budgetType: BudgetType.household,
-        countSplitPortionOnly: false,
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      final updated = original.copyWith(
-        amountCents: 150000,
-        warnThreshold: 0.75,
-        isActive: false,
-      );
-
-      expect(updated.id, 'budget_1');
-      expect(updated.amountCents, 150000);
-      expect(updated.warnThreshold, 0.75);
-      expect(updated.isActive, false);
-      expect(updated.name, 'Monthly Budget');
-      expect(updated.currency, 'USD');
-    });
-  });
-
   group('SharedBudget - Equality', () {
     test('two budgets with same values are equal', () {
       final now = DateTime(2024, 1, 1);
@@ -371,35 +318,6 @@ void main() {
   });
 
   group('SharedBudget - Edge Cases', () {
-    test('handles all budget periods', () {
-      final now = DateTime(2024, 1, 1);
-
-      final daily = SharedBudget(
-        id: 'b1',
-        householdId: 'hh_1',
-        name: 'Daily',
-        period: BudgetPeriod.daily,
-        currency: 'USD',
-        amountCents: 10000,
-        warnThreshold: 0.8,
-        alertThreshold: 0.9,
-        isActive: true,
-        budgetType: BudgetType.household,
-        countSplitPortionOnly: false,
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      final weekly = daily.copyWith(period: BudgetPeriod.weekly);
-      final monthly = daily.copyWith(period: BudgetPeriod.monthly);
-      final yearly = daily.copyWith(period: BudgetPeriod.yearly);
-
-      expect(daily.period, BudgetPeriod.daily);
-      expect(weekly.period, BudgetPeriod.weekly);
-      expect(monthly.period, BudgetPeriod.monthly);
-      expect(yearly.period, BudgetPeriod.yearly);
-    });
-
     test('handles threshold edge values', () {
       final now = DateTime(2024, 1, 1);
 
@@ -489,105 +407,6 @@ void main() {
       );
 
       expect(budget.countSplitPortionOnly, true);
-    });
-  });
-
-  group('SharingPreferences - Model', () {
-    test('fromJson parses sharing preferences correctly', () {
-      final json = {
-        'id': 'pref_1',
-        'user_id': 'user_1',
-        'household_id': 'hh_1',
-        'default_transaction_share_scope': 'household',
-        'default_account_share_scope': 'private',
-        'per_category_overrides': {
-          'Food': 'household',
-          'Entertainment': 'custom',
-        },
-        'enable_nudges': true,
-        'nudge_quiet_hours_start': '22:00',
-        'nudge_quiet_hours_end': '08:00',
-        'created_at': '2024-01-01T00:00:00.000Z',
-        'updated_at': '2024-01-01T00:00:00.000Z',
-      };
-
-      final prefs = SharingPreferences.fromJson(json);
-
-      expect(prefs.id, 'pref_1');
-      expect(prefs.userId, 'user_1');
-      expect(prefs.householdId, 'hh_1');
-      expect(prefs.defaultTransactionShareScope, ShareScope.household);
-      expect(prefs.defaultAccountShareScope, ShareScope.private);
-      expect(prefs.perCategoryOverrides['Food'], 'household');
-      expect(prefs.perCategoryOverrides['Entertainment'], 'custom');
-      expect(prefs.enableNudges, true);
-      expect(prefs.nudgeQuietHoursStart, '22:00');
-      expect(prefs.nudgeQuietHoursEnd, '08:00');
-      expect(prefs.createdAt, DateTime.utc(2024, 1, 1));
-      expect(prefs.updatedAt, DateTime.utc(2024, 1, 1));
-    });
-
-    test('fromJson handles default values', () {
-      final json = {
-        'id': 'pref_1',
-        'user_id': 'user_1',
-        'household_id': 'hh_1',
-        'created_at': '2024-01-01T00:00:00.000Z',
-        'updated_at': '2024-01-01T00:00:00.000Z',
-      };
-
-      final prefs = SharingPreferences.fromJson(json);
-
-      expect(prefs.defaultTransactionShareScope, ShareScope.private);
-      expect(prefs.defaultAccountShareScope, ShareScope.private);
-      expect(prefs.perCategoryOverrides, {});
-      expect(prefs.enableNudges, true);
-    });
-
-    test('fromJson handles null dates gracefully', () {
-      final json = {
-        'id': 'pref_1',
-        'user_id': 'user_1',
-        'household_id': 'hh_1',
-        'created_at': null,
-        'updated_at': null,
-      };
-
-      final prefs = SharingPreferences.fromJson(json);
-
-      expect(prefs.createdAt, DateTime.fromMillisecondsSinceEpoch(0));
-      expect(prefs.updatedAt, DateTime.fromMillisecondsSinceEpoch(0));
-    });
-
-    test('toJson serializes sharing preferences correctly', () {
-      final now = DateTime(2024, 1, 1);
-      final prefs = SharingPreferences(
-        id: 'pref_1',
-        userId: 'user_1',
-        householdId: 'hh_1',
-        defaultTransactionShareScope: ShareScope.household,
-        defaultAccountShareScope: ShareScope.private,
-        perCategoryOverrides: {'Food': 'household'},
-        enableNudges: false,
-        nudgeQuietHoursStart: '23:00',
-        nudgeQuietHoursEnd: '07:00',
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      final json = prefs.toJson();
-
-      expect(json['id'], 'pref_1');
-      expect(json['user_id'], 'user_1');
-      expect(json['household_id'], 'hh_1');
-      expect(json['default_transaction_share_scope'], 'household');
-      expect(json['default_account_share_scope'], 'private');
-      expect(json['per_category_overrides'], {'Food': 'household'});
-      expect(json['enable_nudges'], false);
-      expect(json['nudge_quiet_hours_start'], '23:00');
-      expect(json['nudge_quiet_hours_end'], '07:00');
-      expect(json['created_at'], '2024-01-01T00:00:00.000');
-      expect(json['updated_at'], '2024-01-01T00:00:00.000');
     });
   });
 }

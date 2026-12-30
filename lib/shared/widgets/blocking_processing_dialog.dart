@@ -9,23 +9,16 @@ import 'package:moneko/core/theme/app_theme.dart';
 class BlockingProcessingController extends ChangeNotifier {
   String _message;
   String? _subMessage;
-  bool _allowCancel;
-  bool _isCancelled = false;
-  DateTime? _startTime;
 
   BlockingProcessingController({
     required String message,
     String? subMessage,
-    bool allowCancel = false,
   })  : _message = message,
-        _subMessage = subMessage,
-        _allowCancel = allowCancel;
+        _subMessage = subMessage;
 
   String get message => _message;
   String? get subMessage => _subMessage;
-  bool get allowCancel => _allowCancel;
-  bool get isCancelled => _isCancelled;
-  DateTime? get startTime => _startTime;
+  bool get isCancelled => false;
 
   void updateMessage(String message, {String? subMessage}) {
     _message = message;
@@ -36,25 +29,6 @@ class BlockingProcessingController extends ChangeNotifier {
   void updateSubMessage(String? subMessage) {
     _subMessage = subMessage;
     notifyListeners();
-  }
-
-  void enableCancel() {
-    _allowCancel = true;
-    notifyListeners();
-  }
-
-  void cancel() {
-    _isCancelled = true;
-    notifyListeners();
-  }
-
-  void markStarted() {
-    _startTime = DateTime.now();
-  }
-
-  Duration get elapsed {
-    if (_startTime == null) return Duration.zero;
-    return DateTime.now().difference(_startTime!);
   }
 }
 
@@ -130,7 +104,7 @@ NonBlockingProcessingOverlay showNonBlockingProcessingOverlay({
   final controller = BlockingProcessingController(
     message: message,
     subMessage: subMessage,
-  )..markStarted();
+  );
   final entryKey = GlobalKey<_NonBlockingProcessingBannerState>();
   final overlayState = Overlay.maybeOf(context, rootOverlay: true) ??
       Navigator.maybeOf(context, rootNavigator: true)?.overlay;
@@ -410,16 +384,12 @@ class BlockingProcessingDialog extends StatefulWidget {
     super.key,
     required this.message,
     this.controller,
-    this.onCancel,
     this.showElapsedTime = false,
-    this.enableCancelAfterSeconds = 30,
   });
 
   final String message;
   final BlockingProcessingController? controller;
-  final VoidCallback? onCancel;
   final bool showElapsedTime;
-  final int enableCancelAfterSeconds;
 
   @override
   State<BlockingProcessingDialog> createState() =>
@@ -439,9 +409,8 @@ class _BlockingProcessingDialogState extends State<BlockingProcessingDialog> {
     _subMessage = widget.controller?.subMessage;
 
     widget.controller?.addListener(_onControllerUpdate);
-    widget.controller?.markStarted();
 
-    if (widget.showElapsedTime || widget.enableCancelAfterSeconds > 0) {
+    if (widget.showElapsedTime) {
       _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
         setState(() {
@@ -491,7 +460,7 @@ class _BlockingProcessingDialogState extends State<BlockingProcessingDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Image.asset(
-              'lib/assets/gifs/loading-anim.gif',
+              'lib/assets/gifs/loading-anim.webp',
               width: 80,
               height: 80,
             ),
@@ -551,15 +520,13 @@ void showBlockingProcessingDialog({
   );
 }
 
-/// Shows an enhanced blocking dialog with progress updates and timeout handling.
+/// Shows an enhanced blocking dialog with progress updates.
 /// Returns the controller for updating the dialog state.
 BlockingProcessingController showEnhancedBlockingDialog({
   required BuildContext context,
   required String message,
   String? subMessage,
-  VoidCallback? onCancel,
   bool showElapsedTime = true,
-  int enableCancelAfterSeconds = 30,
 }) {
   final controller = BlockingProcessingController(
     message: message,
@@ -575,9 +542,7 @@ BlockingProcessingController showEnhancedBlockingDialog({
       child: BlockingProcessingDialog(
         message: message,
         controller: controller,
-        onCancel: onCancel,
         showElapsedTime: showElapsedTime,
-        enableCancelAfterSeconds: enableCancelAfterSeconds,
       ),
     ),
   );

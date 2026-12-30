@@ -54,8 +54,6 @@ void main() {
 
       expect(sent.action, NotificationIntentAction.unknown);
       expect(revoked.action, NotificationIntentAction.unknown);
-      expect(parser.isSupportedEvent('invite_sent'), isFalse);
-      expect(parser.isSupportedEvent('invite_revoked'), isFalse);
     });
   });
 

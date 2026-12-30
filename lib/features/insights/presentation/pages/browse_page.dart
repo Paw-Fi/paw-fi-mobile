@@ -321,7 +321,6 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
                   title: context.l10n.yearReviewTitle('${yearReview.year}'),
                   description: context.l10n.yearReviewOpen,
                   icon: Icons.celebration_rounded,
-                  accent: (scheme) => scheme.primaryContainer,
                   destination: _BrowseDestination.yearReview,
                   badge: yearReview.isOpened ? null : context.l10n.newBadge,
                 ),
@@ -615,7 +614,6 @@ class _BrowseTool {
     required this.title,
     required this.description,
     this.icon,
-    required this.accent,
     required this.destination,
     this.plusFeature,
     this.customIcon,
@@ -626,7 +624,6 @@ class _BrowseTool {
   final String title;
   final String description;
   final IconData? icon;
-  final Color Function(ColorScheme) accent;
   final _BrowseDestination destination;
   final PlusFeature? plusFeature;
   final MessagingAppLogoType? customIcon;
@@ -667,42 +664,36 @@ List<_BrowseTool> _browseTools(
     title: context.l10n.healthReport,
     description: context.l10n.browseHealthReportDescription,
     icon: Icons.health_and_safety_rounded,
-    accent: (scheme) => scheme.successSurface,
     destination: _BrowseDestination.report,
   ),
   _BrowseTool(
     title: context.l10n.scenarioTab,
     description: context.l10n.browseScenarioDescription,
     icon: Icons.auto_awesome_rounded,
-    accent: (scheme) => scheme.secondaryContainer,
     destination: _BrowseDestination.scenario,
   ),
   _BrowseTool(
     title: context.l10n.membership,
     description: context.l10n.browseMembershipDescription,
     icon: Icons.star_outline_rounded,
-    accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.membership,
   ),
   _BrowseTool(
     title: context.l10n.accountOverview,
     description: context.l10n.browseAccountOverviewDescription,
     icon: Icons.pie_chart,
-    accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.accountOverview,
   ),
   _BrowseTool(
     title: context.l10n.bankConnections,
     description: context.l10n.browseBankConnectionsDescription,
     icon: Icons.account_balance_outlined,
-    accent: (scheme) => scheme.secondaryContainer,
     destination: _BrowseDestination.bankConnections,
   ),
   _BrowseTool(
     title: context.l10n.categories,
     description: context.l10n.browseCategoriesDescription,
     icon: Icons.category_rounded,
-    accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.categories,
   ),
   if (Platform.isIOS)
@@ -710,7 +701,6 @@ List<_BrowseTool> _browseTools(
       title: context.l10n.homeScreenWidgets,
       description: context.l10n.browseHomeScreenWidgetsDescription,
       icon: Icons.widgets_rounded,
-      accent: (scheme) => scheme.primaryContainer,
       destination: _BrowseDestination.homeScreenWidgets,
     ),
   if (Platform.isIOS)
@@ -718,21 +708,18 @@ List<_BrowseTool> _browseTools(
       title: context.l10n.logExpenseWithSiri,
       description: context.l10n.browseSiriDescription,
       icon: Icons.mic_rounded,
-      accent: (scheme) => scheme.secondaryContainer,
       destination: _BrowseDestination.siri,
     ),
   _BrowseTool(
     title: context.l10n.importData,
     description: context.l10n.browseImportDescription,
     icon: Icons.upload_file_rounded,
-    accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.importData,
   ),
   _BrowseTool(
     title: context.l10n.currencyConverter,
     description: context.l10n.browseCurrencyConverterDescription,
     icon: Icons.currency_exchange_rounded,
-    accent: (scheme) => scheme.secondaryContainer,
     destination: _BrowseDestination.currencyConverter,
     plusFeature: PlusFeature.currencyConverter,
     isLocked: !canUsePlusFeatures,
@@ -741,7 +728,6 @@ List<_BrowseTool> _browseTools(
     title: context.l10n.emailFileImportEnableSwitchTitle,
     description: context.l10n.browseEmailReceiptDescription,
     icon: Icons.forward_to_inbox_rounded,
-    accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.emailReceipt,
     plusFeature: PlusFeature.emailReceiptImport,
     isLocked: !canUsePlusFeatures,
@@ -751,7 +737,6 @@ List<_BrowseTool> _browseTools(
     description: context.l10n.browseTelegramDescription,
     icon: Icons.send_rounded,
     customIcon: MessagingAppLogoType.telegram,
-    accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.telegram,
     plusFeature: PlusFeature.messagingAppCapture,
     isLocked: !canUsePlusFeatures,
@@ -761,7 +746,6 @@ List<_BrowseTool> _browseTools(
     description: context.l10n.browseWhatsAppDescription,
     icon: Icons.chat_rounded,
     customIcon: MessagingAppLogoType.whatsapp,
-    accent: (scheme) => scheme.successSurface,
     destination: _BrowseDestination.whatsapp,
     plusFeature: PlusFeature.messagingAppCapture,
     isLocked: !canUsePlusFeatures,
@@ -771,7 +755,6 @@ List<_BrowseTool> _browseTools(
       title: context.l10n.applePayIntegration,
       description: context.l10n.browseApplePayDescription,
       icon: Icons.account_balance_wallet_rounded,
-      accent: (scheme) => scheme.primaryContainer,
       destination: _BrowseDestination.applePay,
       plusFeature: PlusFeature.messagingAppCapture,
       isLocked: !canUsePlusFeatures,
@@ -781,7 +764,6 @@ List<_BrowseTool> _browseTools(
       title: context.l10n.autoTransactionCapture,
       description: context.l10n.browseAndroidCaptureDescription,
       icon: Icons.notifications_active_rounded,
-      accent: (scheme) => scheme.secondaryContainer,
       destination: _BrowseDestination.androidNotifications,
       plusFeature: PlusFeature.messagingAppCapture,
       isLocked: !canUsePlusFeatures,
@@ -790,42 +772,36 @@ List<_BrowseTool> _browseTools(
     title: context.l10n.pressAndHoldQuickAction,
     description: context.l10n.browseQuickActionDescription,
     icon: Icons.touch_app_rounded,
-    accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.quickAction,
   ),
   _BrowseTool(
     title: context.l10n.pushNotifications,
     description: context.l10n.browsePushNotificationsDescription,
     icon: Icons.notifications_active_rounded,
-    accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.pushNotifications,
   ),
   _BrowseTool(
     title: context.l10n.rateUs,
     description: context.l10n.browseRateDescription,
     icon: Icons.star_rounded,
-    accent: (scheme) => scheme.primaryContainer,
     destination: _BrowseDestination.rateApp,
   ),
   _BrowseTool(
     title: context.l10n.changelog,
     description: context.l10n.browseChangelogDescription,
     icon: Icons.new_releases_rounded,
-    accent: (scheme) => scheme.secondaryContainer,
     destination: _BrowseDestination.changelog,
   ),
   _BrowseTool(
     title: context.l10n.reportABug,
     description: context.l10n.browseReportBugDescription,
     icon: Icons.bug_report_rounded,
-    accent: (scheme) => scheme.errorSurface,
     destination: _BrowseDestination.reportBug,
   ),
   _BrowseTool(
     title: context.l10n.submitNewFeatureRequest,
     description: context.l10n.browseFeatureRequestDescription,
     icon: Icons.chat_bubble_rounded,
-    accent: (scheme) => scheme.tertiaryContainer,
     destination: _BrowseDestination.featureRequest,
   ),
 ];
@@ -992,13 +968,14 @@ class _ScenarioToolPageState extends ConsumerState<_ScenarioToolPage> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final analyticsData = ref.watch(analyticsProvider);
+    // Only the profile's currency is needed here, not the rest of its data.
+    final needsProfile = ref.watch(analyticsProvider.select(
+      (state) => !state.isLoading && state.hasLoadedOnce != true,
+    ));
     final selectedCurrency = ref.watch(selectedHomeCurrencyCodeProvider);
     final auth = ref.watch(authProvider);
 
-    if (auth.uid.isNotEmpty &&
-        !analyticsData.isLoading &&
-        analyticsData.hasLoadedOnce != true) {
+    if (auth.uid.isNotEmpty && needsProfile) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           ref.read(analyticsProvider.notifier).loadData(auth.uid);
@@ -1012,9 +989,7 @@ class _ScenarioToolPageState extends ConsumerState<_ScenarioToolPage> {
         title: Text(context.l10n.scenarioTab),
         backgroundColor: colorScheme.appBackground,
       ),
-      body: buildScenarioPlanningTab(
-        context,
-        analyticsData,
+      body: ScenarioPlanningTabContent(
         selectedCurrency: selectedCurrency,
         spotlightController: _spotlightController,
       ),

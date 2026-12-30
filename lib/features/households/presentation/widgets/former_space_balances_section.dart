@@ -16,7 +16,6 @@ import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/households/presentation/held_settlement_l10n.dart';
 import 'package:moneko/features/households/presentation/providers/former_space_balances_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
-import 'package:moneko/features/households/presentation/space_permissions_l10n.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:uuid/uuid.dart';

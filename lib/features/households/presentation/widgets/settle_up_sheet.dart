@@ -24,7 +24,6 @@ import 'package:moneko/features/households/presentation/utils/pending_settlement
 import 'package:moneko/features/households/presentation/utils/space_failure_text.dart';
 import '../providers/household_providers.dart';
 import '../providers/cached_providers.dart';
-import '../providers/household_derived_providers.dart';
 import '../providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
@@ -42,7 +41,6 @@ class SettleUpSheet extends ConsumerStatefulWidget {
   final String? specificMemberId;
   final double? amount;
   final bool isExpressNetting;
-  final List<ExpenseSplitGroup>? splits;
   final String? currency;
   final bool settleTheyOweYou;
   final String? settlementNote;
@@ -53,7 +51,6 @@ class SettleUpSheet extends ConsumerStatefulWidget {
     this.specificMemberId,
     this.amount,
     this.isExpressNetting = false,
-    this.splits,
     this.currency,
     this.settleTheyOweYou = false,
     this.settlementNote,
@@ -136,8 +133,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
   bool _isProcessing = false;
   int _youOweCents = 0;
   int _youAreOwedCents = 0;
-  int _paidToCents = 0;
-  int _paidFromCents = 0;
   final TextEditingController _noteController = TextEditingController();
   int _maxSettleCents = 0;
   String _settlementCurrencyCode = '';
@@ -236,8 +231,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
     _balanceStatus = _SettlementBalanceStatus.idle;
     _youOweCents = 0;
     _youAreOwedCents = 0;
-    _paidToCents = 0;
-    _paidFromCents = 0;
     _maxSettleCents = 0;
     _settlementCurrencyCode = '';
     _snapshotToken = null;
@@ -291,8 +284,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       _balanceStatus = _SettlementBalanceStatus.loading;
       _youOweCents = 0;
       _youAreOwedCents = 0;
-      _paidToCents = 0;
-      _paidFromCents = 0;
       _maxSettleCents = 0;
       _settlementCurrencyCode = currencyCode;
       _snapshotToken = null;
@@ -342,8 +333,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
         _balanceStatus = _SettlementBalanceStatus.error;
         _youOweCents = 0;
         _youAreOwedCents = 0;
-        _paidToCents = 0;
-        _paidFromCents = 0;
         _maxSettleCents = 0;
       });
       return;
@@ -382,8 +371,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
     setState(() {
       _youOweCents = netYouOwe;
       _youAreOwedCents = netYouAreOwed;
-      _paidToCents = balance.paidToCents;
-      _paidFromCents = balance.paidFromCents;
       _maxSettleCents = maxSettleCents;
       _settlementCurrencyCode = currencyCode;
       _snapshotToken = null;
@@ -409,7 +396,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
     required String currentUserId,
     required HouseholdMember member,
     required String currencyCode,
-    required List<ExpenseSplitGroup> splits,
     required List<ExpenseEntry> transactions,
   }) {
     Navigator.of(context).push(
@@ -424,10 +410,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
           currencyCode: currencyCode,
           currentUserContact: ref.read(appUserContactProvider),
           transactions: transactions,
-          splits: splits,
-          paidToCents: _paidToCents,
-          paidFromCents: _paidFromCents,
-          netCents: _youOweCents - _youAreOwedCents,
         ),
       ),
     );
@@ -501,20 +483,8 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
     final expensesAsync = ref.watch(cachedHouseholdExpensesProvider(
       HouseholdExpensesParams(householdId: widget.householdId),
     ));
-    final splitsAsync = ref.watch(cachedHouseholdSplitsProvider(
-      HouseholdSplitsParams(householdId: widget.householdId),
-    ));
-    final optimisticSplits = ref.watch(
-      householdOptimisticSplitsProvider.select(
-        (state) => state[widget.householdId] ?? const <ExpenseSplitGroup>[],
-      ),
-    );
     final userId = ref.watch(authProvider.select((user) => user.uid));
     final transactions = expensesAsync.valueOrNull ?? const <ExpenseEntry>[];
-    final effectiveSplits = mergeHouseholdSplits(
-      splitsAsync.valueOrNull ?? widget.splits ?? const <ExpenseSplitGroup>[],
-      optimisticSplits,
-    );
 
     final hasSelectedMember =
         _selectedMemberId != null || widget.specificMemberId != null;
@@ -683,7 +653,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                         return _SettlementConnectionVisual(
                           me: me,
                           them: them,
-                          isExpressNetting: widget.isExpressNetting,
                           isNetPayer: isNetPayer,
                           amountToShow: amountToShow,
                           nothingToSettle: nothingToSettle,
@@ -752,8 +721,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                                           _selectedMemberId = id;
                                           _youOweCents = 0;
                                           _youAreOwedCents = 0;
-                                          _paidToCents = 0;
-                                          _paidFromCents = 0;
                                           _maxSettleCents = 0;
                                           _pendingAmountText = null;
                                         });
@@ -775,7 +742,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                     _AmountDisplayCard(
                       nothingToSettle: nothingToSettle,
                       hasSelectedMember: hasSelectedMember,
-                      amountToShow: amountToShow,
                       maxSettleCents: _maxSettleCents,
                       settlementCurrencyCode: _settlementCurrencyCode,
                       currency: currency,
@@ -825,7 +791,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                                 currentUserId: userId,
                                 member: member,
                                 currencyCode: currency,
-                                splits: effectiveSplits,
                                 transactions: transactions,
                               );
                             }
@@ -1223,8 +1188,6 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       _requestedCurrencyCode = snapshot.currencyCode;
       _youOweCents = snapshot.balance.youOweCents;
       _youAreOwedCents = snapshot.balance.youAreOwedCents;
-      _paidToCents = snapshot.balance.paidToCents;
-      _paidFromCents = snapshot.balance.paidFromCents;
       _maxSettleCents = snapshot.maxCents;
       _settlementCurrencyCode = snapshot.currencyCode;
       _snapshotToken = snapshot.snapshotToken;
@@ -1535,32 +1498,8 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       HouseholdSplitsParams(householdId: widget.householdId),
     ));
     try {
-      final homeFilter = ref.read(homeFilterProvider);
-      final periodSelection = ref.read(periodFilterProvider);
-      final financialMonthStartDay = ref.read(financialMonthStartDayProvider);
-      final range = resolvePeriodDateRange(
-        periodSelection,
-        financialMonthStartDay: financialMonthStartDay,
-      );
-      ref.invalidate(householdExpensesProvider(
-        HouseholdExpensesParams(
-          householdId: widget.householdId,
-          limit: 10000,
-          startDate: range.start,
-          endDate: range.end,
-        ),
-      ));
       ref.invalidate(householdSplitsProvider(
         HouseholdSplitsParams(householdId: widget.householdId),
-      ));
-      final currency = (homeFilter.selectedCurrency ?? 'USD').toUpperCase();
-      ref.invalidate(householdDerivedSummaryProvider(
-        HouseholdSummaryParams(
-          householdId: widget.householdId,
-          currency: currency,
-          startDate: range.start.toIso8601String(),
-          endDate: range.end.toIso8601String(),
-        ),
       ));
       ref.invalidate(householdBudgetsProvider(widget.householdId));
       ref.invalidate(householdMembersProvider(widget.householdId));
@@ -1690,7 +1629,6 @@ class _ModernMemberSelector extends StatelessWidget {
 class _SettlementConnectionVisual extends StatelessWidget {
   final HouseholdMember me;
   final HouseholdMember? them;
-  final bool isExpressNetting;
   final bool isNetPayer;
   final double? amountToShow;
   final bool nothingToSettle;
@@ -1699,7 +1637,6 @@ class _SettlementConnectionVisual extends StatelessWidget {
   const _SettlementConnectionVisual({
     required this.me,
     required this.them,
-    required this.isExpressNetting,
     required this.isNetPayer,
     required this.amountToShow,
     required this.nothingToSettle,
@@ -1842,7 +1779,6 @@ class _AmountDisplayCard extends StatelessWidget {
   final bool hasSelectedMember;
   final bool isBalanceLoading;
   final bool hasBalanceError;
-  final double? amountToShow;
   final int maxSettleCents;
   final String settlementCurrencyCode;
   final String currency;
@@ -1859,7 +1795,6 @@ class _AmountDisplayCard extends StatelessWidget {
     required this.hasSelectedMember,
     required this.isBalanceLoading,
     required this.hasBalanceError,
-    required this.amountToShow,
     required this.maxSettleCents,
     required this.settlementCurrencyCode,
     required this.currency,

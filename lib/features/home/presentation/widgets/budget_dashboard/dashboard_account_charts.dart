@@ -1,4 +1,3 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:skeletonizer/skeletonizer.dart';
@@ -10,14 +9,12 @@ class AccountChartData {
   final String name;
   final double expense;
   final double income;
-  final List<double> dailyExpenses;
 
   const AccountChartData({
     required this.id,
     required this.name,
     required this.expense,
     required this.income,
-    required this.dailyExpenses,
   });
 }
 
@@ -50,7 +47,6 @@ class AccountSpendListChart extends StatelessWidget {
           name: 'Account $i',
           expense: 100.0 * (i + 1),
           income: 0,
-          dailyExpenses: [],
         ),
       );
     }
@@ -170,7 +166,6 @@ class AccountIncomeExpenseChart extends StatelessWidget {
           name: 'Account $i',
           expense: 50.0 * (i + 1),
           income: 150.0 * (i + 1),
-          dailyExpenses: [],
         ),
       );
     }
@@ -318,301 +313,6 @@ class _AccountStatChip extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class AccountSpendDonutChart extends StatelessWidget {
-  final List<AccountChartData> data;
-  final bool isLoading;
-
-  const AccountSpendDonutChart({
-    super.key,
-    required this.data,
-    this.isLoading = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    const palette = AppTheme.pocketChartPalette;
-
-    var displayData = data;
-    if (isLoading && displayData.isEmpty) {
-      displayData = List.generate(
-        3,
-        (i) => AccountChartData(
-          id: '$i',
-          name: 'Account $i',
-          expense: 100.0 * (i + 1),
-          income: 0,
-          dailyExpenses: [],
-        ),
-      );
-    }
-
-    final total =
-        displayData.fold<double>(0.0, (sum, item) => sum + item.expense);
-    final chartSections = <PieChartSectionData>[];
-
-    if (total <= 0 && !isLoading) {
-      chartSections.add(
-        PieChartSectionData(
-          value: 1,
-          color: colorScheme.mutedForeground.withValues(alpha: 0.2),
-          radius: 40,
-          title: '',
-        ),
-      );
-    } else {
-      for (var i = 0; i < displayData.length; i++) {
-        final item = displayData[i];
-        if (item.expense <= 0 && !isLoading) continue;
-        chartSections.add(
-          PieChartSectionData(
-            value: item.expense > 0 ? item.expense : 1,
-            color: palette[i % palette.length],
-            radius: 40,
-            title: '',
-          ),
-        );
-      }
-    }
-
-    return Skeletonizer(
-      enabled: isLoading,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AspectRatio(
-            aspectRatio: 1,
-            child: PieChart(
-              PieChartData(
-                sections: chartSections,
-                centerSpaceRadius: 48,
-                sectionsSpace: 2,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: List.generate(displayData.length, (index) {
-              final item = displayData[index];
-              final color = palette[index % palette.length];
-              final percent = total > 0 ? (item.expense / total) * 100 : 0.0;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: color,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        item.name,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.onSurface,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Text(
-                      '${percent.toStringAsFixed(0)}%',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.mutedForeground,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class AccountTrendGrid extends StatelessWidget {
-  final List<AccountChartData> data;
-  final bool isLoading;
-
-  const AccountTrendGrid({
-    super.key,
-    required this.data,
-    this.isLoading = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    const palette = AppTheme.pocketChartPalette;
-
-    var displayData = data;
-    if (isLoading && displayData.isEmpty) {
-      displayData = List.generate(
-        4,
-        (i) => AccountChartData(
-          id: '$i',
-          name: 'Account $i',
-          expense: 0,
-          income: 0,
-          dailyExpenses: List.generate(7, (j) => (j + 1) * 10.0),
-        ),
-      );
-    }
-
-    return Skeletonizer(
-      enabled: isLoading,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = (constraints.maxWidth - 16) / 2;
-          return Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: List.generate(displayData.length, (index) {
-              final item = displayData[index];
-              final color = palette[index % palette.length];
-              return SizedBox(
-                width: width,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.name,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 60,
-                      child: LineChart(
-                        LineChartData(
-                          gridData: const FlGridData(show: false),
-                          titlesData: const FlTitlesData(
-                            leftTitles: AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                            rightTitles: AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                            topTitles: AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                            bottomTitles: AxisTitles(
-                                sideTitles: SideTitles(showTitles: false)),
-                          ),
-                          borderData: FlBorderData(show: false),
-                          minY: 0,
-                          maxY: _max(item.dailyExpenses),
-                          lineBarsData: [
-                            LineChartBarData(
-                              spots: _buildSpots(item.dailyExpenses),
-                              isCurved: true,
-                              color: color,
-                              barWidth: 2,
-                              dotData: const FlDotData(show: false),
-                              belowBarData: BarAreaData(
-                                show: true,
-                                color: color.withValues(alpha: 0.12),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          );
-        },
-      ),
-    );
-  }
-
-  double _max(List<double> values) {
-    if (values.isEmpty) return 1.0;
-    final maxValue = values.reduce((a, b) => a > b ? a : b);
-    return maxValue > 0 ? maxValue * 1.2 : 1.0;
-  }
-
-  List<FlSpot> _buildSpots(List<double> values) {
-    if (values.isEmpty) return [const FlSpot(0, 0)];
-    return List.generate(values.length, (index) {
-      return FlSpot((index + 1).toDouble(), values[index]);
-    });
-  }
-}
-
-class AccountChartLegend extends StatelessWidget {
-  final List<AccountChartData> data;
-  final bool showTotals;
-  final String? currencyCode;
-
-  const AccountChartLegend({
-    super.key,
-    required this.data,
-    this.showTotals = false,
-    this.currencyCode,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    const palette = AppTheme.pocketChartPalette;
-    final colorScheme = Theme.of(context).colorScheme;
-    final displayCurrency =
-        currencyCode?.trim().isNotEmpty == true ? currencyCode!.trim() : null;
-    final formatter = NumberFormat.compactSimpleCurrency(name: displayCurrency);
-
-    return Column(
-      children: List.generate(data.length, (index) {
-        final item = data[index];
-        final color = palette[index % palette.length];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  item.name,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-              ),
-              if (showTotals)
-                Text(
-                  formatter.format(item.expense),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.mutedForeground,
-                  ),
-                ),
-            ],
-          ),
-        );
-      }),
     );
   }
 }

@@ -131,7 +131,7 @@ class _HouseholdInviteQrSheet extends ConsumerWidget {
                       Row(
                         children: [
                           Image.asset(
-                            'lib/assets/mascots/moneko-cheering.png',
+                            'lib/assets/mascots/moneko-cheering.webp',
                             width: 52,
                             height: 52,
                             excludeFromSemantics: true,

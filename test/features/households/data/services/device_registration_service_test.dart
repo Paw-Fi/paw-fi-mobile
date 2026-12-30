@@ -71,6 +71,7 @@ void main() {
       'households:splits:v1:household-1:all': 'splits',
       'households:expenses:v1:household-1:1000': 'expenses',
       'households:summary:v1:household-1:USD': 'summary',
+      'households:summary:v2:household-1:user-1:USD:a:b': 'user-summary',
       'households:settlement-payments:v1:household-1:user-1': 'payments',
       'households:expenses:v2:household-1:user-1:1000:<none>:<none>':
           'current-expenses',
@@ -781,7 +782,6 @@ void main() {
     test('explicit repair bypasses prompt and fresh local cache', () async {
       SharedPreferences.setMockInitialValues({
         'device_reg:user-1:token': 'token-1',
-        'device_reg:user-1:registered_at': DateTime.now().toIso8601String(),
       });
       final service = buildService();
 

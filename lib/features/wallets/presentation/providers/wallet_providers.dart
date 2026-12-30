@@ -13,6 +13,7 @@ import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_auth_headers_provider.dart';
+import 'package:moneko/features/wallets/presentation/providers/wallet_list_reader.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallets_cache_store.dart';
 
 import 'package:moneko/features/wallets/presentation/providers/wallets_lazy_providers.dart';
@@ -70,83 +71,36 @@ String _formatListWalletsDate(DateTime date) {
   return '$year-$month-$day';
 }
 
+/// The active wallets of a Space in the currencies Home shows.
 final walletsByHouseholdIdProvider =
     FutureProvider.family<List<WalletEntity>, String?>(
         (ref, householdId) async {
-  final authHeaders = ref.watch(walletAuthHeadersProvider);
   final scopeQuery = ref.watch(walletsScopeQueryProvider);
-  final userId = ref.watch(authProvider.select((user) => user.uid));
-  if (authHeaders == null) {
-    // Avoid caching a transient unauthorized fetch during the post-login
-    // handoff before auth state is ready in Riverpod.
-
-    return const <WalletEntity>[];
-  }
-
-  try {
-    final response = await runAuthenticatedWalletRead(
-      auth: supabase.auth,
-      userId: userId,
-      invoke: (headers) => supabase.functions.invoke(
-        'list-wallets',
-        headers: headers,
-        body: _listWalletsFunctionBody(
-          householdId: householdId,
-          selectedCurrency: scopeQuery.selectedCurrency,
-          selectedCurrencies: scopeQuery.normalizedSelectedCurrencies,
-          currentMonthStart: scopeQuery.currentMonthStart,
-        ),
-      ),
-    );
-
-    final payload = response.data as Map<String, dynamic>?;
-    if (payload == null || payload['success'] != true) {
-      final message = payload?['error']?.toString() ?? 'Failed to load wallets';
-      throw Exception(message);
-    }
-
-    final data = payload['data'] as List<dynamic>? ?? const [];
-    final wallets = data
-        .whereType<Map<String, dynamic>>()
-        .map(WalletEntity.fromJson)
-        .toList(growable: false);
-
-    return wallets;
-  } catch (error) {
-    rethrow;
-  }
+  return walletsInCurrencies(
+    await ref.watch(
+      shortcutDestinationWalletsByHouseholdIdProvider(householdId).future,
+    ),
+    selectedCurrency: scopeQuery.selectedCurrency,
+    selectedCurrencies: scopeQuery.normalizedSelectedCurrencies,
+  );
 });
 
+/// The active wallets of a Space in every currency, as last read from the
+/// server. Whoever reads them again does it here, so every list shows them.
 final shortcutDestinationWalletsByHouseholdIdProvider =
     FutureProvider.family<List<WalletEntity>, String?>(
         (ref, householdId) async {
-  final authHeaders = ref.watch(walletAuthHeadersProvider);
-  final userId = ref.watch(authProvider.select((user) => user.uid));
-  if (authHeaders == null) return const <WalletEntity>[];
+  // Not the token itself: every read takes the current one, and a renewed one
+  // changes no wallet.
+  final isSignedIn =
+      ref.watch(walletAuthHeadersProvider.select((headers) => headers != null));
+  // Speaks up again when a renewal goes through that had failed before.
+  final userId = ref.watch(authProvider).uid;
+  if (!isSignedIn) return const <WalletEntity>[];
 
-  final response = await runAuthenticatedWalletRead(
-    auth: supabase.auth,
-    userId: userId,
-    invoke: (headers) => supabase.functions.invoke(
-      'list-wallets',
-      headers: headers,
-      body: {
-        if (householdId != null && householdId.trim().isNotEmpty)
-          'householdId': householdId,
-      },
-    ),
-  );
-  final payload = response.data as Map<String, dynamic>?;
-  if (payload == null || payload['success'] != true) {
-    final message = payload?['error']?.toString() ?? 'Failed to load wallets';
-    throw Exception(message);
-  }
-
-  final wallets = (payload['data'] as List<dynamic>? ?? const [])
-      .whereType<Map<String, dynamic>>()
-      .map(WalletEntity.fromJson)
-      .where((wallet) => !wallet.isArchived)
-      .toList(growable: false);
+  final wallets = await ref
+      .read(walletListReaderProvider)
+      .read(userId: userId, householdId: householdId);
   _clearSyncedHiddenAccounts(ref, wallets);
   // Without a currency: the list a transfer uses when the app is offline.
   unawaited(
@@ -550,6 +504,16 @@ class ScopedWalletsNotifier extends AsyncNotifier<List<WalletEntity>> {
       return const <WalletEntity>[];
     }
 
+    // Whoever reads the wallets from the server, they show here at once.
+    // Watching would leave a caller waiting that reads this without listening.
+    final lastRead = walletsByHouseholdIdProvider(householdId);
+    ref.listen(lastRead, (_, next) {
+      if (next is AsyncData<List<WalletEntity>>) _takeLastRead().ignore();
+    });
+    if (ref.read(lastRead) is AsyncData<List<WalletEntity>>) {
+      return _takeLastRead();
+    }
+
     final sessionCache = ref.read(walletsListSessionCacheProvider);
     final cachedSessionWallets = sessionCache[cacheKey];
     if (cachedSessionWallets != null) {
@@ -573,19 +537,15 @@ class ScopedWalletsNotifier extends AsyncNotifier<List<WalletEntity>> {
             cacheKey: activePersistedWallets,
           };
         });
-        Future<void>(() async {
-          try {
-            await refreshFromNetwork();
-          } catch (_) {}
-        });
         return activePersistedWallets;
       }
     }
 
-    return refreshFromNetwork();
+    return _takeLastRead();
   }
 
-  Future<List<WalletEntity>> refreshFromNetwork() async {
+  /// The wallets last read from the server, or being read from it.
+  Future<List<WalletEntity>> _takeLastRead() async {
     final user = ref.read(authProvider);
     final householdId = ref.read(walletScopeHouseholdIdProvider);
     final scopeQuery = ref.read(walletsScopeQueryProvider);
@@ -723,7 +683,7 @@ final serverWalletByIdProvider =
 /// join wallets of two currencies. Read it with [readTransferWallets].
 final transferWalletCatalogProvider =
     Provider.family<List<WalletEntity>, String?>((ref, householdId) {
-  // The list on screen is filtered by the server.
+  // The list on screen holds the selected currencies only.
   final listed = ref.watch(walletScopeHouseholdIdProvider) == householdId
       ? ref.watch(scopedWalletsProvider).valueOrNull ?? const <WalletEntity>[]
       : const <WalletEntity>[];
@@ -866,6 +826,26 @@ class WalletActions {
 
   void refreshAccountData() {
     _invalidateAll();
+  }
+
+  /// The server stored a change of entries: the balances it counts them in.
+  /// Banks, recurring series and the profile are what they were.
+  void refreshBalances() {
+    ref.invalidate(walletsByHouseholdIdProvider);
+    ref.invalidate(shortcutDestinationWalletsByHouseholdIdProvider);
+    ref.invalidate(walletsByCurrencyProvider);
+    ref.invalidate(scopedWalletsProvider);
+    ref.invalidate(archivedScopedAccountsProvider);
+    ref.invalidate(walletsHistoryProvider);
+    ref.invalidate(walletsMonthSnapshotProvider);
+    ref.invalidate(walletsPageStateProvider);
+    ref.read(walletsRefreshSignalProvider.notifier).state += 1;
+    if (ref.read(authProvider).uid.isNotEmpty) {
+      ref.read(walletsListSessionCacheProvider.notifier).state = const {};
+      ref.read(walletsPageStateSessionCacheProvider.notifier).state = const {};
+      ref.read(walletsPersistedCacheBypassCountProvider.notifier).state = 1;
+      ref.read(walletsPageStatePersistedCacheBypassProvider.notifier).state = 1;
+    }
   }
 
   /// True once the server stored the wallet; false while it stays queued
@@ -2136,27 +2116,13 @@ class WalletActions {
   }
 
   void _invalidateAll() {
-    ref.invalidate(walletsByHouseholdIdProvider);
-    ref.invalidate(shortcutDestinationWalletsByHouseholdIdProvider);
-    ref.invalidate(walletsByCurrencyProvider);
-    ref.invalidate(scopedWalletsProvider);
-    ref.invalidate(archivedScopedAccountsProvider);
-    ref.invalidate(walletsHistoryProvider);
-    ref.invalidate(walletsMonthSnapshotProvider);
+    refreshBalances();
     ref.invalidate(walletsScopeQueryProvider);
-    ref.invalidate(walletsPageStateProvider);
     ref.invalidate(bankAccountsProvider);
     ref.invalidate(bankConnectionsProvider);
-    ref.read(walletsRefreshSignalProvider.notifier).state += 1;
     ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
     ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
     final userId = ref.read(authProvider).uid;
-    if (userId.isNotEmpty) {
-      ref.read(walletsListSessionCacheProvider.notifier).state = const {};
-      ref.read(walletsPageStateSessionCacheProvider.notifier).state = const {};
-      ref.read(walletsPersistedCacheBypassCountProvider.notifier).state = 1;
-      ref.read(walletsPageStatePersistedCacheBypassProvider.notifier).state = 1;
-    }
     if (userId.isNotEmpty) {
       unawaited(
         ref.read(analyticsProvider.notifier).loadData(

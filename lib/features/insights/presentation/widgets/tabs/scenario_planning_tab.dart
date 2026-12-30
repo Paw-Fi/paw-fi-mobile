@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
 import 'package:moneko/core/core.dart';
+import 'package:moneko/core/network/function_region.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
@@ -32,27 +33,12 @@ import 'package:moneko/core/preview/preview_mode_provider.dart';
 /// Supported sentence word orders for arranging the scenario inputs
 enum _WordOrder { svo, sov, vso, v2 }
 
-Widget buildScenarioPlanningTab(
-  BuildContext context,
-  AnalyticsData analyticsData, {
-  String? selectedCurrency,
-  required SpotlightTourController spotlightController,
-}) {
-  return ScenarioPlanningTabContent(
-    analyticsData: analyticsData,
-    selectedCurrency: selectedCurrency,
-    spotlightController: spotlightController,
-  );
-}
-
 class ScenarioPlanningTabContent extends ConsumerStatefulWidget {
-  final AnalyticsData analyticsData;
   final String? selectedCurrency;
   final SpotlightTourController spotlightController;
 
   const ScenarioPlanningTabContent({
     super.key,
-    required this.analyticsData,
     this.selectedCurrency,
     required this.spotlightController,
   });
@@ -557,7 +543,7 @@ class _ScenarioPlanningTabContentState
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 Image.asset(
-                                                  'lib/assets/gifs/loading-anim.gif',
+                                                  'lib/assets/gifs/loading-anim.webp',
                                                   width: 80,
                                                   height: 80,
                                                 ),
@@ -651,7 +637,9 @@ class _ScenarioPlanningTabContentState
                                           context.l10n.noAnalysisAvailable;
 
                                       final streamedResponse =
-                                          await http.Client().send(request);
+                                          await FunctionRegionClient(
+                                        http.Client(),
+                                      ).send(request);
 
                                       if (streamedResponse.statusCode != 200) {
                                         final bodyText = await streamedResponse

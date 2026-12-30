@@ -24,12 +24,10 @@ final _googleSignInInitialization = GoogleSignIn.instance.initialize(
 /// Google Sign-In button matching the web implementation.
 /// Uses native Google authentication on mobile and Supabase OAuth on web.
 class GoogleLoginButton extends HookConsumerWidget {
-  final String? redirectUrl;
   final bool disabled;
 
   const GoogleLoginButton({
     super.key,
-    this.redirectUrl,
     this.disabled = false,
   });
 

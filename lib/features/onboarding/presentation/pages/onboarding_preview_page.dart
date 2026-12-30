@@ -346,7 +346,7 @@ class _PreviewOrbitHero extends HookWidget {
                     ),
                     child: ClipOval(
                       child: Image.asset(
-                        'lib/assets/mascots/moneko-avatar.gif',
+                        'lib/assets/mascots/moneko-avatar.webp',
                         width: avatarSize,
                         height: avatarSize,
                         fit: BoxFit.cover,

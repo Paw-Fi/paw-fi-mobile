@@ -2607,6 +2607,61 @@ void main() {
       expect(changed.single.amountCents, 4200);
     });
 
+    test('changed-since lookup of a period keeps rows that left it', () async {
+      final cachedAt =
+          DateTime.now().toUtc().subtract(const Duration(seconds: 1));
+      ExpenseEntry on(String id, DateTime date) =>
+          _entry(id: id, userId: 'user_1', amountCents: 100, date: date)
+              .copyWith(updatedAt: DateTime.utc(2026, 5, 6));
+      await database.upsertTransactions([
+        on('before', DateTime(2026, 3, 31)),
+        on('first_day', DateTime(2026, 4, 1)),
+        on('last_day', DateTime(2026, 4, 30)),
+        on('after', DateTime(2026, 5, 1)),
+        // Shown in April until another device moved it.
+        on('moved_out', DateTime(2026, 2, 3)),
+      ]);
+
+      Future<Set<String>> changed({
+        DateTime? startDate,
+        DateTime? endDate,
+        DateTime? since,
+      }) async => {
+        for (final entry in await database.getSyncedTransactionsChangedSince(
+          userId: 'user_1',
+          changedAfter: since ?? cachedAt,
+          startDate: startDate,
+          endDate: endDate,
+          ids: const ['moved_out', 'gone'],
+        ))
+          entry.id,
+      };
+
+      expect(
+        await changed(
+          startDate: DateTime(2026, 4),
+          endDate: DateTime(2026, 4, 30, 23, 59),
+        ),
+        {'first_day', 'last_day', 'moved_out'},
+      );
+      expect(await changed(startDate: DateTime(2026, 5)), {
+        'after',
+        'moved_out',
+      });
+      expect(await changed(endDate: DateTime(2026, 3, 31)), {
+        'before',
+        'moved_out',
+      });
+      expect(await changed(), hasLength(5));
+      expect(
+        await changed(
+          startDate: DateTime(2026, 4),
+          since: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+        ),
+        isEmpty,
+      );
+    });
+
     test('returns recurring rows from local cache for a scope', () async {
       await database.upsertTransactions([
         _entry(

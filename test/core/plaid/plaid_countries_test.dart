@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
-import 'package:moneko/core/navigation/main_menu_screen.dart';
 import 'package:moneko/core/plaid/plaid_countries.dart';
+import 'package:moneko/core/plaid/plaid_country_code_provider.dart';
 
 void main() {
   test('the region starts where the user most likely has a bank', () {

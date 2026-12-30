@@ -20,6 +20,7 @@ import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/data/models/subscription_details.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_management_provider.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
@@ -104,7 +105,6 @@ final _freeSubscription = SubscriptionDetails(
     status: 'active',
     createdAt: DateTime.now(),
   ),
-  invoices: const [],
 );
 
 final _activePlusSubscription = SubscriptionDetails(
@@ -119,7 +119,6 @@ final _activePlusSubscription = SubscriptionDetails(
     currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
     createdAt: DateTime.now(),
   ),
-  invoices: const [],
 );
 
 final _cardPlusSubscription = SubscriptionDetails(
@@ -135,7 +134,6 @@ final _cardPlusSubscription = SubscriptionDetails(
     currentPeriodEnd: DateTime.now().add(const Duration(days: 30)),
     createdAt: DateTime.now(),
   ),
-  invoices: const [],
 );
 
 ProviderScope _settingsPageTestScope(
@@ -189,6 +187,14 @@ void main() {
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
+    // The start of the app asks for it first; without an answer it never ends.
+    PackageInfo.setMockInitialValues(
+      appName: 'Moneko',
+      packageName: 'moneko',
+      version: '1',
+      buildNumber: '1',
+      buildSignature: '',
+    );
     preferences = await SharedPreferences.getInstance();
   });
 
@@ -567,7 +573,6 @@ void main() {
           currentPeriodEnd: DateTime.now().subtract(const Duration(days: 1)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       );
 
       await tester.pumpWidget(
@@ -594,7 +599,6 @@ void main() {
           currentPeriodEnd: DateTime.now().add(const Duration(days: 1)),
           createdAt: DateTime.now(),
         ),
-        invoices: const [],
       );
 
       await tester.pumpWidget(

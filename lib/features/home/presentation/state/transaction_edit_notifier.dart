@@ -14,6 +14,7 @@ import 'package:moneko/features/home/presentation/state/ai_quick_log.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_user_context_provider.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
+import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/home/presentation/state/transaction_edit_state.dart';
 import 'package:moneko/features/home/presentation/state/transactions_feed_provider.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_edit_intent.dart';
@@ -22,6 +23,7 @@ import 'package:moneko/features/households/presentation/providers/cached_provide
 import 'package:moneko/features/households/presentation/providers/household_optimistic_providers.dart';
 import 'package:moneko/features/households/presentation/utils/household_member_permissions.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_payment_deletion.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -210,9 +212,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           );
           wroteLocalUpdate = localDatabase != null;
         }
-        if (localDatabase != null) {
-          await _refreshAfterLocalTransactionMutation(user.uid);
-        }
+        if (localDatabase != null) _announceUnsentChange();
       }
 
       if (wroteLocalUpdate && localDatabase != null) {
@@ -569,8 +569,10 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
       );
       if (localDatabase != null) {
         recurringPayments.show(ref, mutationMetadata.clientMutationId);
+        _announceUnsentChange();
+      } else {
+        await _refreshAfterLocalTransactionMutation(user.uid);
       }
-      await _refreshAfterLocalTransactionMutation(user.uid);
       if (localDatabase != null &&
           await localDatabase.deleteWaitsForFutureAmountEdit(
             mutationMetadata.clientMutationId,
@@ -633,7 +635,11 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         if (!recurringPayments.isEmpty) unawaited(drainMobileOutbox(ref));
       }
 
-      await _refreshAfterTransactionMutation(user.uid);
+      await _refreshAfterTransactionMutation(
+        user.uid,
+        isRecurring:
+            !recurringPayments.isEmpty || concernsRecurring(serverTargets),
+      );
       _clearOptimisticDeletedIds(serverTargets);
       state = state.copyWith(clearError: true);
       return true;
@@ -869,8 +875,11 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
     }
   }
 
-  Future<void> _refreshAfterTransactionMutation(String userId) async {
-    await ref.read(analyticsProvider.notifier).loadData(userId);
+  Future<void> _refreshAfterTransactionMutation(
+    String userId, {
+    required bool isRecurring,
+  }) async {
+    await ref.read(analyticsProvider.notifier).reconcileEntries(userId);
 
     ref.invalidate(householdExpensesProvider);
     ref.invalidate(householdSplitsProvider);
@@ -883,7 +892,21 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
 
     ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
         1;
-    ref.read(walletActionsProvider).refreshAccountData();
+    ref.read(walletActionsProvider).refreshBalances();
+    if (isRecurring) {
+      ref.invalidate(recurringTransactionsProvider);
+      ref.read(transactionsFeedRefreshSignalProvider.notifier).state += 1;
+      ref.read(dashboardRefreshSignalProvider.notifier).state += 1;
+    } else {
+      announceSavedEverydayEntries(ref.read);
+    }
+  }
+
+  /// The change is stored here and waits to be sent.
+  void _announceUnsentChange() {
+    announceUnsentEntries(ref.read);
+    ref.read(dashboardCurrencySummariesRefreshSignalProvider.notifier).state +=
+        1;
   }
 
   Future<void> _refreshAfterLocalTransactionMutation(String userId) async {
@@ -893,11 +916,11 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
         1;
   }
 
-  /// Shows [entries] on every screen as this device has stored them. A copy
-  /// kept from an earlier edit would hide that.
-  Future<void> showStored(List<ExpenseEntry> entries) {
+  /// Shows [entries] on every screen as this device has stored them; the change
+  /// waits to be sent. A copy kept from an earlier edit would hide that.
+  void showStored(List<ExpenseEntry> entries) {
     _removeLocalOptimisticTransactionsFromProviders(entries);
-    return _refreshAfterLocalTransactionMutation(ref.read(authProvider).uid);
+    _announceUnsentChange();
   }
 
   /// Returns the pending personal rows it removed, so a rollback can put
@@ -1039,7 +1062,7 @@ class TransactionEditNotifier extends StateNotifier<TransactionEditState> {
           originalExpense: entries[index],
         );
       }
-      await _refreshAfterLocalTransactionMutation(ref.read(authProvider).uid);
+      _announceUnsentChange();
       unawaited(drainMobileOutbox(ref));
       return true;
     } catch (error) {

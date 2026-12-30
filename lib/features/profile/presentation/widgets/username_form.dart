@@ -6,7 +6,6 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/profile/data/user_display_name_repository.dart';
 import 'package:moneko/features/profile/presentation/providers/user_profile_provider.dart';
-import 'package:moneko/features/profile/presentation/username_l10n.dart';
 
 /// Shared state for the username screens (onboarding and the one-time prompt).
 class UsernameFormController {
@@ -82,7 +81,7 @@ UsernameFormController useUsernameForm({
   );
 }
 
-const _kNicknameMascotAsset = 'lib/assets/mascots/moneko-selfie.png';
+const _kNicknameMascotAsset = 'lib/assets/mascots/moneko-selfie.webp';
 
 /// Mascot, title, one-line description and the nickname input.
 class UsernameFormFields extends StatelessWidget {

@@ -103,7 +103,9 @@ void main() {
       addTearDown(container.dispose);
       final completed = Completer<void>();
       container.listen(appInitializationV2Provider, (previous, next) {
-        if (next.hasFreshData && !completed.isCompleted) {
+        if (next.isReady &&
+            next.data?.isFromCache == false &&
+            !completed.isCompleted) {
           completed.complete();
         }
       });

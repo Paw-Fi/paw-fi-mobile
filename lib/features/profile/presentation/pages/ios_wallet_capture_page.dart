@@ -78,6 +78,10 @@ class IosWalletCapturePage extends HookConsumerWidget {
     String selectedWalletLabel(AsyncValue<List<WalletEntity>> state) {
       if (leftSpace) return context.l10n.noWallet;
       return state.when(
+        // They are read again meanwhile. What is known stays, also when that
+        // read fails.
+        skipLoadingOnReload: true,
+        skipError: true,
         data: (wallets) {
           final chosenId = config.value.accountId;
           final wallet = resolveCaptureWallet(wallets, chosenId);

@@ -50,19 +50,15 @@ Future<void> exportTransactionsAsExcelSheet(
     if (excelBytes == null) {
       throw Exception('Failed to generate Excel file');
     }
-    final shareResult = await _shareExcelBytes(
-      context,
+    final shareResult = await _shareFile(
       excelBytes,
+      extension: 'xlsx',
+      mimeType: _excelMimeType,
       shareOrigin: shareOrigin,
       fileNamePrefix: fileNamePrefix,
-      logPrefix: '[exportTransactionsAsExcelSheet]',
     );
     if (context.mounted) {
-      _showShareResultToast(
-        context,
-        shareResult,
-        logPrefix: '[exportTransactionsAsExcelSheet]',
-      );
+      _showShareResultToast(context, shareResult);
     }
   } catch (e) {
     if (context.mounted) {
@@ -116,28 +112,24 @@ Future<void> exportAllTransactionsAsExcelSheet(
     //     receiptBundle.files,
     //     fileNamePrefix: fileNamePrefix,
     //   );
-    //   await _shareZipBytes(
-    //     context,
+    //   await _shareFile(
     //     zipBytes,
+    //     extension: 'zip',
+    //     mimeType: 'application/zip',
     //     shareOrigin: shareOrigin,
     //     fileNamePrefix: fileNamePrefix,
-    //     logPrefix: '[exportAllTransactionsAsExcelSheet]',
     //   );
     // } else {
     onBeforeShare?.call();
-    final shareResult = await _shareExcelBytes(
-      context,
+    final shareResult = await _shareFile(
       excelBytes,
+      extension: 'xlsx',
+      mimeType: _excelMimeType,
       shareOrigin: shareOrigin,
       fileNamePrefix: fileNamePrefix,
-      logPrefix: '[exportAllTransactionsAsExcelSheet]',
     );
     if (context.mounted) {
-      _showShareResultToast(
-        context,
-        shareResult,
-        logPrefix: '[exportAllTransactionsAsExcelSheet]',
-      );
+      _showShareResultToast(context, shareResult);
     }
     // }
   } catch (e) {
@@ -178,19 +170,15 @@ Future<void> exportAllReceiptsAsZip(
       throw Exception('Failed to create receipts zip');
     }
     onBeforeShare?.call();
-    final shareResult = await _shareZipBytes(
-      context,
+    final shareResult = await _shareFile(
       zipBytes,
+      extension: 'zip',
+      mimeType: 'application/zip',
       shareOrigin: shareOrigin,
       fileNamePrefix: fileNamePrefix,
-      logPrefix: '[exportAllReceiptsAsZip]',
     );
     if (context.mounted) {
-      _showShareResultToast(
-        context,
-        shareResult,
-        logPrefix: '[exportAllReceiptsAsZip]',
-      );
+      _showShareResultToast(context, shareResult);
     }
   } catch (e) {
     if (context.mounted) {
@@ -213,24 +201,26 @@ Rect? _resolveShareOrigin(BuildContext context) {
   return null;
 }
 
-Future<ShareResult> _shareExcelBytes(
-  BuildContext context,
-  List<int> excelBytes, {
+const _excelMimeType =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+Future<ShareResult> _shareFile(
+  List<int> contents, {
+  required String extension,
+  required String mimeType,
   required Rect? shareOrigin,
   required String fileNamePrefix,
-  required String logPrefix,
 }) async {
   final timestamp = DateFormat('yyyyMMdd_HHmmss', 'en_US').format(DateTime.now());
-  final fileName = '${fileNamePrefix}_$timestamp.xlsx';
-  final bytes = Uint8List.fromList(excelBytes);
+  final fileName = '${fileNamePrefix}_$timestamp.$extension';
+  final bytes = Uint8List.fromList(contents);
 
   if (kIsWeb) {
     final result = await Share.shareXFiles(
       [
         XFile.fromData(
           bytes,
-          mimeType:
-              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          mimeType: mimeType,
           name: fileName,
         ),
       ],
@@ -248,9 +238,7 @@ Future<ShareResult> _shareExcelBytes(
 
   final result = await Share.shareXFiles(
     [
-      XFile(file.path,
-          mimeType:
-              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      XFile(file.path, mimeType: mimeType),
     ],
     subject: fileName,
     sharePositionOrigin: shareOrigin,
@@ -259,54 +247,7 @@ Future<ShareResult> _shareExcelBytes(
   return result;
 }
 
-Future<ShareResult> _shareZipBytes(
-  BuildContext context,
-  List<int> zipBytes, {
-  required Rect? shareOrigin,
-  required String fileNamePrefix,
-  required String logPrefix,
-}) async {
-  final timestamp = DateFormat('yyyyMMdd_HHmmss', 'en_US').format(DateTime.now());
-  final fileName = '${fileNamePrefix}_$timestamp.zip';
-  final bytes = Uint8List.fromList(zipBytes);
-
-  if (kIsWeb) {
-    final result = await Share.shareXFiles(
-      [
-        XFile.fromData(
-          bytes,
-          mimeType: 'application/zip',
-          name: fileName,
-        ),
-      ],
-      subject: fileName,
-      sharePositionOrigin: shareOrigin,
-    );
-
-    return result;
-  }
-
-  final directory = await getTemporaryDirectory();
-  final file = File('${directory.path}/$fileName');
-
-  await file.writeAsBytes(bytes, flush: true);
-
-  final result = await Share.shareXFiles(
-    [
-      XFile(file.path, mimeType: 'application/zip'),
-    ],
-    subject: fileName,
-    sharePositionOrigin: shareOrigin,
-  );
-
-  return result;
-}
-
-void _showShareResultToast(
-  BuildContext context,
-  ShareResult result, {
-  required String logPrefix,
-}) {
+void _showShareResultToast(BuildContext context, ShareResult result) {
   switch (result.status) {
     case ShareResultStatus.success:
     case ShareResultStatus.unavailable:
@@ -702,11 +643,9 @@ bool _isScheduledRecurring(ExpenseEntry expense) =>
 
 class _ReceiptBundle {
   const _ReceiptBundle({
-    required this.fileNamesByExpenseId,
     required this.files,
   });
 
-  final Map<String, String> fileNamesByExpenseId;
   final List<_ReceiptFile> files;
 }
 
@@ -816,7 +755,6 @@ bool _hasSupportedImageSignature(Uint8List bytes, String extension) {
 Future<_ReceiptBundle> _downloadReceiptImages(
   List<ExpenseEntry> expenses,
 ) async {
-  final fileNamesByExpenseId = <String, String>{};
   final files = <_ReceiptFile>[];
   final usedNames = <String>{};
 
@@ -840,12 +778,10 @@ Future<_ReceiptBundle> _downloadReceiptImages(
       usedNames: usedNames,
     );
 
-    fileNamesByExpenseId[expense.id] = 'receipts/$fileName';
     files.add(_ReceiptFile(fileName: fileName, bytes: bytes));
   }
 
   return _ReceiptBundle(
-    fileNamesByExpenseId: fileNamesByExpenseId,
     files: files,
   );
 }

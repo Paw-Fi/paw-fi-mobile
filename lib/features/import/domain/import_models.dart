@@ -78,22 +78,16 @@ enum FieldConfidence {
 
 /// Per-field mapping score used to compute overall confidence.
 class FieldMappingScore {
-  final ImportField field;
   final int? columnIndex;
   final FieldConfidence confidence;
 
   /// 0.0 to 1.0 score combining header and value signals.
   final double score;
 
-  /// Human-readable reason for this score (e.g. "exact header match: 'Date'").
-  final String? reason;
-
   const FieldMappingScore({
-    required this.field,
     required this.columnIndex,
     required this.confidence,
     required this.score,
-    this.reason,
   });
 }
 
@@ -114,10 +108,6 @@ enum MappingConfidence {
 class MappingResult {
   final ImportMapping mapping;
   final MappingConfidence confidence;
-  final Map<ImportField, FieldMappingScore> fieldScores;
-
-  /// Warnings about the mapping (e.g. collision between fields).
-  final List<String> warnings;
 
   /// Fraction of sampled rows that parsed successfully with this mapping
   /// (0.0 to 1.0). null if no row validation was performed.
@@ -126,8 +116,6 @@ class MappingResult {
   const MappingResult({
     required this.mapping,
     required this.confidence,
-    required this.fieldScores,
-    this.warnings = const [],
     this.sampleValidRate,
   });
 }
@@ -198,13 +186,6 @@ class ImportTable {
     this.numericCells,
     this.isAnalyzed = false,
   });
-}
-
-class ImportRow {
-  final int index;
-  final List<String> values;
-
-  const ImportRow({required this.index, required this.values});
 }
 
 class ImportMapping {

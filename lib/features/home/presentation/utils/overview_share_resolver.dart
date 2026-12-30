@@ -1,27 +1,6 @@
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/households/domain/entities/expense_split.dart';
 
-String normalizeTransactionType(String? type) {
-  final normalized = type?.trim().toLowerCase();
-  if (normalized == null || normalized.isEmpty) {
-    return 'expense';
-  }
-  if (normalized == 'incomes') return 'income';
-  if (normalized == 'expenses') return 'expense';
-  return normalized;
-}
-
-bool isIncomeTransactionType(String? type) {
-  return normalizeTransactionType(type) == 'income';
-}
-
-double resolveOverviewIncomeEffect({
-  required ExpenseEntry entry,
-  required double rawShareAmount,
-}) {
-  return entry.countsTowardIncome ? rawShareAmount.abs() : 0.0;
-}
-
 double resolveOverviewSpendingEffect({
   required ExpenseEntry entry,
   required double rawShareAmount,
@@ -117,7 +96,7 @@ double resolveUserShareRawAmountForOverview({
           splitGroup.id != splitGroupId ||
           splitGroup.expenseId != entry.id ||
           splitGroup.totalAmountCents != entry.amountCents.abs() ||
-          !_hasCompleteSplitLines(splitGroup))) {
+          !splitGroup.hasCompleteSplitLines)) {
     return 0.0;
   }
 
@@ -147,14 +126,4 @@ double resolveUserShareRawAmountForOverview({
 
   if (entry.userId?.trim() == normalizedCurrentUserId) return fullAmount;
   return 0.0;
-}
-
-bool _hasCompleteSplitLines(ExpenseSplitGroup group) {
-  final lines = group.splitLines;
-  if (lines == null || lines.isEmpty) return false;
-  final total = lines.fold<int>(
-    0,
-    (sum, line) => sum + (line.amountCents ?? 0).abs(),
-  );
-  return total == group.totalAmountCents.abs();
 }

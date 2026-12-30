@@ -1,5 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/profile/data/user_display_name_repository.dart';
+
+import '../../../helpers/counting_backend.dart';
+import '../../../helpers/session_json.dart';
 
 void main() {
   group('validateUsername', () {
@@ -69,5 +74,34 @@ void main() {
       expect(profileNeedsUsername(hasProfile: true, fullName: 'Kai'), isFalse);
       expect(profileNeedsUsername(hasProfile: false), isFalse);
     });
+  });
+
+  test('a new name is saved with two writes', () async {
+    final backend = CountingBackend(
+      (request) => request.url.path == '/auth/v1/user'
+          ? sessionJson('user', name: 'Mia')['user']
+          : null,
+    );
+    addTearDown(backend.client.dispose);
+    await backend.client.auth.recoverSession(jsonEncode(sessionJson('user')));
+
+    final saved = await UserDisplayNameRepository(
+      backend.client,
+    ).save(userId: 'user', name: '  Mia ');
+
+    expect(saved, 'Mia');
+    expect(
+      [
+        for (final request in backend.requests)
+          '${request.method} ${request.url.path}',
+      ],
+      ['PUT /auth/v1/user', 'PATCH /rest/v1/users'],
+    );
+    final [account, profile] = [
+      for (final request in backend.requests) jsonDecode(request.body) as Map,
+    ];
+    expect(account['data'], {'full_name': 'Mia', 'name': 'Mia'});
+    expect(profile['full_name'], 'Mia');
+    expect(backend.requests.last.url.queryParameters['id'], 'eq.user');
   });
 }

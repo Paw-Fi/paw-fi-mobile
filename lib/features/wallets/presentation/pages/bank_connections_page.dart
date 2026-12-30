@@ -835,7 +835,7 @@ class _EmptyConnectionsState extends StatelessWidget {
       child: Column(
         children: [
           Image.asset(
-            'lib/assets/mascots/moneko-confused.png',
+            'lib/assets/mascots/moneko-confused.webp',
             width: 148,
             height: 148,
             fit: BoxFit.contain,

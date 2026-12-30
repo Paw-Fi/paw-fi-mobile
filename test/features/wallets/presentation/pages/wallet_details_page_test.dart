@@ -47,9 +47,6 @@ class _WalletDetailsScopedWallets extends ScopedWalletsNotifier {
 
   @override
   Future<List<WalletEntity>> build() async => [wallet];
-
-  @override
-  Future<List<WalletEntity>> refreshFromNetwork() async => [wallet];
 }
 
 class _WalletDetailsDataService implements WalletsDataService {

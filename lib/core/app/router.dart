@@ -361,7 +361,6 @@ GoRouter router(RouterRef ref) {
           return PlanSelectionPage(
             mode: PlanSelectionModeX.fromQuery(mode),
             preferredPlanId: state.uri.queryParameters['plan'],
-            preferredBillingInterval: state.uri.queryParameters['interval'],
           );
         },
       ),
@@ -687,7 +686,6 @@ class RouterNotifier extends ChangeNotifier {
     // Listen to auth changes which triggers router rebuild
     _ref.listen<AppUser>(authProvider, (previous, next) {
       _claimGuestDraft(next);
-      notifyListeners();
       // Reset initialization when auth changes
       if (previous?.uid != next.uid) {
         if (previous != null && !previous.isEmpty) {
@@ -704,6 +702,8 @@ class RouterNotifier extends ChangeNotifier {
           _ref.read(appInitializationV2Provider.notifier).reset();
         }
       }
+      // Last: whoever the route asks for this account finds its start running.
+      notifyListeners();
     });
 
     // Listen to app initialization state changes (V2)

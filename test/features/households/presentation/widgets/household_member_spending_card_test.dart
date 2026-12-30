@@ -16,15 +16,10 @@ import 'package:moneko/shared/widgets/grouped_transactions_list.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 
 HouseholdSummary _summary() => const HouseholdSummary(
-      householdId: 'household-1',
       currency: 'USD',
-      period: DatePeriod(startDate: '2026-08-01', endDate: '2026-08-31'),
       totals: Totals(
         totalExpensesCents: 2000,
-        totalIncomeCents: 0,
-        netCents: -2000,
         transactionCount: 1,
-        splitCount: 1,
       ),
       memberContributions: [
         MemberContribution(
@@ -32,21 +27,15 @@ HouseholdSummary _summary() => const HouseholdSummary(
           userName: 'Avery',
           totalSpentCents: 1000,
           transactionCount: 1,
-          splitCount: 1,
-          balanceCents: 0,
         ),
         MemberContribution(
           userId: 'member-b',
           userName: 'Blair',
           totalSpentCents: 1000,
           transactionCount: 1,
-          splitCount: 1,
-          balanceCents: 0,
         ),
       ],
-      categoryBreakdown: [],
       budgets: [],
-      balances: {},
     );
 
 void main() {
