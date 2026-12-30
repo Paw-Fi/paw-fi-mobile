@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/navigation/route_aware_native_tab_bar.dart';
+import 'package:moneko/core/network/ai_analysis_wake.dart';
 import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/app_lock/data/app_lock_repository.dart';
@@ -20,6 +22,7 @@ import 'package:moneko/features/home/data/repositories/ai_input_capture_reposito
 import 'package:moneko/features/home/presentation/providers/ai_input_capture_provider.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/providers/expense_activity_provider.dart';
+import 'package:moneko/features/home/presentation/state/ai_hold_quick_action_preference.dart';
 import 'package:moneko/features/home/presentation/state/expense_save_providers.dart';
 import 'package:moneko/features/home/presentation/state/home_filter_provider.dart';
 import 'package:moneko/features/home/presentation/state/user_categories_provider.dart';
@@ -31,10 +34,15 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/privacy/data/ai_processing_consent_repository.dart';
+import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/transaction_category_avatar.dart';
+// Test-only fake uses path_provider's existing transitive platform interface.
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -68,6 +76,47 @@ class _DisabledAppLock extends AppLockController {
         isEnabledFlagSet: false,
         setEnabledFlag: (_) async {},
       );
+}
+
+class _QuietWake extends AiAnalysisWake {
+  @override
+  Future<void> wake() async {}
+}
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.root);
+  final String root;
+  @override
+  Future<String?> getTemporaryPath() async => root;
+}
+
+/// A microphone that hears a voice.
+class _Microphone extends Fake implements RecordPlatform {
+  String? path;
+  @override
+  Future<void> create(String recorderId) async {}
+  @override
+  Future<void> dispose(String recorderId) async {}
+  @override
+  Future<bool> hasPermission(String recorderId, {bool request = true}) async =>
+      true;
+  @override
+  Stream<RecordState> onStateChanged(String recorderId) => const Stream.empty();
+  @override
+  Future<Amplitude> getAmplitude(String recorderId) async =>
+      Amplitude(current: -12, max: -12);
+  @override
+  Future<void> start(
+    String recorderId,
+    RecordConfig config, {
+    required String path,
+  }) async {
+    this.path = path;
+    File(path).writeAsBytesSync(List.filled(64, 1));
+  }
+
+  @override
+  Future<String?> stop(String recorderId) async => path;
 }
 
 void main() {
@@ -672,6 +721,125 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final allows in [true, false]) {
+    testWidgets('a held recording asks again when AI was turned off elsewhere '
+        'meanwhile, instead of being lost (allows: $allows)', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        aiHoldQuickActionPreferenceKey:
+            AiHoldQuickAction.recordAudio.storageValue,
+      });
+      final preferences = await SharedPreferences.getInstance();
+      final directory = Directory.systemTemp.createTempSync('held-recording-');
+      final previousPaths = PathProviderPlatform.instance;
+      final previousRecorder = RecordPlatform.instance;
+      final microphone = _Microphone();
+      PathProviderPlatform.instance = _Paths(directory.path);
+      RecordPlatform.instance = microphone;
+      final database = MonekoDatabase.inMemory();
+      final repository = AiInputCaptureRepository(
+        database,
+        directory: () async => directory,
+      );
+      final consent = FakeAiConsent(true);
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_TestAuth.new),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
+          aiAnalysisWakeProvider.overrideWithValue(_QuietWake()),
+          aiInputCaptureRepositoryProvider.overrideWith(
+            (ref) async => repository,
+          ),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          // Queued: nothing is sent.
+          networkReachabilityProvider.overrideWith(
+            (ref) => Stream.value(false),
+          ),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          appUserContactProvider.overrideWithValue(null),
+          appLockControllerProvider.overrideWith((ref) => _DisabledAppLock()),
+          householdRepositoryProvider.overrideWithValue(_HouseholdRepository()),
+          preloadedUserHouseholdsProvider('owner').overrideWith((ref) => []),
+          walletsByCurrencyStateProvider.overrideWith(
+            (ref, query) => const AsyncData([]),
+          ),
+          userCategoryListsProvider.overrideWith(
+            (ref) async => const UserCategoryLists(
+              expenseCategories: [],
+              incomeCategories: [],
+            ),
+          ),
+        ],
+      );
+      addTearDown(() async {
+        PathProviderPlatform.instance = previousPaths;
+        RecordPlatform.instance = previousRecorder;
+        container.dispose();
+        await database.close();
+        directory.deleteSync(recursive: true);
+      });
+      // Files are read and written outside of the test's clock.
+      Future<void> settle([int milliseconds = 50]) async {
+        await tester.runAsync(
+          () => Future<void>.delayed(Duration(milliseconds: milliseconds)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      await pumpFab(tester, container);
+      container.listen(networkReachabilityProvider, (_, __) {});
+      await settle();
+      final hold = await tester.startGesture(tester.getCenter(fab));
+      await tester.pump(const Duration(milliseconds: 300));
+      await settle();
+      expect(microphone.path, isNotNull);
+
+      // Another device turns AI off, which this one learns meanwhile.
+      consent.decide(false);
+      final notifier = container.read(aiProcessingConsentProvider.notifier);
+      await notifier.refresh();
+      await settle(1100);
+      expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
+      await hold.up();
+      final dialog = find.byType(AiProcessingConsentDialog);
+      for (var i = 0; i < 20 && dialog.evaluate().isEmpty; i++) {
+        await settle();
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(dialog, findsOneWidget);
+      expect(await repository.pending('owner'), isEmpty);
+
+      final l10n = AppLocalizations.of(tester.element(dialog))!;
+      final answer = find.text(
+        allows ? l10n.aiConsentAllow : l10n.aiConsentNotNow,
+      );
+      await tester.ensureVisible(answer);
+      await tester.tap(answer);
+      final recording = File(microphone.path!);
+      for (var i = 0; i < 60 && recording.existsSync(); i++) {
+        await settle();
+      }
+      expect(recording.existsSync(), isFalse);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(dialog, findsNothing);
+      final pending = await repository.pending('owner');
+      expect(pending, hasLength(allows ? 1 : 0));
+      if (allows) {
+        final body = await tester.runAsync(
+          () => repository.requestBody(pending.single),
+        );
+        expect(
+          (body!['audio'] as Map)['data'],
+          base64Encode(List.filled(64, 1)),
+        );
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle();
+    });
+  }
 
   testWidgets('manual option opens the unified editor with a fresh draft', (
     tester,

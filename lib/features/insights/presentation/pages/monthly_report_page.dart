@@ -831,7 +831,7 @@ class MonthlyReportPage extends HookConsumerWidget {
           title: item.name,
           subtitle: _formatShortDate(context, item.date),
           value: item.type == 'income'
-              ? '+${formatCurrency(item.amount, item.currencyCode)}'
+              ? '${amountSign('+', context: context)}${formatCurrency(item.amount, item.currencyCode)}'
               : formatCurrency(-item.amount, item.currencyCode),
           accent:
               item.type == 'income' ? colorScheme.success : colorScheme.warning,
@@ -2558,7 +2558,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   colorScheme: colorScheme,
                   title: item.name,
                   value: item.type == 'income'
-                      ? '+${formatCurrency(item.amount, item.currencyCode)}'
+                      ? '${amountSign('+', context: context)}${formatCurrency(item.amount, item.currencyCode)}'
                       : formatCurrency(-item.amount, item.currencyCode),
                   subtitle: _formatShortDate(context, item.date),
                   accent: item.type == 'income'
@@ -2843,7 +2843,7 @@ class MonthlyReportDrillDownPage extends HookConsumerWidget {
                               selectedRecurring.date,
                             ),
                             value: selectedRecurring.type == 'income'
-                                ? '+${formatCurrency(
+                                ? '${amountSign('+', context: context)}${formatCurrency(
                                     selectedRecurring.amount.abs(),
                                     selectedRecurring.currency,
                                   )}'
@@ -2908,7 +2908,7 @@ class MonthlyReportDrillDownPage extends HookConsumerWidget {
                                 transaction.date,
                               ),
                               value: transaction.type == 'income'
-                                  ? '+${formatCurrency(
+                                  ? '${amountSign('+', context: context)}${formatCurrency(
                                       monthlyReportNativeTransactionDisplay(
                                         transaction,
                                         fallbackCurrency:
@@ -4586,7 +4586,7 @@ String _detailNullablePercent(BuildContext context, double? value) {
 
 String _formatSignedCurrency(double value, String currencyCode) {
   if (value == 0) return formatCurrency(0, currencyCode);
-  final sign = value > 0 ? '+' : '';
+  final sign = value > 0 ? amountSign('+') : '';
   return '$sign${formatCurrency(value, currencyCode)}';
 }
 

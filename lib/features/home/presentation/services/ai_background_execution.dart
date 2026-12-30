@@ -430,8 +430,12 @@ final aiBackgroundExecutionProvider = Provider<AiBackgroundExecution>((ref) {
       unawaited(owner.revoke(clearOrphans: previous?.uid.isNotEmpty == true));
     }
   });
-  ref.listen(aiProcessingConsentProvider, (_, next) {
-    if (!next.mayProcess) unawaited(owner.revoke(clearOrphans: true));
+  ref.listen(aiProcessingConsentProvider, (previous, next) {
+    // Only a yes that ends stops what is running: with AI off, an input AI has
+    // read before is still saved.
+    if (previous?.mayProcess == true && !next.mayProcess) {
+      unawaited(owner.revoke(clearOrphans: true));
+    }
   });
   publishVisibility();
   ref.onDispose(() {

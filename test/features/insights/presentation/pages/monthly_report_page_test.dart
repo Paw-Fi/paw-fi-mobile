@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/financial_month_start_provider.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
@@ -13,6 +14,7 @@ import 'package:moneko/features/insights/presentation/pages/monthly_report_page.
 import 'package:moneko/features/insights/presentation/state/monthly_report_provider.dart';
 import 'package:moneko/features/subscription/data/models/subscription.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
+import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -47,8 +49,9 @@ class _LoadedMonthlyReportNotifier extends MonthlyReportNotifier {
 }
 
 void main() {
-  Widget buildTestApp(Widget child) {
+  Widget buildTestApp(Widget child, {Locale? locale}) {
     return MaterialApp(
+      locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: child),
@@ -226,5 +229,81 @@ void main() {
 
     expect(find.text('Closing balance'), findsOneWidget);
     expect(tester.widget<Text>(find.text('—')).semanticsLabel, isNotEmpty);
+  });
+
+  testWidgets('in Urdu, the signs of coming amounts stay on the left',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    // Set by the app with its language.
+    final previousLocale = Intl.defaultLocale;
+    Intl.defaultLocale = 'ur';
+    addTearDown(() => Intl.defaultLocale = previousLocale);
+    // Coming amounts are only shown for a month that is still running.
+    final today = DateTime.now();
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        authProvider.overrideWith(_FakeAuthNotifier.new),
+        householdScopeProvider.overrideWith(
+          (ref) => const HouseholdScope(
+            viewMode: ViewMode.personal,
+            selected: SelectedHouseholdState(),
+            portfolioHouseholdIds: <String>{},
+          ),
+        ),
+        subscriptionNotifierProvider
+            .overrideWith(_TestSubscriptionNotifier.new),
+        financialMonthStartDayProvider.overrideWithValue(1),
+        monthlyFinancialReportProvider.overrideWith(
+          () => _LoadedMonthlyReportNotifier(
+            buildMonthlyFinancialReport(MonthlyReportInput(
+              monthStart: DateTime(2026, 7),
+              now: DateTime(2026, 7, 10),
+              currencyCode: 'PKR',
+              currentBalance: 1000,
+              currentMonthTransactions: const [],
+              previousMonthTransactions: const [],
+              budgetItems: const [],
+              recurringItems: const [],
+              futureTransactions: [
+                for (final (type, amount) in [
+                  ('income', 5000.0),
+                  ('expense', 700.0),
+                ])
+                  MonthlyReportTransactionInput(
+                    id: type,
+                    date: DateTime(2026, 7, 25),
+                    amount: amount,
+                    type: type,
+                    category: 'تنخواہ',
+                    currencyCode: 'PKR',
+                  ),
+              ],
+            )),
+          ),
+        ),
+      ],
+      child: buildTestApp(
+        MonthlyReportDetailPage(
+          kind: MonthlyReportDetailKind.recurring,
+          query: MonthlyReportQuery(
+            monthStart: DateTime(today.year, today.month),
+          ),
+        ),
+        locale: const Locale('ur'),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    // The left-to-right mark in front of the sign.
+    final income = find.text('\u200e+${formatCurrency(5000, 'PKR')}');
+    final expense = find.text(formatCurrency(-700, 'PKR'));
+    await tester.scrollUntilVisible(expense, 200);
+    expect(income, findsOneWidget);
+    expect(expense, findsOneWidget);
+    expect(tester.widget<Text>(expense).data, startsWith('\u200e-'));
   });
 }

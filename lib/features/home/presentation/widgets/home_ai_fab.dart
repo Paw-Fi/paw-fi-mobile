@@ -1886,10 +1886,18 @@ Future<void> handleSharedAiInputFiles(
   required List<AiSharedInputFile> files,
   void Function(AiLogSuccess success)? onSuccess,
 }) async {
-  if (!await ensureAiProcessingConsent(context, ref) || !context.mounted) {
+  // Files can arrive while something else asks about AI. They wait for that
+  // answer instead of being lost.
+  final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
+  while (consentOwner.disclosureRequest != null) {
+    await consentOwner.disclosureRequest;
+  }
+  if (!context.mounted ||
+      !consentOwner.isCurrentActor ||
+      !await ensureAiProcessingConsent(context, ref) ||
+      !context.mounted) {
     return;
   }
-  final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
   final inputTarget = resolveDefaultAiInputTarget(ref);
 
   for (final sharedFile in files) {
@@ -2266,11 +2274,8 @@ Future<void> resumePendingAiInputs(
     return;
   }
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
-  // An input opened by hand asks for the consent it needs.
-  final mayProcess = captureId != null
-      ? await ensureAiProcessingConsent(context, ref)
-      : await consentOwner.refresh();
-  if (!mayProcess || !context.mounted || !consentOwner.isCurrentActor) return;
+  await consentOwner.refresh();
+  if (!context.mounted || !consentOwner.isCurrentActor) return;
   final container = ProviderScope.containerOf(context, listen: false);
   await container.read(aiInputCancellationProvider).reconcile();
   await reconcileAiInputFailures(container);
@@ -2293,11 +2298,26 @@ Future<void> resumePendingAiInputs(
     container.read(aiInputOpenRequestProvider.notifier).state = null;
     return;
   }
+  final isOpenedByHand = captureId != null || openRequest != null;
+  void endOpenRequest() {
+    if (captureId == null &&
+        openRequest != null &&
+        container.read(aiInputOpenRequestProvider) == openRequest) {
+      container.read(aiInputOpenRequestProvider.notifier).state = null;
+    }
+  }
+
+  bool isInUse() =>
+      consentOwner.isCurrentActor &&
+      container.read(authProvider).uid == userId &&
+      !container.read(appLockControllerProvider).shouldBlockApp &&
+      (WidgetsBinding.instance.lifecycleState == null ||
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
+
   for (final capture in captures) {
     final interactive =
         !backgroundOnly ||
-        captureId != null ||
-        openRequest != null ||
+        isOpenedByHand ||
         capture.payload['isOnboarding'] == true;
     final retriesOnItsOwn = capture.payload['autoRetryAnalysis'] == true;
     if (!interactive &&
@@ -2306,15 +2326,22 @@ Future<void> resumePendingAiInputs(
                     capture.payload['analysisError'] != null)) ||
             capture.needsAnswer))
       continue;
-    if (!context.mounted ||
-        !consentOwner.isCurrentActor ||
-        !container.read(aiProcessingConsentProvider).mayProcess ||
-        container.read(authProvider).uid != userId ||
-        container.read(appLockControllerProvider).shouldBlockApp ||
-        (WidgetsBinding.instance.lifecycleState != null &&
-            WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed)) {
-      return;
+    if (!context.mounted || !isInUse()) return;
+    // What AI has read already only needs to be saved. The rest needs the
+    // consent, and an input opened by hand asks for it.
+    if (capture.readyResponse == null &&
+        !container.read(aiProcessingConsentProvider).mayProcess) {
+      if (!isOpenedByHand) continue;
+      // A question that is open already, as at the start of the app, answers
+      // this as well.
+      final isAllowed =
+          await (consentOwner.disclosureRequest ??
+              ensureAiProcessingConsent(context, ref));
+      if (!isAllowed) {
+        endOpenRequest();
+        continue;
+      }
+      if (!context.mounted || !isInUse()) return;
     }
     if (container.read(networkReachabilityProvider).valueOrNull == false &&
         !capture.canResumeOffline) {
@@ -2350,11 +2377,7 @@ Future<void> resumePendingAiInputs(
       isOnboarding: capture.payload['isOnboarding'] == true,
       onSuccess: onSuccess,
     );
-    if (captureId == null &&
-        openRequest != null &&
-        container.read(aiInputOpenRequestProvider) == openRequest) {
-      container.read(aiInputOpenRequestProvider.notifier).state = null;
-    }
+    endOpenRequest();
   }
 }
 
@@ -2422,10 +2445,11 @@ Future<void> _processExpense(
   final consentOwner = ref.read(aiProcessingConsentProvider.notifier);
   if (!preview.isActive) {
     // Another device may have turned AI off since the entry point asked. What
-    // was just typed or taken is not dropped then: it asks again.
+    // was just typed or taken is not dropped then: it asks again. What AI has
+    // read already is saved in any case.
     final mayProcess = pendingCapture == null && initiatingContext.mounted
         ? await ensureAiProcessingConsent(initiatingContext, initiatingRef)
-        : await consentOwner.refresh();
+        : await consentOwner.refresh() || pendingCapture?.readyResponse != null;
     if (!mayProcess || !context.mounted || !consentOwner.isCurrentActor) {
       return;
     }
@@ -2476,9 +2500,10 @@ Future<void> _processExpense(
       ownsCapture() &&
       (preview.isActive ||
           (consentOwner.isCurrentActor &&
-              providerContainer
-                  .read(aiProcessingConsentProvider)
-                  .mayProcess)) &&
+              (capture?.readyResponse != null ||
+                  providerContainer
+                      .read(aiProcessingConsentProvider)
+                      .mayProcess))) &&
       executionLease?.isInterrupted != true &&
       (canPresent() || executionLease?.canRunInBackground == true);
   Future<void> pauseForInput([
@@ -4413,10 +4438,7 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
       final path = await _holdRecorder.stop();
       if (path == null) return;
       audioFile = File(path);
-      if (!mounted ||
-          consentOwner?.isCurrentActor != true ||
-          !ref.read(aiProcessingConsentProvider).mayProcess)
-        return;
+      if (!mounted || consentOwner?.isCurrentActor != true) return;
 
       if (startedAt != null &&
           DateTime.now().difference(startedAt).inMilliseconds <
@@ -4452,10 +4474,7 @@ class _HomeAiExpandableFabState extends ConsumerState<HomeAiExpandableFab> {
         return;
       }
 
-      if (!mounted ||
-          consentOwner?.isCurrentActor != true ||
-          !ref.read(aiProcessingConsentProvider).mayProcess)
-        return;
+      if (!mounted || consentOwner?.isCurrentActor != true) return;
       await handleAiAudioBytes(
         context,
         ref,

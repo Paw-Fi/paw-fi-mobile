@@ -202,6 +202,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('files shared while something else asks about AI are asked about '
+      'one after the other when the answer is no', (tester) async {
+    final repository = FakeAiConsent();
+    var finished = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(TestConsentAuth.new),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(repository),
+        ],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) => Scaffold(
+              body: Column(
+                children: [
+                  TextButton(
+                    onPressed: () => askAboutAiProcessing(context, ref),
+                    child: const Text('Ask'),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      await handleSharedAiInputFiles(
+                        context,
+                        ref,
+                        files: const [AiSharedInputFile(path: '/not-read')],
+                      );
+                      finished++;
+                    },
+                    child: const Text('Share'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final share = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'Share'),
+    );
+    await tester.tap(find.text('Ask'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AiProcessingConsentDialog);
+    expect(dialog, findsOneWidget);
+    share.onPressed!();
+    share.onPressed!();
+    await tester.pumpAndSettle();
+    expect(dialog, findsOneWidget);
+    expect(finished, 0);
+
+    final deny = find.text(AppLocalizationsEn().aiConsentDeny);
+    await tester.ensureVisible(deny);
+    await tester.tap(deny);
+    await tester.pumpAndSettle();
+    expect(repository.saves, [false]);
+    for (final done in [1, 2]) {
+      expect(dialog, findsOneWidget);
+      await tester.ensureVisible(find.text('Not now'));
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(finished, done);
+    }
+    expect(dialog, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'automatic rating entry points contain no review request or scheduling',
     () {

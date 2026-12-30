@@ -146,6 +146,27 @@ void main() {
     expect(lease.isInterrupted, isTrue);
   });
 
+  // With AI off, what AI has read before is still saved.
+  test(
+    'an account that repeats its no does not stop what runs without AI',
+    () async {
+      consent.decide(false);
+      final notifier = container.read(aiProcessingConsentProvider.notifier);
+      await notifier.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(aiProcessingConsentProvider).mayProcess, isFalse);
+      final lease = await container
+          .read(aiBackgroundExecutionProvider)
+          .start('capture-read-before', userId: 'owner', messages: _messages);
+
+      final reads = consent.reads;
+      await notifier.refresh();
+      await Future<void>.delayed(Duration.zero);
+      expect(consent.reads, reads + 1);
+      expect(lease.isInterrupted, isFalse);
+    },
+  );
+
   // The account is read over the network, and a capture waits offline until it
   // can be sent. The server refuses it when AI was turned off meanwhile.
   test('a re-check without a connection keeps a running capture', () async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -36,6 +37,7 @@ import 'package:moneko/features/privacy/presentation/ai_processing_consent_provi
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/shared/widgets/moneko_bottom_sheet.dart';
 import 'package:moneko/shared/widgets/merchant_logo.dart';
+import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -79,6 +81,21 @@ class _Biometrics implements AppLockBiometricService {
   @override
   Future<AppLockBiometricAvailability> getAvailability() async =>
       const AppLockBiometricAvailability.unavailable();
+}
+
+class _AppLock extends AppLockController {
+  _AppLock()
+    : super(
+        userId: 'owner',
+        repository: AppLockRepository(store: _Store()),
+        hasher: AppLockPasscodeHasher(),
+        biometricService: _Biometrics(),
+        isEnabledFlagSet: false,
+        setEnabledFlag: (_) async {},
+      );
+  set isLocked(bool value) => state = value
+      ? const AppLockState(status: AppLockStatus.locked)
+      : const AppLockState.disabled();
 }
 
 class _Paths extends PathProviderPlatform {
@@ -246,8 +263,17 @@ void main() {
     expect(removals, 1);
   });
 
-  for (final source in ['png', 'pdf', 'csv', 'xls', 'xlsx', 'onboarding']) {
-    final ext = source == 'onboarding' ? 'csv' : source;
+  for (final source in [
+    'png',
+    'pdf',
+    'csv',
+    'xls',
+    'xlsx',
+    'onboarding',
+    // It arrives while something else asks about AI.
+    'asked',
+  ]) {
+    final ext = source == 'onboarding' || source == 'asked' ? 'csv' : source;
     testWidgets(
       '$source enters the real Home durable capture path while offline',
       (tester) async {
@@ -263,6 +289,7 @@ void main() {
         );
         final sourceFile = File('${root.path}/旅行.$ext')
           ..writeAsBytesSync([1, 2, 3, 4]);
+        final consent = FakeAiConsent(source == 'asked' ? null : true);
         var requests = 0;
         requestHandler = (_) async {
           requests++;
@@ -272,9 +299,7 @@ void main() {
           overrides: [
             authProvider.overrideWith(_Auth.new),
             sharedPreferencesProvider.overrideWithValue(preferences),
-            aiProcessingConsentRepositoryProvider.overrideWithValue(
-              FakeAiConsent(true),
-            ),
+            aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
             appUserContactProvider.overrideWithValue(null),
             householdScopeProvider.overrideWithValue(
               const HouseholdScope(
@@ -347,13 +372,35 @@ void main() {
             ),
           );
         } else {
-          await tester.runAsync(
+          final dialog = find.byType(AiProcessingConsentDialog);
+          if (source == 'asked') {
+            unawaited(askAboutAiProcessing(mountedContext, mountedRef));
+            await tester.pumpAndSettle();
+            expect(dialog, findsOneWidget);
+          }
+          final share = tester.runAsync(
             () => handleSharedAiInputFiles(
               mountedContext,
               mountedRef,
               files: [AiSharedInputFile(path: sourceFile.path)],
             ),
           );
+          if (source == 'asked') {
+            final allow = find.text(
+              AppLocalizations.of(mountedContext)!.aiConsentAllow,
+            );
+            tester
+                .widget<PrimaryAdaptiveButton>(
+                  find.ancestor(
+                    of: allow,
+                    matching: find.byType(PrimaryAdaptiveButton),
+                  ),
+                )
+                .onPressed!();
+          }
+          await share;
+          await tester.pumpAndSettle();
+          expect(dialog, findsNothing);
         }
         await tester.pump();
         final captures = await repository.pending('owner');
@@ -1208,6 +1255,239 @@ void main() {
         },
       );
     }
+  }
+
+  for (final way in [
+    'by hand',
+    'by itself',
+    'after a notification',
+    'after a notification while something else asks',
+  ]) {
+    testWidgets('with AI off, an input AI has read is still saved without a '
+        'question ($way)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final sent = <String>[];
+      final answer = {
+        'success': true,
+        'data': {
+          'interactiveVersion': 1,
+          'requireCorrection': false,
+          'preferredTimezone': 'Asia/Tokyo',
+          'items': [_item('JPY', null)],
+        },
+      };
+      requestHandler = (request) async {
+        sent.add(request.url.path);
+        return http.Response(
+          request.url.path.endsWith('/analyze-expense')
+              ? jsonEncode(answer)
+              : '[]',
+          200,
+          request: request,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      };
+      final root = Directory.systemTemp.createTempSync('moneko-ai-off-');
+      final database = MonekoDatabase.inMemory();
+      final repository = AiInputCaptureRepository(
+        database,
+        directory: () async => root,
+      );
+      Future<AiInputCapture> capture(String text) async =>
+          (await tester.runAsync(
+            () => repository.capture(
+              userId: 'owner',
+              body: {'userId': 'owner', 'text': text},
+              target: {'accountType': 'personal'},
+              preferredTimezone: 'Asia/Tokyo',
+            ),
+          ))!;
+      var unread = await capture('昼ごはん');
+      unread = await repository.checkpoint(unread, {
+        'executionId': '${unread.id}:1:1',
+      });
+      final read = await repository.checkpoint(await capture('買い物５０円'), {
+        'readyResponse': answer,
+        'destinationKeys': [
+          jsonEncode([null, false, null, null]),
+        ],
+        'completedDestinations': <String>[],
+      });
+      final consent = FakeAiConsent(false);
+      final appLock = _AppLock();
+      late final ProviderContainer container;
+      container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(_Auth.new),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          aiProcessingConsentRepositoryProvider.overrideWithValue(consent),
+          appUserContactProvider.overrideWithValue(null),
+          localDatabaseProvider.overrideWith((ref) async => database),
+          aiInputCaptureRepositoryProvider.overrideWith(
+            (ref) async => repository,
+          ),
+          // The account repeats its no while the entry is being saved.
+          aiInputCancellationProvider.overrideWith(
+            (ref) => _BeforeHandoff(ref, () async {
+              await container
+                  .read(aiProcessingConsentProvider.notifier)
+                  .refresh();
+              await Future<void>.delayed(Duration.zero);
+            }),
+          ),
+          networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
+          mobileOutboxDrainerProvider.overrideWith((ref) => _PausedDrainer()),
+          appLockControllerProvider.overrideWith((ref) => appLock),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+        root.deleteSync(recursive: true);
+      });
+      late BuildContext mountedContext;
+      late WidgetRef mountedRef;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Consumer(
+              builder: (context, ref, _) {
+                mountedContext = context;
+                mountedRef = ref;
+                return const Scaffold(body: SizedBox());
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await container.read(networkReachabilityProvider.future);
+      final dialog = find.byType(AiProcessingConsentDialog);
+      Future<void> refuseUnread({String? captureId}) async {
+        late Future<void> opening;
+        await tester.runAsync(() async {
+          opening = resumePendingAiInputs(
+            mountedContext,
+            mountedRef,
+            captureId: captureId,
+            backgroundOnly: captureId == null,
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(dialog, findsOneWidget);
+        final notNow = find.text(
+          AppLocalizations.of(mountedContext)!.aiConsentNotNow,
+        );
+        await tester.ensureVisible(notNow);
+        await tester.tap(notNow);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.runAsync(() => opening);
+      }
+
+      if (way.startsWith('after a notification')) {
+        // It was about the unread one. Nothing is asked over the app lock.
+        final tapped = AiInputOpenRequest(
+          userId: 'owner',
+          captureId: unread.id,
+          executionId: '${unread.id}:1:1',
+        );
+        container.read(aiInputOpenRequestProvider.notifier).state = tapped;
+        appLock.isLocked = true;
+        await tester.runAsync(
+          () => resumePendingAiInputs(
+            mountedContext,
+            mountedRef,
+            backgroundOnly: true,
+          ).timeout(const Duration(seconds: 5), onTimeout: () {}),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(dialog, findsNothing);
+        expect(container.read(aiInputOpenRequestProvider), tapped);
+        appLock.isLocked = false;
+        if (way.endsWith('asks')) {
+          // The answer holds for both.
+          unawaited(ensureAiProcessingConsent(mountedContext, mountedRef));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(dialog, findsOneWidget);
+          late Future<void> opening;
+          await tester.runAsync(() async {
+            opening = resumePendingAiInputs(
+              mountedContext,
+              mountedRef,
+              backgroundOnly: true,
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          });
+          expect(sent, isEmpty);
+          tester
+              .widget<PrimaryAdaptiveButton>(
+                find.ancestor(
+                  of: find.text(
+                    AppLocalizations.of(mountedContext)!.aiConsentAllow,
+                  ),
+                  matching: find.byType(PrimaryAdaptiveButton),
+                ),
+              )
+              .onPressed!();
+          await tester.runAsync(() => opening);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(dialog, findsNothing);
+          expect(sent, contains('/functions/v1/analyze-expense'));
+          expect((await repository.pending('owner')).single.id, read.id);
+          expect(container.read(aiInputOpenRequestProvider), isNull);
+          await tester.pump(const Duration(seconds: 8));
+          await tester.pumpWidget(const SizedBox());
+          return;
+        }
+        await refuseUnread();
+        expect(container.read(aiInputOpenRequestProvider), isNull);
+      }
+      // A question would keep it waiting.
+      await tester.runAsync(
+        () => resumePendingAiInputs(
+          mountedContext,
+          mountedRef,
+          captureId: way == 'by hand' ? read.id : null,
+          backgroundOnly: way != 'by hand',
+        ).timeout(const Duration(seconds: 5), onTimeout: () {}),
+      );
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(dialog, findsNothing);
+      expect(consent.reads, greaterThan(1));
+      final rows = await database.getRecentTransactions(
+        userId: 'owner',
+        householdId: null,
+      );
+      expect(rows.single.id, read.transactionId(0));
+      expect((await repository.pending('owner')).map((item) => item.id), [
+        unread.id,
+      ], reason: 'what AI has not read waits');
+
+      // Opened by hand, it asks. The receipt of the saved entry is gone by then.
+      for (var second = 0; second < 12; second++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.byType(MerchantLogo), findsNothing);
+      await refuseUnread(captureId: unread.id);
+      expect(
+        (await repository.pending('owner')).single.payload,
+        unread.payload,
+      );
+      expect(sent, isNot(contains('/functions/v1/analyze-expense')));
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   for (final erased in [false, true]) {
