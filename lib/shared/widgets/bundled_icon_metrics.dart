@@ -2,17 +2,17 @@
 // PNG alpha bounds reference: wallet-pockets/house.png.
 // Values are scale and center offsets relative to the requested icon size.
 const bundledIconMetrics = <String, (double, double, double)>{
-  'lib/assets/images/category/apartment.png': (1.228070, -0.003598, -0.011993),
+  'lib/assets/images/category/apartment.png': (1.242603, 0.001213, 0.000000),
   'lib/assets/images/category/baby.png': (1.196581, 0.014022, 0.012854),
-  'lib/assets/images/category/bank.png': (1.242604, -0.019416, 0.038831),
+  'lib/assets/images/category/bank.png': (1.242603, 0.000000, 0.001213),
   'lib/assets/images/category/bill.png': (1.242604, -0.019416, -0.021843),
   'lib/assets/images/category/bolt.png': (1.228070, -0.001199, -0.050370),
   'lib/assets/images/category/book.png': (1.238938, 0.001210, -0.001210),
   'lib/assets/images/category/bus.png': (1.246291, 0.001217, -0.001217),
-  'lib/assets/images/category/business.png': (1.253731, -0.001224, -0.001224),
+  'lib/assets/images/category/business.png': (1.242603, 0.000000, 0.000000),
   'lib/assets/images/category/car.png': (1.246291, 0.001217, 0.001217),
   'lib/assets/images/category/card.png': (1.265060, 0.002471, 0.002471),
-  'lib/assets/images/category/cart.png': (1.228070, 0.025185, 0.023986),
+  'lib/assets/images/category/cart.png': (1.242603, 0.000000, 0.001213),
   'lib/assets/images/category/chair.png': (1.228070, 0.026384, -0.013192),
   'lib/assets/images/category/chart.png': (1.272727, 0.000000, 0.002486),
   'lib/assets/images/category/child.png': (1.193182, -0.011652, 0.013983),
@@ -39,9 +39,9 @@ const bundledIconMetrics = <String, (double, double, double)>{
     0.015729
   ),
   'lib/assets/images/category/community-misc/other.png': (
-    1.261261,
-    0.001232,
-    0.003695
+    1.242603,
+    0.001213,
+    0.000000
   ),
   'lib/assets/images/category/community-misc/post-delivery.png': (
     1.238938,
@@ -96,6 +96,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     0.021973,
     -0.014648
   ),
+  'lib/assets/images/category/fun-social/gifts-donations.png': (
+    1.242603,
+    0.000000,
+    0.000000
+  ),
   'lib/assets/images/category/fun-social/gifts.png': (
     1.246291,
     0.000000,
@@ -125,6 +130,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     1.250000,
     -0.007324,
     -0.003662
+  ),
+  'lib/assets/images/category/fun-social/subscriptions.png': (
+    1.242603,
+    0.000000,
+    0.000000
   ),
   'lib/assets/images/category/game.png': (1.250000, 0.021973, -0.014648),
   'lib/assets/images/category/gas.png': (1.253731, 0.001224, 0.000000),
@@ -226,6 +236,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     -0.001199,
     -0.014391
   ),
+  'lib/assets/images/category/home-utilities/internet-phone.png': (
+    1.242603,
+    0.000000,
+    0.000000
+  ),
   'lib/assets/images/category/home-utilities/internet.png': (
     1.228070,
     0.002399,
@@ -237,9 +252,9 @@ const bundledIconMetrics = <String, (double, double, double)>{
     -0.014391
   ),
   'lib/assets/images/category/home-utilities/mortgage.png': (
-    1.231672,
-    0.018042,
-    0.021650
+    1.242603,
+    0.000000,
+    0.000000
   ),
   'lib/assets/images/category/home-utilities/phone-bill.png': (
     1.235294,
@@ -261,13 +276,18 @@ const bundledIconMetrics = <String, (double, double, double)>{
     -0.003706,
     0.000000
   ),
+  'lib/assets/images/category/home-utilities/utilities.png': (
+    1.242603,
+    0.001213,
+    0.000000
+  ),
   'lib/assets/images/category/home-utilities/water.png': (
     1.231672,
     0.001203,
     0.054126
   ),
-  'lib/assets/images/category/home.png': (1.228070, -0.003598, -0.011993),
-  'lib/assets/images/category/hospital.png': (1.196581, -0.001169, 0.011685),
+  'lib/assets/images/category/home.png': (1.242603, 0.000000, 0.000000),
+  'lib/assets/images/category/hospital.png': (1.242603, 0.000000, 0.000000),
   'lib/assets/images/category/kids-pets/baby-supplies.png': (
     1.196581,
     0.014022,
@@ -287,6 +307,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     1.193182,
     -0.002330,
     -0.009322
+  ),
+  'lib/assets/images/category/kids-pets/kids.png': (
+    1.242603,
+    0.000000,
+    0.000000
   ),
   'lib/assets/images/category/kids-pets/pet-boarding-sitting.png': (
     1.246291,
@@ -323,6 +348,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     -0.002344,
     0.012891
   ),
+  'lib/assets/images/category/kids-pets/pets.png': (
+    1.242603,
+    0.000000,
+    0.000000
+  ),
   'lib/assets/images/category/kids-pets/school-supplies.png': (
     1.196581,
     -0.012854,
@@ -339,7 +369,7 @@ const bundledIconMetrics = <String, (double, double, double)>{
     0.011719
   ),
   'lib/assets/images/category/kitchen.png': (1.228070, 0.000000, -0.014391),
-  'lib/assets/images/category/laptop.png': (1.312500, 0.000000, 0.000000),
+  'lib/assets/images/category/laptop.png': (1.242603, 0.000000, 0.001213),
   'lib/assets/images/category/leaf.png': (1.238938, -0.018149, 0.004840),
   'lib/assets/images/category/life-home/appliances.png': (
     1.228070,
@@ -356,6 +386,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     0.001232,
     0.002463
   ),
+  'lib/assets/images/category/life-home/coffee-snacks.png': (
+    1.242603,
+    0.000000,
+    0.000000
+  ),
   'lib/assets/images/category/life-home/coffee-tea.png': (
     1.228070,
     -0.040776,
@@ -365,6 +400,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     1.228070,
     0.016790,
     0.064762
+  ),
+  'lib/assets/images/category/life-home/furniture-appliances.png': (
+    1.242603,
+    0.001213,
+    0.000000
   ),
   'lib/assets/images/category/life-home/furniture.png': (
     1.228070,
@@ -421,29 +461,34 @@ const bundledIconMetrics = <String, (double, double, double)>{
     0.001199,
     0.016790
   ),
-  'lib/assets/images/category/medical.png': (1.196581, -0.001169, 0.011685),
+  'lib/assets/images/category/medical.png': (1.242603, 0.001213, 0.000000),
   'lib/assets/images/category/money.png': (1.253731, -0.001224, -0.001224),
   'lib/assets/images/category/money/bank-fees.png': (
     1.242604,
     -0.019416,
     -0.021843
   ),
-  'lib/assets/images/category/money/bonus.png': (1.257485, 0.000000, 0.002456),
+  'lib/assets/images/category/money/bonus.png': (1.242603, 0.001213, 0.000000),
   'lib/assets/images/category/money/cashback.png': (
     1.265060,
     0.002471,
     0.002471
   ),
   'lib/assets/images/category/money/debt-payments.png': (
-    1.235294,
-    -0.012063,
-    0.014476
+    1.242603,
+    0.000000,
+    0.001213
   ),
   'lib/assets/images/category/money/fines.png': (1.242604, -0.007281, 0.010921),
   'lib/assets/images/category/money/freelance-income.png': (
     1.268882,
     0.001239,
     0.001239
+  ),
+  'lib/assets/images/category/money/gift-received.png': (
+    1.242603,
+    0.000000,
+    0.000000
   ),
   'lib/assets/images/category/money/gift.png': (1.246291, 0.000000, 0.008520),
   'lib/assets/images/category/money/income.png': (
@@ -456,42 +501,48 @@ const bundledIconMetrics = <String, (double, double, double)>{
     0.001235,
     0.002471
   ),
+  'lib/assets/images/category/money/investment-income.png': (
+    1.242603,
+    0.001213,
+    0.000000
+  ),
   'lib/assets/images/category/money/investments.png': (
     1.272727,
     0.000000,
     0.002486
   ),
   'lib/assets/images/category/money/loan-payments.png': (
-    1.235294,
+    1.242603,
     0.000000,
-    0.039809
+    0.000000
   ),
   'lib/assets/images/category/money/pension.png': (
-    1.268882,
-    -0.001239,
-    0.002478
+    1.242603,
+    0.001213,
+    0.000000
   ),
   'lib/assets/images/category/money/refunds.png': (
-    1.265060,
-    -0.002471,
-    0.002471
+    1.242603,
+    0.001213,
+    0.000000
   ),
   'lib/assets/images/category/money/rental-income.png': (
     1.265060,
     0.002471,
     0.001235
   ),
-  'lib/assets/images/category/money/salary.png': (
-    1.253731,
-    -0.002449,
-    -0.001224
-  ),
+  'lib/assets/images/category/money/salary.png': (1.242603, 0.001213, 0.000000),
   'lib/assets/images/category/money/savings.png': (
     1.242604,
     -0.019416,
     0.038831
   ),
-  'lib/assets/images/category/money/taxes.png': (1.235294, -0.031365, 0.013270),
+  'lib/assets/images/category/money/taxes-fees.png': (
+    1.242603,
+    0.000000,
+    0.001213
+  ),
+  'lib/assets/images/category/money/taxes.png': (1.242603, 0.001213, 0.000000),
   'lib/assets/images/category/money/tips.png': (1.265060, 0.000000, 0.001235),
   'lib/assets/images/category/money/transfers.png': (
     1.265060,
@@ -508,7 +559,7 @@ const bundledIconMetrics = <String, (double, double, double)>{
   'lib/assets/images/category/restaurant.png': (1.228070, 0.004797, 0.003598),
   'lib/assets/images/category/school.png': (1.196581, -0.012854, 0.009348),
   'lib/assets/images/category/shield.png': (1.228070, -0.001199, -0.014391),
-  'lib/assets/images/category/shopping.png': (1.228070, 0.025185, 0.023986),
+  'lib/assets/images/category/shopping.png': (1.242603, 0.000000, 0.001213),
   'lib/assets/images/category/spa.png': (1.193182, -0.006991, 0.012817),
   'lib/assets/images/category/star.png': (1.257485, 0.000000, 0.002456),
   'lib/assets/images/category/tag.png': (1.147541, -0.030257, -0.020172),
@@ -544,6 +595,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     0.001224,
     0.000000
   ),
+  'lib/assets/images/category/transport/parking-tolls.png': (
+    1.242603,
+    0.000000,
+    0.000000
+  ),
   'lib/assets/images/category/transport/parking.png': (
     1.246291,
     0.001217,
@@ -570,8 +626,8 @@ const bundledIconMetrics = <String, (double, double, double)>{
     -0.001217
   ),
   'lib/assets/images/category/transport/travel.png': (
-    1.250000,
-    0.000000,
+    1.242603,
+    0.001213,
     0.000000
   ),
   'lib/assets/images/category/travel/flights.png': (
@@ -609,7 +665,7 @@ const bundledIconMetrics = <String, (double, double, double)>{
     0.000000,
     -0.009375
   ),
-  'lib/assets/images/category/tv.png': (1.253731, -0.008570, -0.001224),
+  'lib/assets/images/category/tv.png': (1.242603, 0.000000, 0.000000),
   'lib/assets/images/category/work-learning/ads-marketing.png': (
     1.272727,
     0.000000,
@@ -621,9 +677,9 @@ const bundledIconMetrics = <String, (double, double, double)>{
     -0.001210
   ),
   'lib/assets/images/category/work-learning/business-expenses.png': (
-    1.253731,
-    -0.001224,
-    -0.001224
+    1.242603,
+    0.000000,
+    0.000000
   ),
   'lib/assets/images/category/work-learning/cloud-storage.png': (
     1.368078,
@@ -639,6 +695,11 @@ const bundledIconMetrics = <String, (double, double, double)>{
     1.242604,
     0.000000,
     0.002427
+  ),
+  'lib/assets/images/category/work-learning/education.png': (
+    1.242603,
+    0.000000,
+    0.000000
   ),
   'lib/assets/images/category/work-learning/exams-certificates.png': (
     1.257485,
