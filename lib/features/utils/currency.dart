@@ -53,6 +53,7 @@ String _formatAmountWithGrouping(double amount) {
 /// - formatCurrency(50.0, 'USD') → "$50"
 /// - formatCurrency(50.25, 'USD') → "$50.25"
 /// - formatCurrency(1000.5, 'EUR') → "€1,000.50"
+/// - formatCurrency(-50.0, 'USD') → "-$50"
 String formatCurrency(
   double amount,
   String? currencyCode, {
@@ -60,9 +61,9 @@ String formatCurrency(
 }) {
   final symbol = resolveCurrencySymbol(currencyCode);
   final formattedAmount = context == null
-      ? _formatAmountWithGrouping(amount)
-      : formatLocalizedNumber(context, amount);
-  return '$symbol$formattedAmount';
+      ? _formatAmountWithGrouping(amount.abs())
+      : formatLocalizedNumber(context, amount.abs());
+  return '${_minus(amount)}$symbol$formattedAmount';
 }
 
 /// Compact currency labels for charts; use [formatCurrency] in exact tooltips.
@@ -72,7 +73,10 @@ String formatCompactCurrency(
   BuildContext? context,
 }) {
   final formattedAmount = context == null
-      ? formatCompactNumber(amount)
-      : formatLocalizedCompactNumber(context, amount);
-  return '${resolveCurrencySymbol(currencyCode)}$formattedAmount';
+      ? formatCompactNumber(amount.abs())
+      : formatLocalizedCompactNumber(context, amount.abs());
+  return '${_minus(amount)}${resolveCurrencySymbol(currencyCode)}$formattedAmount';
 }
+
+/// The sign stands in front of the symbol. Nothing that is shown as 0 has one.
+String _minus(double amount) => (amount * 100).round() < 0 ? '-' : '';

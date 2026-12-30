@@ -48,7 +48,6 @@ import 'package:moneko/features/households/presentation/providers/household_scop
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/currency_flags.dart';
-import 'package:moneko/features/utils/number_format_utils.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/shared/widgets/swipe_hint_row.dart';
 import 'package:moneko/shared/widgets/atmospheric_header_lines.dart';
@@ -754,13 +753,13 @@ class AccountsPage extends HookConsumerWidget {
 
 class _AnimatedNumberText extends StatelessWidget {
   final double value;
-  final String symbol;
+  final String currencyCode;
   final TextStyle style;
   final bool singleLine;
 
   const _AnimatedNumberText({
     required this.value,
-    required this.symbol,
+    required this.currencyCode,
     required this.style,
     this.singleLine = false,
   });
@@ -775,7 +774,7 @@ class _AnimatedNumberText extends StatelessWidget {
       curve: Curves.easeOutCubic,
       builder: (context, val, child) {
         return Text(
-          '$symbol${formatLocalizedNumber(context, double.parse(formatAmount(val)))}',
+          formatCurrency(val, currencyCode, context: context),
           style: WidgetTextStyles.roundedNumber(
             Theme.of(context),
             baseStyle: style,
@@ -825,7 +824,6 @@ class _WalletsOverviewCard extends HookConsumerWidget {
       });
     }
     final colorScheme = Theme.of(context).colorScheme;
-    final symbol = resolveCurrencySymbol(currencyCode);
     final monthLabel = HeaderMonthLabel.format(context, monthStart);
     final totalStyle = TextStyle(
       fontSize: 40,
@@ -851,7 +849,7 @@ class _WalletsOverviewCard extends HookConsumerWidget {
           const SizedBox(width: 4),
           _AnimatedNumberText(
             value: value,
-            symbol: symbol,
+            currencyCode: currencyCode,
             singleLine: true,
             style: TextStyle(
               color: colorScheme.foreground,
@@ -911,7 +909,7 @@ class _WalletsOverviewCard extends HookConsumerWidget {
                               child: snapshot.hasNetWorth
                                   ? _AnimatedNumberText(
                                       value: snapshot.netWorth,
-                                      symbol: symbol,
+                                      currencyCode: currencyCode,
                                       singleLine: true,
                                       style: totalStyle,
                                     )

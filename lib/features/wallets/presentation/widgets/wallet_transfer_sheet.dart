@@ -67,12 +67,12 @@ bool isAnotherMembersWalletTransfer(
 
 class _AnimatedAmountText extends StatelessWidget {
   final double value;
-  final String symbol;
+  final String currencyCode;
   final TextStyle style;
 
   const _AnimatedAmountText({
     required this.value,
-    required this.symbol,
+    required this.currencyCode,
     required this.style,
   });
 
@@ -84,7 +84,7 @@ class _AnimatedAmountText extends StatelessWidget {
       curve: Curves.easeOutCubic,
       builder: (context, val, child) {
         return Text(
-          '$symbol${formatLocalizedNumber(context, double.parse(formatAmount(val)))}',
+          formatCurrency(val, currencyCode, context: context),
           style: style,
         );
       },
@@ -1318,7 +1318,7 @@ class _RouteStop extends StatelessWidget {
     final switchDuration = _motionDuration(context, 260);
     final balance = _AnimatedAmountText(
       value: wallet.currentBalanceCents / 100.0,
-      symbol: resolveCurrencySymbol(wallet.currency),
+      currencyCode: wallet.currency,
       style: WidgetTextStyles.roundedNumber(
         theme,
         baseStyle: TextStyle(
@@ -1614,9 +1614,12 @@ class _WalletOptionRow extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
     final walletColor = parseWalletColor(wallet.color, colorScheme.primary);
-    final symbol = resolveCurrencySymbol(wallet.currency);
     final balance = Text(
-      '$symbol${formatLocalizedNumber(context, double.parse(formatAmount(wallet.currentBalanceCents / 100.0)))}',
+      formatCurrency(
+        wallet.currentBalanceCents / 100.0,
+        wallet.currency,
+        context: context,
+      ),
       style: WidgetTextStyles.roundedNumber(
         theme,
         baseStyle: TextStyle(

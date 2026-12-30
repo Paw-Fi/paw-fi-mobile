@@ -49,6 +49,16 @@ void main() {
       },
     );
 
+    test(
+      'puts the sign in front of the symbol, and none on what shows as 0',
+      () {
+        expect(formatCurrency(-236301.69, 'USD'), '-\$236,301.69');
+        expect(formatCurrency(-240000, 'EUR'), '-€240,000');
+        expect(formatCurrency(-0.004, 'USD'), '\$0');
+        expect(formatCompactCurrency(-236301.69, 'USD'), '-\$236.3K');
+      },
+    );
+
     test('normalizes to uppercase', () {
       expect(resolveCurrencySymbol('usd'), '\$');
       expect(resolveCurrencySymbol('eur'), '€');
