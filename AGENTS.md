@@ -49,27 +49,8 @@ Code Architecture Rules
 • Follow Clean Architecture:
 • /lib/features → feature-specific logic (each with data, domain, presentation).
 • /lib/core → app-wide helpers, themes, and services.
-• /lib/widgets → reusable UI components.
+• /lib/shared/widgets → reusable UI components.
 • /lib/main.dart → entry point with ProviderScope.
-
-File Structure
-
-lib/
-├─ core/
-│ ├─ theme/
-│ ├─ utils/
-│ └─ constants.dart
-├─ features/
-│ ├─ auth/
-│ │ ├─ data/
-│ │ ├─ domain/
-│ │ └─ presentation/
-│ ├─ profile/
-├─ widgets/
-│ ├─ shadcn_button.dart
-│ ├─ shadcn_card.dart
-│ └─ app_bar.dart
-└─ main.dart
 
 Naming and Syntax
 • Use lowercase_with_underscores for filenames.
@@ -87,7 +68,7 @@ Riverpod Rules
 • Use ref.watch() for reactive rebuilds, ref.read() for imperative access.
 • Prefer AsyncNotifier for async operations (Supabase queries, network calls).
 • Do not store state in UI components; delegate logic to providers.
-• Group providers in providers.dart within each feature folder.
+• Group providers in the feature's \*\_providers.dart.
 
 Supabase Integration
 • Use a single SupabaseClient initialized in main.dart or a dedicated supabase_provider.dart.
@@ -95,12 +76,11 @@ Supabase Integration
 • Use RPC or REST where available; avoid direct table calls in widgets.
 • Store keys securely using .env.
 
-adaptive_ui UI Rules
-• All UI must use adaptive_ui components or extend from them.
+adaptive_platform_ui UI Rules
+• All UI must use adaptive_platform_ui components or extend from them.
 • Maintain theme consistency using ThemeData and app-wide typography.
 • For responsive design, use LayoutBuilder or MediaQuery.
 • Always support light and dark modes.
-• Use Tailwind-inspired utility classes from adaptive_ui when available.
 
 ⸻
 
@@ -108,7 +88,6 @@ Performance & Optimization
 • Use const constructors everywhere possible.
 • Cache images and heavy widgets.
 • Use ListView.builder or SliverList for large collections.
-• Wrap async UI in AsyncValueWidget (a reusable pattern for AsyncValue<T> states).
 • Avoid redundant rebuilds by watching specific providers.
 
 ⸻
@@ -123,7 +102,7 @@ Testing & Validation
 
 Project Conventions
 • /lib/core for cross-cutting concerns (logging, exceptions, routing).
-• /lib/widgets for shared UI.
+• /lib/shared/widgets for shared UI.
 • /lib/features for modular domains.
 • Use Functional Widgets (HookWidget, ConsumerWidget).
 • Never use setState for stateful updates; rely entirely on providers.
@@ -157,9 +136,8 @@ Widgets and Adaptive UI
 • Tab bars and segmented controls must be full width and use theme tokens for selected/unselected text.
 
 Translations (Strict)
-• Add new translation keys in `moneko-mobile/translations.json`.
-• Only fill the English value; keep other language values as empty strings.
-• Do not edit `.arb` files unless explicitly asked.
+• Follow "Global User and Localization Principle" and "Localization" in `../AGENTS.md`.
+• Write every new or changed string in all 15 languages, in `translations.json` and `lib/l10n/app_*.arb`, in the same change.
 
 Thoroughness Expectations
 • When asked to scan all pages, search by suffix (`*page.dart`, `*screen.dart`) and iterate folder-by-folder.
