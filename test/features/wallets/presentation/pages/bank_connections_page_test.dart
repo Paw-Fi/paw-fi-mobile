@@ -81,10 +81,12 @@ class _WalletFigures implements WalletsDataService {
 
 Widget _testApp(
   List<BankConnection> connections, {
+  Key? key,
   List<BankAccount> accounts = const [],
   String? preferredTimezone = 'America/New_York',
   Locale? locale,
 }) => ProviderScope(
+  key: key,
   overrides: [
     bankConnectionsProvider.overrideWith((ref) async => connections),
     allVisibleBankAccountsProvider.overrideWith((ref) async => accounts),
@@ -275,6 +277,50 @@ void main() {
       find.text(l10n.youCannotSyncMoreThanOncePerDay('5時間30分')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('large text on a small phone stays inside the page', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(375, 667);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    for (final language in ['ru', 'ur']) {
+      await tester.pumpWidget(
+        _testApp(
+          const [
+            BankConnection(
+              id: 'connection-6',
+              institutionName: 'River Bank',
+              itemStatus: 'active',
+              itemHealthState: 'healthy',
+              canDisconnect: true,
+            ),
+          ],
+          accounts: const [
+            BankAccount(
+              id: 'account-1',
+              name: 'Everyday checking',
+              mask: '1234',
+              bankConnectionId: 'connection-6',
+              currency: 'USD',
+              type: 'depository',
+              subtype: 'checking',
+            ),
+          ],
+          locale: Locale(language),
+          key: ValueKey(language),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l10n = lookupAppLocalizations(Locale(language));
+      expect(find.text(l10n.bankAccount), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: language);
+    }
   });
 
   testWidgets('a refresh refused as too recent explains the wait', (

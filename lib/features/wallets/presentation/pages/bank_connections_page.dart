@@ -629,12 +629,14 @@ class _SectionLabel extends StatelessWidget {
       children: [
         Icon(icon, size: 17, color: colors.mutedForeground),
         const SizedBox(width: 7),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: colors.mutedForeground,
-                fontWeight: FontWeight.w800,
-              ),
+        Expanded(
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: colors.mutedForeground,
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
         ),
       ],
     );
