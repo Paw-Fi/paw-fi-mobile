@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:moneko/features/utils/number_format_utils.dart';
 
 import 'currency_codes.dart';
@@ -63,7 +63,7 @@ String formatCurrency(
   final formattedAmount = context == null
       ? _formatAmountWithGrouping(amount.abs())
       : formatLocalizedNumber(context, amount.abs());
-  return '${_minus(amount)}$symbol$formattedAmount';
+  return '${_minus(amount, context)}$symbol$formattedAmount';
 }
 
 /// Compact currency labels for charts; use [formatCurrency] in exact tooltips.
@@ -75,8 +75,18 @@ String formatCompactCurrency(
   final formattedAmount = context == null
       ? formatCompactNumber(amount.abs())
       : formatLocalizedCompactNumber(context, amount.abs());
-  return '${_minus(amount)}${resolveCurrencySymbol(currencyCode)}$formattedAmount';
+  return '${_minus(amount, context)}${resolveCurrencySymbol(currencyCode)}$formattedAmount';
 }
 
 /// The sign stands in front of the symbol. Nothing that is shown as 0 has one.
-String _minus(double amount) => (amount * 100).round() < 0 ? '-' : '';
+String _minus(double amount, BuildContext? context) =>
+    (amount * 100).round() < 0 ? amountSign('-', context: context) : '';
+
+/// A sign to put in front of an amount. Where the text runs to the left, a mark
+/// keeps the sign on the left of the number.
+String amountSign(String sign, {BuildContext? context}) {
+  final isRtl = context == null
+      ? Bidi.isRtlLanguage()
+      : Directionality.maybeOf(context) == TextDirection.rtl;
+  return isRtl ? '\u200e$sign' : sign;
+}

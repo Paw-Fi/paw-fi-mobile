@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/utils/currency.dart';
 
@@ -58,6 +59,34 @@ void main() {
         expect(formatCompactCurrency(-236301.69, 'USD'), '-\$236.3K');
       },
     );
+
+    testWidgets('keeps the sign on the left where the text runs to the left', (
+      tester,
+    ) async {
+      late BuildContext context;
+      Future<void> show(TextDirection direction) => tester.pumpWidget(
+        Directionality(
+          textDirection: direction,
+          child: Builder(
+            builder: (inner) {
+              context = inner;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      await show(TextDirection.rtl);
+      expect(formatCurrency(-50, 'USD', context: context), '\u200e-\$50');
+      expect(formatCurrency(50, 'USD', context: context), '\$50');
+      expect(
+        formatCompactCurrency(-50, 'PKR', context: context),
+        '\u200e-${resolveCurrencySymbol('PKR')}50',
+      );
+      expect(amountSign('+', context: context), '\u200e+');
+      await show(TextDirection.ltr);
+      expect(formatCurrency(-50, 'USD', context: context), '-\$50');
+      expect(amountSign('+', context: context), '+');
+    });
 
     test('normalizes to uppercase', () {
       expect(resolveCurrencySymbol('usd'), '\$');

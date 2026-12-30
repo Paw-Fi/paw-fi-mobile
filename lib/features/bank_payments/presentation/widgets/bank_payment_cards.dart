@@ -566,6 +566,6 @@ String _amount(
   List<BankPaymentTotal> totals,
 ) => [
   for (final total in totals)
-    '${isIncome ? '+' : '-'}'
+    '${amountSign(isIncome ? '+' : '-', context: context)}'
         '${formatCurrency(total.amountCents / 100, total.currency, context: context)}',
 ].join(' · ');

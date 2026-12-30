@@ -31,16 +31,19 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => showDialog<void>(
               context: context,
+              // The details of a transaction scroll.
               builder: (_) => Dialog(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('details'),
-                    BankPaymentMatchRow(
-                      expenseId: 'dinner',
-                      isEnabled: isEnabled,
-                    ),
-                  ],
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('details'),
+                      BankPaymentMatchRow(
+                        expenseId: 'dinner',
+                        isEnabled: isEnabled,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

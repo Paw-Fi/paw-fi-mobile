@@ -250,9 +250,8 @@ class _WalletRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final cents = wallet.currentBalanceCents;
     final balance = formatCurrency(
-      cents.abs() / 100,
+      wallet.currentBalanceCents / 100,
       wallet.currency,
       context: context,
     );
@@ -289,7 +288,7 @@ class _WalletRow extends StatelessWidget {
                   ),
                   if (wallet.hasProviderBalance)
                     Text(
-                      '${cents < 0 ? '-' : ''}$balance',
+                      balance,
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
