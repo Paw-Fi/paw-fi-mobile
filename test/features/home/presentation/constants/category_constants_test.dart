@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:moneko/features/home/presentation/constants/category_catalog.generated.dart'
+    show catalogCategoryArtwork;
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_icon_options.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
@@ -18,9 +21,16 @@ void main() {
   // has users whose own "car", "lunch", "transport" or "gas" categories were
   // shown as Car repairs, Food & drinks, Public transport, Heating & gas.
   group("a user's own category is never read as a built-in look-alike", () {
-    setUp(() => setUserCustomCategoryNames(
-          ['Vacation', 'car', ' Lunch ', 'gas', 'transport', 'Reisen'],
-        ));
+    setUp(
+      () => setUserCustomCategoryNames([
+        'Vacation',
+        'car',
+        ' Lunch ',
+        'gas',
+        'transport',
+        'Reisen',
+      ]),
+    );
 
     test('keeps its key, label source and grouping', () {
       for (final name in ['vacation', 'car', 'lunch', 'gas', 'transport']) {
@@ -34,8 +44,14 @@ void main() {
     });
 
     test('a built-in filter does not include a user category', () {
-      expect(categoryFeedFilterValuesForKey('travel'), isNot(contains('vacation')));
-      expect(categoryFeedFilterValuesForKey('car repairs'), isNot(contains('car')));
+      expect(
+        categoryFeedFilterValuesForKey('travel'),
+        isNot(contains('vacation')),
+      );
+      expect(
+        categoryFeedFilterValuesForKey('car repairs'),
+        isNot(contains('car')),
+      );
       expect(categoryFeedFilterValuesForKey('vacation'), ['vacation']);
       setUserCustomCategoryNames(const <String>[]);
       expect(categoryFeedFilterValuesForKey('travel'), contains('vacation'));
@@ -112,6 +128,36 @@ void main() {
         isTrue,
         reason: 'Missing image for $category',
       );
+    }
+  });
+
+  test('no two default categories share the same picture', () {
+    final categoryByPicture = <String, String>{};
+    for (final category in catalogCategoryArtwork.keys) {
+      final picture = base64Encode(
+        File(getCategoryImageAsset(category)!).readAsBytesSync(),
+      );
+      expect(
+        categoryByPicture[picture],
+        isNull,
+        reason: '$category has the picture of ${categoryByPicture[picture]}',
+      );
+      categoryByPicture[picture] = category;
+    }
+  });
+
+  test('no two custom category icons share the same picture', () {
+    final keyByPicture = <String, String>{};
+    for (final key in customCategoryIconKeys) {
+      final picture = base64Encode(
+        File(getCustomCategoryIconImageAsset(key)!).readAsBytesSync(),
+      );
+      expect(
+        keyByPicture[picture],
+        isNull,
+        reason: '$key has the picture of ${keyByPicture[picture]}',
+      );
+      keyByPicture[picture] = key;
     }
   });
 
