@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
@@ -147,6 +148,59 @@ class AiProcessingConsentDialog extends HookConsumerWidget {
       }
     }
 
+    final disclosure = [
+      Text(l10n.aiConsentTitle, style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 16),
+      Text(l10n.aiConsentProviderDisclosure),
+      const SizedBox(height: 12),
+      Text(l10n.aiConsentDataDisclosure),
+      const SizedBox(height: 12),
+      Text(l10n.aiConsentChoiceDisclosure),
+      const SizedBox(height: 12),
+    ];
+    final choices = [
+      AnimatedSize(
+        duration: const Duration(milliseconds: 180),
+        child: !hasFailed.value
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  l10n.aiConsentError,
+                  style: TextStyle(color: scheme.error),
+                ),
+              ),
+      ),
+      const SizedBox(height: 20),
+      PrimaryAdaptiveButton(
+        onPressed: canDecide ? () => decide(true) : null,
+        child: Text(isSaving ? l10n.aiConsentSaving : l10n.aiConsentAllow),
+      ),
+      const SizedBox(height: 12),
+      PrimaryAdaptiveButton.outlined(
+        onPressed: isSaving
+            ? null
+            : canDeny
+            ? () => decide(false)
+            : () => close(false),
+        child: Text(canDeny ? l10n.aiConsentDeny : l10n.aiConsentNotNow),
+      ),
+      Center(
+        child: TextButton(
+          onPressed: openPrivacyPolicy,
+          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+          child: Text(
+            l10n.aiConsentPrivacyPolicy,
+            style: TextStyle(color: scheme.primary),
+          ),
+        ),
+      ),
+    ];
+    Widget column(List<Widget> children) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
     final dialog = Dialog(
       backgroundColor: scheme.sheetBackground,
       shape: RoundedRectangleBorder(
@@ -155,68 +209,25 @@ class AiProcessingConsentDialog extends HookConsumerWidget {
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                l10n.aiConsentTitle,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 16),
-              Text(l10n.aiConsentProviderDisclosure),
-              const SizedBox(height: 12),
-              Text(l10n.aiConsentDataDisclosure),
-              const SizedBox(height: 12),
-              Text(l10n.aiConsentChoiceDisclosure),
-              const SizedBox(height: 12),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 180),
-                child: !hasFailed.value
-                    ? const SizedBox.shrink()
-                    : Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Text(
-                          l10n.aiConsentError,
-                          style: TextStyle(color: scheme.error),
-                        ),
-                      ),
-              ),
-              const SizedBox(height: 20),
-              PrimaryAdaptiveButton(
-                onPressed: canDecide ? () => decide(true) : null,
-                child: Text(
-                  isSaving ? l10n.aiConsentSaving : l10n.aiConsentAllow,
-                ),
-              ),
-              const SizedBox(height: 12),
-              PrimaryAdaptiveButton.outlined(
-                onPressed: isSaving
-                    ? null
-                    : canDeny
-                    ? () => decide(false)
-                    : () => close(false),
-                child: Text(
-                  canDeny ? l10n.aiConsentDeny : l10n.aiConsentNotNow,
-                ),
-              ),
-              Center(
-                child: TextButton(
-                  onPressed: openPrivacyPolicy,
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  child: Text(
-                    l10n.aiConsentPrivacyPolicy,
-                    style: TextStyle(color: scheme.primary),
+        // A no is as easy to see as a yes: only the text scrolls. Large text
+        // leaves no room for that, so there everything does.
+        child: MonekoTextScale.isAtLeast(context, 1.5)
+            ? SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: column([...disclosure, ...choices]),
+              )
+            : column([
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                    child: column(disclosure),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                  child: column(choices),
+                ),
+              ]),
       ),
     );
     // The choice is on its way to the server.

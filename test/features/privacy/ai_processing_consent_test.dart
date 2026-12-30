@@ -658,6 +658,23 @@ void main() {
       });
     }
 
+    for (final size in const [Size(375, 667), Size(667, 375)]) {
+      testWidgets('at $size a no is in view like a yes, without scrolling', (
+        tester,
+      ) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        open(FakeAiConsent());
+        final results = await launch(tester, canDeny: true);
+        expect(allow.hitTestable(), findsOneWidget);
+        await tester.tap(deny.hitTestable());
+        await tester.pumpAndSettle();
+        expect(results, [false]);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     for (final locale in AppLocalizations.supportedLocales) {
       testWidgets('in $locale its buttons are reachable on a small phone with '
           'large text', (tester) async {
