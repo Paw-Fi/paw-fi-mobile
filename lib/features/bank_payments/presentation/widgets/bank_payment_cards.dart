@@ -249,9 +249,9 @@ class BankPaymentPairCard extends ConsumerWidget {
       Text(label, style: _mutedStyle(context)),
       Text(
         [
-          _nameOf(context, side),
+          _isolated(_nameOf(context, side)),
           _day(context, side.date, today),
-          ?walletNames[side.walletId],
+          if (walletNames[side.walletId] case final wallet?) _isolated(wallet),
         ].join(' · '),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
@@ -293,14 +293,14 @@ class BankPaymentQuestionSummary extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _NameAndAmount(
-          name: question.payee ?? context.l10n.unknown,
+          name: _isolated(question.payee ?? context.l10n.unknown),
           amount: _amount(context, question.isIncome, question.totals),
           isIncome: question.isIncome,
         ),
         const SizedBox(height: 2),
         if (question.details case final details?)
           Text(
-            details,
+            _isolated(details),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: _mutedStyle(context),
@@ -315,7 +315,7 @@ class BankPaymentQuestionSummary extends StatelessWidget {
             if (question.paymentCount > 1)
               context.l10n.importSeriesTransactionCount(question.paymentCount),
             first == last ? last : '$first – $last',
-            ?spaceName,
+            if (spaceName case final space?) _isolated(space),
           ].join(' · '),
           style: _mutedStyle(context),
         ),
@@ -389,7 +389,7 @@ class _AnsweredLine extends StatelessWidget {
           child: Semantics(
             liveRegion: true,
             child: Text(
-              '$name · $answer',
+              '${_isolated(name)} · $answer',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -555,6 +555,10 @@ TextStyle _mutedStyle(BuildContext context) => TextStyle(
   fontSize: 13,
   color: Theme.of(context).colorScheme.mutedForeground,
 );
+
+/// Keeps a name in its own direction, whatever stands around it. Without that,
+/// the day after a name in another script would leave its month.
+String _isolated(String name) => '\u2068$name\u2069';
 
 String _day(BuildContext context, DateTime date, DateTime today) =>
     formatLocalizedDate(context, date, includeYear: date.year != today.year);

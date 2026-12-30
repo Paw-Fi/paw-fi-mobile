@@ -24,6 +24,14 @@ class _Auth extends Auth {
   AppUser build() => const AppUser(uid: 'owner', email: 'o@x.test');
 }
 
+/// A text by its words, without the marks that keep a name in its own direction.
+Finder said(String text) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Text &&
+      widget.data?.replaceAll('\u2068', '').replaceAll('\u2069', '') == text,
+  description: 'the text "$text"',
+);
+
 /// The notifier without its database and server. It lists what [asked] says,
 /// less what was answered.
 class FakeBankPaymentQuestions extends BankPaymentQuestionsNotifier {

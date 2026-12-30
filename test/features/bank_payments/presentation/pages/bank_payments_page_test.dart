@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/bank_payments/domain/bank_payment_questions.dart';
@@ -44,7 +44,7 @@ void main() {
 
   final cards = find.byType(BankPaymentQuestionCard);
   Finder inside(Finder card, String text) =>
-      find.descendant(of: card, matching: find.text(text));
+      find.descendant(of: card, matching: said(text));
 
   testWidgets('shows what is asked, a payee at a time', (tester) async {
     await pump(
@@ -131,7 +131,7 @@ void main() {
     await tester.tap(find.text('Something else'));
     await tester.pumpAndSettle();
     expect(questions.answers, [('rent', 'unknown')]);
-    expect(find.text('PayPal · Something else'), findsOneWidget);
+    expect(said('PayPal · Something else'), findsOneWidget);
   });
 
   testWidgets('money that came in has its own answers', (tester) async {
@@ -202,7 +202,7 @@ void main() {
         ],
       ),
     );
-    expect(find.text('Restaurants · Dec 19'), findsOneWidget);
+    expect(said('Restaurants · Dec 19'), findsOneWidget);
   });
 
   testWidgets('uncounted transfers wait folded below', (tester) async {
@@ -220,14 +220,14 @@ void main() {
     expect(find.byType(BankTransferRow), findsNWidgets(2));
     expect(find.text('Transfer · Dec 20'), findsNWidgets(2));
 
-    await tester.tap(find.text('E-Transfer Sam').first);
+    await tester.tap(said('E-Transfer Sam').first);
     await tester.pumpAndSettle();
     // What it is taken for is marked.
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
     await tester.tap(find.text('Counts as spending').first);
     await tester.pumpAndSettle();
     expect(questions.answers, [('sam', 'consumer_spend')]);
-    expect(find.text('E-Transfer Sam · Spending'), findsOneWidget);
+    expect(said('E-Transfer Sam · Spending'), findsOneWidget);
   });
 
   testWidgets('says so when nothing is left, also with transfers', (
@@ -270,7 +270,7 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Spending'));
     await tester.pumpAndSettle();
     expect(questions.answers, [('visa', 'consumer_spend')]);
-    expect(find.text('OTHER BANK VISA · Spending'), findsOneWidget);
+    expect(said('OTHER BANK VISA · Spending'), findsOneWidget);
   });
 
   testWidgets('waits with a skeleton, and offers another try', (tester) async {
@@ -404,9 +404,47 @@ void main() {
       listJson(questions: [questionJson('rent', rawText: null)]),
       locale: const Locale('ur'),
     );
-    final name = tester.getRect(find.text('PayPal'));
+    final name = tester.getRect(said('PayPal'));
     final amount = tester.getRect(find.textContaining('2,401'));
     expect(name.left, greaterThan(amount.right));
     expect(name.right, greaterThan(340));
   });
+
+  for (final (language, name, month) in [
+    ('ur', 'Corner bakery', 'دسمبر'),
+    ('de', 'محمد احمد', 'Dez'),
+  ]) {
+    testWidgets('the day stays next to its month after "$name" in $language', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        listJson(pairs: [pairJson('dinner', 'kiro', entryName: name)]),
+        locale: Locale(language),
+        size: const Size(900, 844),
+      );
+      final line = tester.renderObject<RenderParagraph>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText && widget.text.toPlainText().contains(name),
+        ),
+      );
+      double left(String part) {
+        final start = line.text.toPlainText().indexOf(part);
+        final end = start + part.length;
+        return line
+            .getBoxesForSelection(
+              TextSelection(baseOffset: start, extentOffset: end),
+            )
+            .first
+            .left;
+      }
+
+      final read = [left(name), left('19'), left(month)];
+      expect(
+        language == 'ur' ? read.reversed : read,
+        orderedEquals([...read]..sort()),
+      );
+    });
+  }
 }
