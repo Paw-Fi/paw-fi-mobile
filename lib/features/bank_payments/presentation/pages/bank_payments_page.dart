@@ -17,7 +17,6 @@ import 'package:moneko/features/bank_payments/presentation/widgets/bank_payment_
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/privacy/presentation/ai_processing_consent_dialog.dart';
 import 'package:moneko/features/privacy/presentation/ai_processing_consent_provider.dart';
-import 'package:moneko/features/utils/sub_page_top_padding.dart';
 import 'package:moneko/shared/widgets/async_data_skeleton.dart';
 import 'package:moneko/shared/widgets/primary_adaptive_button.dart';
 import 'package:moneko/shared/widgets/status_bar_overlay_region.dart';
@@ -51,22 +50,19 @@ class BankPaymentsPage extends HookConsumerWidget {
           color: Theme.of(context).colorScheme.appBackground,
           child: SafeArea(
             bottom: false,
-            child: Padding(
-              padding: EdgeInsets.only(top: getSubPageTopPadding(context)),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: review != null
-                    ? RefreshIndicator(
-                        onRefresh: questions.refresh,
-                        child: _BankPaymentList(review: review),
-                      )
-                    : error != null
-                    ? _LoadingFailed(
-                        message: ErrorHandler.getUserFriendlyMessage(error),
-                        onRetry: () => unawaited(questions.refresh()),
-                      )
-                    : const AsyncDataSkeleton(rowCount: 6),
-              ),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: review != null
+                  ? RefreshIndicator(
+                      onRefresh: questions.refresh,
+                      child: _BankPaymentList(review: review),
+                    )
+                  : error != null
+                  ? _LoadingFailed(
+                      message: ErrorHandler.getUserFriendlyMessage(error),
+                      onRetry: () => unawaited(questions.refresh()),
+                    )
+                  : const AsyncDataSkeleton(rowCount: 6),
             ),
           ),
         ),
