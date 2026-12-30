@@ -473,6 +473,7 @@ void main() {
         mobileSyncServiceProvider.overrideWith(
           (ref) async => MobileSyncService(
             database: database,
+            dropStoredViews: (_) async {},
             fetchPage:
                 ({
                   required userId,

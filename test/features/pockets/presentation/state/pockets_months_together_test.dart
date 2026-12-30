@@ -569,6 +569,7 @@ void main() {
     }) => (database) {
       return MobileSyncService(
         database: database,
+        dropStoredViews: (_) async {},
         fetchPage:
             ({
               required userId,
@@ -722,6 +723,7 @@ void main() {
     ]) =>
         (database) => MobileSyncService(
           database: database,
+          dropStoredViews: (_) async {},
           fetchPage:
               ({
                 required userId,

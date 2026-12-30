@@ -141,6 +141,10 @@ typedef MobileSyncRowsFetcher =
       required List<String> ids,
     });
 
+/// Removes the views that were computed from a Shared Space's transactions, or
+/// from any with null, and are stored outside the local database.
+typedef StoredViewsDropper = Future<void> Function(String? householdId);
+
 class MobileSyncResult {
   const MobileSyncResult({
     this.finished = false,
@@ -148,7 +152,6 @@ class MobileSyncResult {
     this.verified = false,
     this.purged = false,
     this.incompleteScopes = const <String>{},
-    this.affectedHouseholds = const <String>{},
   });
 
   /// The pull reached the end of the change stream.
@@ -163,12 +166,6 @@ class MobileSyncResult {
   /// Copies held on behalf of other people were dropped in this pass.
   final bool purged;
   final Set<String> incompleteScopes;
-
-  /// Shared Spaces the caller left, or in which another member's row was
-  /// removed or restricted. Whatever was derived from their rows (dashboard
-  /// snapshots, reports, Pocket months) is stale and may show a row the
-  /// caller can no longer see.
-  final Set<String> affectedHouseholds;
 }
 
 /// Keeps the device's transactions and transfers equal to what the server
@@ -195,6 +192,7 @@ class MobileSyncService {
     required this.fetchPage,
     required this.fetchIndex,
     required this.fetchRows,
+    required this.dropStoredViews,
     this.pageSize = 1000,
     this.maxPagesPerPass = 400,
     this.maxRepairBatches = 40,
@@ -207,6 +205,7 @@ class MobileSyncService {
   final MobileSyncPullFetcher fetchPage;
   final MobileSyncIndexFetcher fetchIndex;
   final MobileSyncRowsFetcher fetchRows;
+  final StoredViewsDropper dropStoredViews;
 
   /// The server returns at most 1000.
   final int pageSize;
@@ -322,6 +321,7 @@ class MobileSyncService {
     }
     if (pull.epochChanged) {
       // The server asked every device to drop what it holds for other people.
+      await dropStoredViews(null);
       await database.purgeSharedCopies(ownerUserId: userId);
       purged = true;
       pull = await _pull(userId, verify: true, affected: affected);
@@ -369,10 +369,6 @@ class MobileSyncService {
           : _now().add(const Duration(minutes: 10));
     }
 
-    for (final householdId in affected) {
-      await database.deleteDerivedCachesForHousehold(householdId);
-    }
-
     final marksAfter = database.completeSyncScopeKeys(userId);
     return MobileSyncResult(
       finished: pull.finished,
@@ -385,7 +381,6 @@ class MobileSyncService {
       verified: verified,
       purged: purged,
       incompleteScopes: incomplete,
-      affectedHouseholds: affected,
     );
   }
 
@@ -415,24 +410,43 @@ class MobileSyncService {
         final listedAt = DateTime.now().toUtc();
         final server = await _serverIndex(userId, kind, householdId);
         if (server == null || !_ownsLocalData(userId)) return false;
-        final extra = database
-            .localSyncScopeRecords(scopeKey: scopeKey, kind: kind)
-            .keys
-            .where((id) => !server.containsKey(id));
-        if (kind == LocalSyncScopeKind.transfers) {
-          await database.deleteSyncedTransfersByIds(
-            extra,
-            writtenBefore: listedAt,
-          );
-        } else {
-          await database.deleteSyncedTransactions(
-            extra,
-            writtenBefore: listedAt,
-          );
-        }
+        await _removeUnlisted(userId, kind, [
+          for (final id
+              in database
+                  .localSyncScopeRecords(scopeKey: scopeKey, kind: kind)
+                  .keys)
+            if (!server.containsKey(id)) id,
+        ], listedAt);
       }
     }
     return true;
+  }
+
+  Future<void> _removeUnlisted(
+    String userId,
+    LocalSyncScopeKind kind,
+    List<String> ids,
+    DateTime listedAt,
+  ) async {
+    if (kind == LocalSyncScopeKind.transfers) {
+      await database.deleteSyncedTransfersByIds(ids, writtenBefore: listedAt);
+      return;
+    }
+    await _dropViews(
+      database.householdsOfOtherMembersRows(ownerUserId: userId, ids: ids),
+    );
+    await database.deleteSyncedTransactions(ids, writtenBefore: listedAt);
+  }
+
+  /// Drops the stored views (dashboards, reports, Pocket months) of Spaces the
+  /// caller left, or in which another member's row was deleted or restricted:
+  /// they may show what the caller can no longer see. This comes before the
+  /// rows go. Without them, a pass after a failed one could not tell anymore.
+  Future<void> _dropViews(Iterable<String> households) async {
+    for (final householdId in households) {
+      await database.deleteDerivedCachesForHousehold(householdId);
+      await dropStoredViews(householdId);
+    }
   }
 
   /// Reads every waiting page. Whoever shows transactions looks again once,
@@ -517,11 +531,13 @@ class MobileSyncService {
           // Nothing verified under the old access still stands.
           database.clearSyncScopes();
         }
-        for (final left in state.households.difference(reply.households)) {
+        final left = state.households.difference(reply.households);
+        await _dropViews(left);
+        affected.addAll(left);
+        for (final householdId in left) {
           await database.deleteSyncedScope(
-            localScopeKey(userId: userId, householdId: left),
+            localScopeKey(userId: userId, householdId: householdId),
           );
-          affected.add(left);
         }
         state = state.copyWith(
           epoch: reply.epoch,
@@ -544,14 +560,12 @@ class MobileSyncService {
 
       _readInThisPass.addAll(reply.transactions.map((entry) => entry.id));
       await database.upsertTransactions(_storable(reply.transactions));
-      // Another member's row that disappears was deleted or restricted;
-      // what was derived from it has to go too.
-      affected.addAll(
-        database.householdsOfOtherMembersRows(
-          ownerUserId: userId,
-          ids: reply.removedTransactionIds,
-        ),
+      final withOthersRows = database.householdsOfOtherMembersRows(
+        ownerUserId: userId,
+        ids: reply.removedTransactionIds,
       );
+      await _dropViews(withOthersRows);
+      affected.addAll(withOthersRows);
       await database.deleteTransactionsByIds(reply.removedTransactionIds);
       await database.upsertTransactions(_storable(reply.transfers));
       await database.deleteTransactionsByIds([
@@ -662,12 +676,10 @@ class MobileSyncService {
       scopeKey: scopeKey,
       kind: kind,
     );
-    final extra = local.keys.where((id) => !server.containsKey(id));
-    if (kind == LocalSyncScopeKind.transfers) {
-      await database.deleteSyncedTransfersByIds(extra, writtenBefore: listedAt);
-    } else {
-      await database.deleteSyncedTransactions(extra, writtenBefore: listedAt);
-    }
+    await _removeUnlisted(userId, kind, [
+      for (final id in local.keys)
+        if (!server.containsKey(id)) id,
+    ], listedAt);
 
     final wanted = [
       for (final entry in server.entries)

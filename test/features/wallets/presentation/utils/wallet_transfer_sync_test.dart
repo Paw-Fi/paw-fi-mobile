@@ -37,6 +37,7 @@ MobileSyncService _transferSync(
 ) =>
     MobileSyncService(
       database: database,
+      dropStoredViews: (_) async {},
       fetchPage: (
               {required userId,
               required cursor,

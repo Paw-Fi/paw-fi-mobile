@@ -270,12 +270,18 @@ void main() {
   late _Server server;
   late DateTime now;
 
+  /// The Spaces whose views were dropped outside the database, null for all.
+  late List<String?> dropped;
+  Future<void> dropStoredViews(String? householdId) async =>
+      dropped.add(householdId);
+
   MobileSyncService service({int pageSize = 500, int maxPages = 400}) =>
       MobileSyncService(
         database: database,
         fetchPage: server.pull,
         fetchIndex: server.index,
         fetchRows: server.fetchRows,
+        dropStoredViews: dropStoredViews,
         pageSize: pageSize,
         maxPagesPerPass: maxPages,
         recentRefreshCount: 0,
@@ -312,6 +318,7 @@ void main() {
     database.bindTransactionSession(_alice);
     server = _Server();
     now = DateTime.utc(2026, 12, 1, 12);
+    dropped = [];
   });
 
   tearDown(() => database.close());
@@ -410,6 +417,7 @@ void main() {
       ..put(2);
     final sync = MobileSyncService(
       database: database,
+      dropStoredViews: dropStoredViews,
       fetchPage: server.pull,
       fetchIndex: server.index,
       fetchRows: server.fetchRows,
@@ -642,6 +650,7 @@ void main() {
       now = now.add(const Duration(hours: 13));
       final broken = MobileSyncService(
         database: database,
+        dropStoredViews: dropStoredViews,
         fetchPage:
             ({
               required userId,
@@ -836,6 +845,7 @@ void main() {
       expect(result.verified, isTrue);
       expect(await held(), {_id(1), _id(2), _id(3)});
       expect(database.mobileSyncState(_alice).epoch, 2);
+      expect(dropped, [null]);
     },
   );
 
@@ -996,15 +1006,13 @@ void main() {
 
       // Alice's own shared row: nothing derived from others is affected.
       server.remove(5);
-      expect(
-        (await service().sync(userId: _alice)).affectedHouseholds,
-        isEmpty,
-      );
+      await service().sync(userId: _alice);
+      expect(dropped, isEmpty);
       // Bob restricts or deletes his row.
       server.remove(3);
-      expect((await service().sync(userId: _alice)).affectedHouseholds, {
-        _space,
-      });
+      await service().sync(userId: _alice);
+      expect(dropped, [_space]);
+      dropped.clear();
 
       // Leaving the Space removes its rows and its stored views.
       server
@@ -1012,7 +1020,8 @@ void main() {
         ..households = {}
         ..access = 'access-2';
       final left = await service().sync(userId: _alice);
-      expect(left.affectedHouseholds, {_space});
+      expect(left.changedLocally, isTrue);
+      expect(dropped, [_space]);
       expect(
         await database.getJsonCache(
           namespace: 'home_dashboard_snapshot',
@@ -1029,6 +1038,80 @@ void main() {
       );
     },
   );
+
+  group('stored views do not outlive the rows they show', () {
+    Future<bool> isStored() async =>
+        await database.getJsonCache(
+          namespace: 'home_dashboard_snapshot',
+          cacheKey: 'household:$_space:recent',
+        ) !=
+        null;
+
+    setUp(() async {
+      server
+        ..put(1)
+        ..put(3, owner: _bob, household: _space);
+      await service().sync(userId: _alice);
+      await database.upsertJsonCache(
+        namespace: 'home_dashboard_snapshot',
+        cacheKey: 'household:$_space:recent',
+        payload: const {'rows': []},
+      );
+    });
+
+    // The next pass goes on behind the page that removed Bob's row.
+    test('when a later page of the same pass fails', () async {
+      server
+        ..remove(3)
+        ..put(4);
+      var pages = 0;
+      server.beforeReply = () {
+        if (++pages == 2) throw const SocketException('offline');
+      };
+      await expectLater(
+        service(pageSize: 1).sync(userId: _alice),
+        throwsA(isA<SocketException>()),
+      );
+      expect(await held(), {_id(1)});
+      expect(dropped, [_space]);
+      expect(await isStored(), isFalse);
+    });
+
+    test('when the pull after a new epoch fails', () async {
+      server.epoch = 2;
+      var pages = 0;
+      server.beforeReply = () {
+        if (++pages == 2) throw const SocketException('offline');
+      };
+      await expectLater(
+        service().sync(userId: _alice),
+        throwsA(isA<SocketException>()),
+      );
+      expect(await held(), {_id(1)});
+      expect(dropped, [null]);
+      expect(await isStored(), isFalse);
+    });
+
+    test('when only a comparison finds that a row is gone', () async {
+      server.rows.remove(_id(3));
+      now = now.add(const Duration(days: 1));
+      await service().sync(userId: _alice);
+      expect(await held(), {_id(1)});
+      expect(dropped, [_space]);
+      expect(await isStored(), isFalse);
+    });
+
+    test('when a phone that was away for long recovers', () async {
+      server
+        ..remove(3)
+        ..put(4)
+        ..pruneRemovals();
+      await service().sync(userId: _alice);
+      expect(await held(), {_id(1), _id(4)});
+      expect(dropped, [_space]);
+      expect(await isStored(), isFalse);
+    });
+  });
 
   test(
     'a reply that arrives after the account changed is not stored',
@@ -1049,6 +1132,7 @@ void main() {
     server.put(2);
     final failing = MobileSyncService(
       database: database,
+      dropStoredViews: dropStoredViews,
       fetchPage:
           ({
             required userId,

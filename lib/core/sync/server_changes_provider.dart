@@ -2,16 +2,13 @@ import 'dart:async';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/app/user_financial_cache_cleanup.dart';
-import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/core/sync/mobile_sync_provider.dart';
 import 'package:moneko/core/sync/mobile_sync_service.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/bank_payments/presentation/providers/bank_payment_questions_provider.dart';
 import 'package:moneko/features/home/presentation/state/entry_refresh.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
-import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// Brings what changed on the server to the device, once for every view.
 final serverChangesProvider = Provider<ServerChanges>(
@@ -111,7 +108,12 @@ class ServerChanges {
 
   Future<void> _announce(MobileSyncResult result) async {
     if (!_isSignedIn) return;
-    await _dropDerivedCopies(result);
+    if (result.purged) {
+      // Whatever was derived from other members' rows goes with them.
+      await _read(
+        userFinancialCacheCleanupProvider,
+      ).clearDerivedCaches(userId: _userId);
+    }
     if (!result.changedLocally || !_isSignedIn) return;
     announceReceivedEntries(_read);
     // The recurring list, badge and history read only this one.
@@ -121,22 +123,4 @@ class ServerChanges {
   }
 
   bool get _isSignedIn => _read(authProvider).uid == _userId;
-
-  Future<void> _dropDerivedCopies(MobileSyncResult result) async {
-    if (result.purged) {
-      // Whatever was derived from other members' rows goes with them.
-      await _read(
-        userFinancialCacheCleanupProvider,
-      ).clearDerivedCaches(userId: _userId);
-      return;
-    }
-    if (result.affectedHouseholds.isEmpty) return;
-    // A Space was left, or a row another member owned was deleted or
-    // restricted: stored views of those Spaces may still show it.
-    final preferences = await SharedPreferences.getInstance();
-    for (final householdId in result.affectedHouseholds) {
-      await purgeTransactionDerivedCachesForHousehold(preferences, householdId);
-      await clearHouseholdTransactionPersistentCacheForHousehold(householdId);
-    }
-  }
 }
