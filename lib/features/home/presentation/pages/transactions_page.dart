@@ -504,9 +504,10 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     );
   }
 
+  bool get _isSearching => searchQuery.isNotEmpty || selectedCategory != 'all';
+
   bool get _hasActivePageFilters =>
-      searchQuery.isNotEmpty ||
-      selectedCategory != 'all' ||
+      _isSearching ||
       selectedType != 'all' ||
       _selectedDateFilter != DateRangeFilter.allTime;
 
@@ -1043,7 +1044,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 ),
 
                 _buildUpcomingRecurringBannerSliver(colorScheme),
-                if (!_hasActivePageFilters)
+                // Home opens this page with a month, so a period hides nothing.
+                if (!_isSearching)
                   SliverToBoxAdapter(
                     child: BankPaymentsBanner(
                       householdId: _recurringScopeHouseholdId,

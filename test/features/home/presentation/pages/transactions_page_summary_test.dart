@@ -14,6 +14,7 @@ import 'package:moneko/core/ui/notifications/app_mutation_error_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/bank_payments/presentation/providers/bank_payment_questions_provider.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/pages/transactions_page.dart';
@@ -33,6 +34,9 @@ import 'package:moneko/shared/widgets/transaction_list_tile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show FunctionException;
+
+import '../../../bank_payments/bank_payment_fixtures.dart';
+import '../../../bank_payments/bank_screen_harness.dart';
 
 const _completeRates = CurrencyRateTable(
   baseCurrency: 'USD',
@@ -415,6 +419,23 @@ void main() {
       expect(row('transfer:t0:in'), findsOneWidget);
       expect(row('transfer:t0:out'), findsOneWidget);
     });
+  });
+
+  testWidgets('a bank\'s open payments show in the month Home opens',
+      (tester) async {
+    await _mount(tester, _Feed(), overrides: [
+      bankPaymentQuestionsProvider.overrideWith(
+        () => FakeBankPaymentQuestions(
+          listJson(questions: [questionJson('shop')]),
+        ),
+      ),
+    ]);
+    expect(find.text('1 payment to check'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'salary');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('1 payment to check'), findsNothing);
   });
 
   testWidgets('filters real feed, converts totals, and keeps native rows',
