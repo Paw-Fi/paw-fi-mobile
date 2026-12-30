@@ -212,11 +212,12 @@ void main() {
         transfers: [transferJson('sam'), transferJson('kim')],
       ),
     );
-    expect(find.text("2 transfers that don't count"), findsOneWidget);
+    expect(find.text("2 payments that don't count"), findsOneWidget);
     expect(find.byType(BankTransferRow), findsNothing);
-    await tester.tap(find.text("2 transfers that don't count"));
+    await tester.tap(find.text("2 payments that don't count"));
     await tester.pumpAndSettle();
     expect(find.byType(BankTransferRow), findsNWidgets(2));
+    expect(find.text('Transfer · Dec 20'), findsNWidgets(2));
 
     await tester.tap(find.text('E-Transfer Sam').first);
     await tester.pumpAndSettle();
@@ -233,7 +234,42 @@ void main() {
   ) async {
     await pump(tester, listJson(transfers: [transferJson('sam')]));
     expect(find.text('All sorted'), findsOneWidget);
-    expect(find.text("1 transfer that doesn't count"), findsOneWidget);
+    expect(find.text("1 payment that doesn't count"), findsOneWidget);
+  });
+
+  testWidgets('a repayment says that it is one, and can be counted', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      listJson(
+        transfers: [
+          transferJson(
+            'visa',
+            merchant: 'OTHER BANK VISA',
+            analyticsClass: 'debt_payment',
+          ),
+          transferJson(
+            'lender',
+            merchant: 'LENDER',
+            direction: 'in',
+            analyticsClass: 'loan_disbursement',
+          ),
+        ],
+      ),
+    );
+    await tester.tap(find.text("2 payments that don't count"));
+    await tester.pumpAndSettle();
+    expect(find.text('Money from a loan · Dec 20'), findsOneWidget);
+
+    await tester.tap(find.text('Card or loan payment · Dec 20'));
+    await tester.pumpAndSettle();
+    final option = find.widgetWithText(ListTile, 'Card or loan payment');
+    expect(tester.widget<ListTile>(option).selected, isTrue);
+    await tester.tap(find.widgetWithText(ListTile, 'Spending'));
+    await tester.pumpAndSettle();
+    expect(questions.answers, [('visa', 'consumer_spend')]);
+    expect(find.text('OTHER BANK VISA · Spending'), findsOneWidget);
   });
 
   testWidgets('waits with a skeleton, and offers another try', (tester) async {

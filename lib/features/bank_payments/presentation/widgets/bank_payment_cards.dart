@@ -99,7 +99,8 @@ class BankPaymentQuestionCard extends StatelessWidget {
   }
 }
 
-/// A payee whose payments count as nothing, because the money only moved.
+/// A payee whose payments count as nothing: the money was only moved, borrowed
+/// or paid back.
 class BankTransferRow extends StatelessWidget {
   const BankTransferRow({
     super.key,
@@ -115,6 +116,9 @@ class BankTransferRow extends StatelessWidget {
   final String? spaceName;
   final DateTime today;
   final ValueChanged<String?> onAnswer;
+
+  BankPaymentKind? get _kind =>
+      BankPaymentKind.forClass(transfer.analyticsClass);
 
   @override
   Widget build(BuildContext context) {
@@ -139,6 +143,7 @@ class BankTransferRow extends StatelessWidget {
           padding: padding,
           child: BankPaymentQuestionSummary(
             question: transfer,
+            kind: _kind,
             spaceName: spaceName,
             today: today,
           ),
@@ -151,7 +156,7 @@ class BankTransferRow extends StatelessWidget {
     final choice = await showBankPaymentKindSheet(
       context,
       isIncome: transfer.isIncome,
-      selected: BankPaymentKind.transfer,
+      selected: _kind,
     );
     if (choice?.kind case final kind?) {
       onAnswer(kind.analyticsClass(isIncome: transfer.isIncome));
@@ -268,11 +273,15 @@ class BankPaymentQuestionSummary extends StatelessWidget {
   const BankPaymentQuestionSummary({
     super.key,
     required this.question,
+    this.kind,
     required this.spaceName,
     required this.today,
   });
 
   final BankPaymentQuestion question;
+
+  /// What it is, where that is known.
+  final BankPaymentKind? kind;
   final String? spaceName;
   final DateTime today;
 
@@ -298,6 +307,11 @@ class BankPaymentQuestionSummary extends StatelessWidget {
           ),
         Text(
           [
+            if (kind case final kind?)
+              context.l10n.bankPaymentKindLabel(
+                kind,
+                isIncome: question.isIncome,
+              ),
             if (question.paymentCount > 1)
               context.l10n.importSeriesTransactionCount(question.paymentCount),
             first == last ? last : '$first – $last',

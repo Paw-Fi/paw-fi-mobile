@@ -192,7 +192,7 @@ class _BankPaymentList extends ConsumerWidget {
   }
 }
 
-/// Money that only moved. Folded, because nothing is asked about it.
+/// What counts as nothing. Folded, because nothing is asked about it.
 class _Transfers extends StatelessWidget {
   const _Transfers({required this.count, required this.rows});
 

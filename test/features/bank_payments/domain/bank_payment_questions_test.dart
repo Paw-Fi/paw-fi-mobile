@@ -43,6 +43,7 @@ void main() {
       expect(question.payee, 'PayPal');
       expect(question.details, 'PAYPAL *RENT 4711');
       expect(question.isIncome, isFalse);
+      expect(question.analyticsClass, 'unknown');
       expect(question.paymentCount, 2);
       expect(question.totals, [
         (currency: 'JPY', amountCents: 120000),

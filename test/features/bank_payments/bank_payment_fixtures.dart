@@ -35,6 +35,7 @@ Map<String, dynamic> transferJson(
   String merchant = 'E-Transfer Sam',
   String direction = 'out',
   String? householdId,
+  String? analyticsClass,
 }) => questionJson(
   id,
   merchant: merchant,
@@ -45,7 +46,8 @@ Map<String, dynamic> transferJson(
   first: '2026-12-20',
   last: '2026-12-20',
   householdId: householdId,
-  analyticsClass: direction == 'in' ? 'transfer_in' : 'transfer_out',
+  analyticsClass:
+      analyticsClass ?? (direction == 'in' ? 'transfer_in' : 'transfer_out'),
 );
 
 Map<String, dynamic> pairJson(

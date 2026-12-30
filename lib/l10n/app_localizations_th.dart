@@ -13154,13 +13154,13 @@ class AppLocalizationsTh extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'การโอน $count รายการที่ไม่นับรวม',
+      other: '$count รายการที่ไม่นับรวม',
     );
     return '$_temp0';
   }
 
   @override
-  String get bankTransfersNotCountedHint => 'เงินที่แค่ย้ายระหว่างบัญชี แตะรายการหากเป็นอย่างอื่น';
+  String get bankTransfersNotCountedHint => 'เงินที่แค่ย้าย กู้ยืม หรือชำระคืน แตะรายการหากเป็นอย่างอื่น';
 
   @override
   String get bankPaymentDebt => 'ชำระบัตรหรือเงินกู้';

@@ -24,8 +24,8 @@ abstract interface class BankPaymentItem {
   bool isAnsweredBy(String key);
 }
 
-/// Payments of one payee that go the same way: what nobody can explain, or a
-/// transfer whose other side is missing.
+/// Payments of one payee that go the same way: what nobody can explain, or
+/// money that was only moved, borrowed or paid back.
 @immutable
 class BankPaymentQuestion implements BankPaymentItem {
   const BankPaymentQuestion({
@@ -35,6 +35,7 @@ class BankPaymentQuestion implements BankPaymentItem {
     required this.payee,
     required this.details,
     required this.isIncome,
+    required this.analyticsClass,
     required this.paymentCount,
     required this.totals,
     required this.firstDate,
@@ -49,6 +50,7 @@ class BankPaymentQuestion implements BankPaymentItem {
         payee: _nameOf(json),
         details: _detailsOf(json),
         isIncome: json['direction'] == 'in',
+        analyticsClass: json['analytics_class'] as String,
         paymentCount: (json['payment_count'] as num).toInt(),
         totals: [
           for (final total in json['totals'] as List)
@@ -75,6 +77,9 @@ class BankPaymentQuestion implements BankPaymentItem {
   /// the app that everybody is paid through.
   final String? details;
   final bool isIncome;
+
+  /// What they count as in the meantime.
+  final String analyticsClass;
   final int paymentCount;
 
   /// One per currency, the largest first.
