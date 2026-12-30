@@ -494,6 +494,7 @@ void main() {
         pageSize: 2,
         fetchIndex: supabaseMobileSyncIndexFetcher,
         fetchRows: supabaseMobileSyncRowsFetcher,
+        dropStoredViews: (_) async {},
         fetchPage:
             ({
               required userId,
