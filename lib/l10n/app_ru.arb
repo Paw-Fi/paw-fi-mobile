@@ -4261,6 +4261,7 @@
   "yearReviewTitle": "Ваши итоги {year} года",
   "yearReviewOpen": "Посмотреть мой год",
   "yearReviewOpenAgain": "Посмотреть ещё раз",
+  "yearReviewView": "Посмотреть итоги {year} года",
   "yearReviewHide": "Скрыть карточку",
   "yearReviewMoved": "Вы найдёте их в разделе «Обзор».",
   "yearReviewOpenInBrowser": "Открыть в браузере",

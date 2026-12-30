@@ -4313,6 +4313,7 @@
   "yearReviewTitle": "Tu resumen de {year}",
   "yearReviewOpen": "Ver mi año",
   "yearReviewOpenAgain": "Ver de nuevo",
+  "yearReviewView": "Ver el resumen de {year}",
   "yearReviewHide": "Ocultar esta tarjeta",
   "yearReviewMoved": "Lo encontrarás en Explorar.",
   "yearReviewOpenInBrowser": "Abrir en el navegador",

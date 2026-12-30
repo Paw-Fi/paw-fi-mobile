@@ -34,6 +34,7 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/subscription/presentation/pages/plan_selection_page.dart';
 import 'package:moneko/features/subscription/presentation/providers/subscription_provider.dart';
 import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
+import 'package:moneko/features/year_review/year_review_card.dart';
 import 'package:moneko/features/year_review/year_review_page.dart';
 import 'package:moneko/features/year_review/year_review_status.dart';
 import 'package:moneko/core/subscription/plan_access.dart';
@@ -315,8 +316,8 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
     final yearReview = ref.watch(yearReviewStatusProvider);
     final tools =
         [
-              // It stays here, also once its card has left Home.
-              if (yearReview != null)
+              // The banner on top opens it. The tile is for the search.
+              if (yearReview != null && query.isNotEmpty)
                 _BrowseTool(
                   title: context.l10n.yearReviewTitle('${yearReview.year}'),
                   description: context.l10n.yearReviewOpen,
@@ -354,6 +355,8 @@ class _BrowsePageState extends ConsumerState<BrowsePage> {
       body: CustomScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
+          const SliverToBoxAdapter(child: YearReviewBanner()),
+
           // Search Field
           SliverToBoxAdapter(
             child: Padding(

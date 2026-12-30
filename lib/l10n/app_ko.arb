@@ -4124,6 +4124,7 @@
   "yearReviewTitle": "{year}년 돌아보기",
   "yearReviewOpen": "나의 1년 보기",
   "yearReviewOpenAgain": "다시 보기",
+  "yearReviewView": "{year}년 돌아보기",
   "yearReviewHide": "이 카드 숨기기",
   "yearReviewMoved": "‘둘러보기’에서 언제든지 볼 수 있어요.",
   "yearReviewOpenInBrowser": "브라우저에서 열기",

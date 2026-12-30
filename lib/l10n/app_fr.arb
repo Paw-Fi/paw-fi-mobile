@@ -4311,6 +4311,7 @@
   "yearReviewTitle": "Votre rétrospective {year}",
   "yearReviewOpen": "Voir mon année",
   "yearReviewOpenAgain": "Revoir",
+  "yearReviewView": "Voir la rétrospective {year}",
   "yearReviewHide": "Masquer cette carte",
   "yearReviewMoved": "Vous la retrouverez dans Explorer.",
   "yearReviewOpenInBrowser": "Ouvrir dans le navigateur",

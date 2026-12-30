@@ -4303,6 +4303,7 @@
   "yearReviewTitle": "Ваші підсумки {year} року",
   "yearReviewOpen": "Переглянути мій рік",
   "yearReviewOpenAgain": "Переглянути ще раз",
+  "yearReviewView": "Переглянути підсумки {year} року",
   "yearReviewHide": "Сховати картку",
   "yearReviewMoved": "Ви знайдете їх у розділі «Огляд».",
   "yearReviewOpenInBrowser": "Відкрити в браузері",
