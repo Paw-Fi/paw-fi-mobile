@@ -885,6 +885,76 @@ void main() {
     },
   );
 
+  // The server keeps removal notes for 90 days. From the first one it dropped
+  // on, no new phone with more than one page of entries got past the first.
+  group('once the oldest removal notes are gone, a first sync', () {
+    setUp(() {
+      for (final n in [1, 2, 3, 8]) {
+        server.put(n);
+      }
+      server
+        ..remove(8)
+        ..put(4)
+        ..put(5)
+        ..pruneRemovals();
+    });
+
+    test('of several pages brings everything, each page once', () async {
+      final result = await service(pageSize: 2).sync(userId: _alice);
+
+      expect(result.finished, isTrue);
+      expect(await held(), {for (var n = 1; n < 6; n++) _id(n)});
+      expect(complete(null), isTrue);
+      expect(server.pulls, hasLength(3));
+    });
+
+    test('that was cut off goes on where it stopped', () async {
+      await service(pageSize: 2, maxPages: 1).sync(userId: _alice);
+      expect(await held(), {_id(1), _id(2)});
+      server
+        ..remove(1)
+        ..put(6);
+
+      final result = await service(pageSize: 2).sync(userId: _alice);
+
+      expect(result.finished, isTrue);
+      expect(await held(), {for (var n = 2; n < 7; n++) _id(n)});
+      expect(complete(null), isTrue);
+      expect(server.pulls, hasLength(4));
+    });
+
+    test('that was cut off for longer than notes are kept starts over and '
+        'keeps nothing that was deleted meanwhile', () async {
+      await service(pageSize: 2, maxPages: 1).sync(userId: _alice);
+      server
+        ..remove(1)
+        ..pruneRemovals();
+
+      final result = await service(pageSize: 2).sync(userId: _alice);
+
+      expect(result.finished, isTrue);
+      expect(await held(), {for (var n = 2; n < 6; n++) _id(n)});
+      expect(complete(null), isTrue);
+      expect(database.mobileSyncState(_alice).recovering, isFalse);
+    });
+
+    test('of a phone that was away for longer ends as well', () async {
+      await service().sync(userId: _alice);
+      server
+        ..remove(2)
+        ..put(6)
+        ..pruneRemovals();
+
+      final result = await service(pageSize: 2).sync(userId: _alice);
+
+      expect(result.finished, isTrue);
+      expect(await held(), {
+        for (final n in [1, 3, 4, 5, 6]) _id(n),
+      });
+      expect(complete(null), isTrue);
+    });
+  });
+
   test('an interrupted recovery resumes on the next pass', () async {
     server
       ..put(1)
@@ -1344,10 +1414,7 @@ void main() {
     final result = await service().sync(userId: _alice);
     expect(result.verified, isTrue);
     // Only those of a bank, and no transfer between wallets.
-    expect(server.rowRequests.expand((ids) => ids).toSet(), {
-      _id(2),
-      _id(3),
-    });
+    expect(server.rowRequests.expand((ids) => ids).toSet(), {_id(2), _id(3)});
     expect((await stored(2)).providerPending, isTrue);
     expect((await stored(2)).classificationSource, 'plaid_pfc_v2');
     expect((await stored(3)).hasBankMatch, isTrue);

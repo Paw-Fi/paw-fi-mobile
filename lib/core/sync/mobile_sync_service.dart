@@ -472,7 +472,10 @@ class MobileSyncService {
       'sync.pull-page',
       () => fetchPage(
         userId: userId,
-        cursor: state.cursor,
+        // Removals from this point on are needed. A first sync has stored
+        // nothing from before its first page. Without that point the server
+        // has to assume that some are missing, and answers `resync`.
+        cursor: state.cursor == 0 ? horizon ?? 0 : state.cursor,
         afterRevision: afterRevision,
         afterId: afterId,
         limit: pageSize,
