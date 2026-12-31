@@ -237,6 +237,25 @@ void main() {
     expect(await isReadable('xls', const [0xd0, 0xcf, 0x11, 0xe0]), isFalse);
     // The wizard opens one sheet: a second month would be left out unsaid.
     expect(await isReadable('xlsx', _xlsx(_rows, _rows)), isFalse);
+    // Also one the user has to look at: money out and in only they can tell
+    // apart, or a month with few readable rows.
+    final longer = [..._rows, ..._rows.skip(1)];
+    for (final month in const [
+      [
+        ['Datum', 'Laden', 'Spalte 1', 'Spalte 2'],
+        ['2026-11-03', 'Bäckerei', '12.00', ''],
+        ['2026-11-04', 'Lohn', '', '900.00'],
+        ['2026-11-05', 'Bahn', '7.50', ''],
+      ],
+      [
+        ['日付', '内容', '金額'],
+        ['2026-11-03', 'パン屋', '-1200'],
+        ['', '未定', ''],
+        ['', '未定', ''],
+      ],
+    ]) {
+      expect(await isReadable('xlsx', _xlsx(longer, month)), isFalse);
+    }
     expect(
       await isReadable(
         'xlsx',

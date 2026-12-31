@@ -2047,6 +2047,270 @@
         "type": "unknown",
         "currencyReview": false
       }
+    },
+    {
+      "note": "a code in the header of the amounts",
+      "headers": ["Date", "Description", "Amount (EUR)"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a code in capitals after the name of the amounts",
+      "headers": ["Date", "Description", "Amount in EUR"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a sign in the header of the amounts",
+      "headers": ["Datum", "Beschreibung", "Betrag €"],
+      "row": ["2026-12-16", "Synthetic shop", "-12,50"],
+      "importCurrency": "CHF",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1250,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "full-width brackets around a currency word",
+      "headers": ["日付", "説明", "金額（円）"],
+      "row": ["2026-12-16", "Synthetic shop", "-1,200"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "JPY",
+        "amountCents": 120000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a Cyrillic abbreviation after the name of the amounts",
+      "headers": ["Дата", "Описание", "Сумма, руб."],
+      "row": ["2026-12-16", "Synthetic shop", "-1 200,50"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "RUB",
+        "amountCents": 120050,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a shared sign in the header takes a dollar import currency",
+      "headers": ["Date", "Description", "Amount ($)"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00"],
+      "importCurrency": "CAD",
+      "expect": {
+        "currency": "CAD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "a shared sign in the header is no euro",
+      "headers": ["Date", "Description", "Amount ($)"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "$",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": true
+      }
+    },
+    {
+      "note": "a currency beside the amount wins over the header",
+      "headers": ["Date", "Description", "Amount (EUR)"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00 GBP"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "GBP",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "the currency of money out",
+      "headers": ["Date", "Description", "Debit (EUR)", "Credit (EUR)"],
+      "row": ["2026-12-16", "Synthetic shop", "12.00", ""],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "the currency of money in",
+      "headers": ["Date", "Description", "Debit (EUR)", "Credit (EUR)"],
+      "row": ["2026-12-16", "Synthetic shop", "", "5.00"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 500,
+        "type": "income",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "three decimals of the currency in the header",
+      "headers": ["Date", "Description", "Amount (OMR)"],
+      "row": ["2026-12-16", "Synthetic shop", "-1.234"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "OMR",
+        "amountCents": 123,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "words of a header that only look like a code",
+      "headers": ["Date", "Description", "Amount try"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00"],
+      "importCurrency": "USD",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "two currencies in a header name none",
+      "headers": ["Date", "Description", "Amount (USD/EUR)"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00"],
+      "importCurrency": "GBP",
+      "expect": {
+        "currency": "GBP",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "the currency of another amount",
+      "headers": [
+        "Date",
+        "Description",
+        "Amount",
+        "Original amount",
+        "Original currency"
+      ],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "-14.10", "USD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "EUR",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "the header names the currency, not the one of the original amount",
+      "headers": [
+        "Date",
+        "Description",
+        "Amount (GBP)",
+        "Original Amount",
+        "Original Currency"
+      ],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "-14.10", "USD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "GBP",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "the currency column of the only amount wins over its header",
+      "headers": ["Date", "Description", "Amount (USD)", "Currency"],
+      "row": ["2026-12-16", "Synthetic shop", "-12.00", "CAD"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "CAD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "the currency column of the only amount wins over its header, in Japanese",
+      "headers": ["日付", "内容", "金額（円）", "通貨"],
+      "row": ["2026-12-16", "合成の店", "-5000", "KRW"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "KRW",
+        "amountCents": 500000,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an amount in the currency is no currency column, in French",
+      "headers": ["Date", "Montant", "Devise", "Montant devise"],
+      "row": ["2026-12-16", "-12.00", "USD", "-14.10"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an amount in the currency is no currency column, in German",
+      "headers": ["Datum", "Betrag", "Währung", "Währungsbetrag"],
+      "row": ["2026-12-16", "-12.00", "USD", "-14.10"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an amount in the currency is no currency column, in Dutch",
+      "headers": ["Datum", "Bedrag", "Valuta", "Bedrag valuta"],
+      "row": ["2026-12-16", "-12.00", "USD", "-14.10"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
+    },
+    {
+      "note": "an amount in the currency is no currency column, in Chinese",
+      "headers": ["日期", "金额", "币种", "币种金额"],
+      "row": ["2026-12-16", "-12.00", "USD", "-14.10"],
+      "importCurrency": "EUR",
+      "expect": {
+        "currency": "USD",
+        "amountCents": 1200,
+        "type": "expense",
+        "currencyReview": false
+      }
     }
   ],
   "mappings": [
@@ -2193,6 +2457,115 @@
       "headers": ["Column A", "Column B"],
       "rows": [["x", "y"]],
       "mapping": {}
+    },
+    {
+      "note": "the currency of another amount is not the amount's",
+      "headers": ["Date", "Amount", "Original amount", "Original currency"],
+      "rows": [["2026-12-16", "-12.00", "-14.10", "USD"]],
+      "mapping": { "date": 0, "amount": 1, "confident": true }
+    },
+    {
+      "note": "the currency of another amount, in German and with another ending",
+      "headers": [
+        "Datum",
+        "Betrag",
+        "Ursprünglicher Betrag",
+        "Ursprüngliche Währung"
+      ],
+      "rows": [["2026-12-16", "-12,00", "-14,10", "USD"]],
+      "mapping": { "date": 0, "amount": 1, "confident": true }
+    },
+    {
+      "note": "another column has the currency of the amount",
+      "headers": [
+        "Date",
+        "Amount",
+        "Original amount",
+        "Original currency",
+        "Billing currency"
+      ],
+      "rows": [["2026-12-16", "-12.00", "-14.10", "USD", "EUR"]],
+      "mapping": { "date": 0, "amount": 1, "currency": 4, "confident": true }
+    },
+    {
+      "note": "source and target of a transfer",
+      "headers": [
+        "Date",
+        "Source amount (after fees)",
+        "Source currency",
+        "Target amount (after fees)",
+        "Target currency"
+      ],
+      "rows": [["2026-12-16", "-12.00", "EUR", "-14.10", "USD"]],
+      "mapping": { "date": 0, "amount": 1, "currency": 2 }
+    },
+    {
+      "note": "a header with its currency needs no currency column",
+      "headers": [
+        "Date",
+        "Amount (EUR)",
+        "Amount (Foreign Currency)",
+        "Type Foreign Currency"
+      ],
+      "rows": [["2026-12-16", "-12.00", "-14.10", "USD"]],
+      "mapping": { "date": 0, "amount": 1 }
+    },
+    {
+      "note": "the original currency of the only amount",
+      "headers": ["Date", "Original amount", "Original currency"],
+      "rows": [["2026-12-16", "-14.10", "USD"]],
+      "mapping": { "date": 0, "amount": 1, "currency": 2 }
+    },
+    {
+      "note": "an amount in the currency is no currency column, in Italian",
+      "headers": ["Data", "Importo", "Divisa", "Importo divisa"],
+      "rows": [["2026-12-16", "-12.00", "USD", "-14.10"]],
+      "mapping": { "date": 0, "amount": 1, "currency": 2, "confident": true }
+    },
+    {
+      "note": "an amount in the currency is no currency column, in Spanish",
+      "headers": ["Fecha", "Importe", "Divisa", "Importe divisa"],
+      "rows": [["2026-12-16", "-12.00", "USD", "-14.10"]],
+      "mapping": { "date": 0, "amount": 1, "currency": 2 }
+    }
+  ],
+  "categories": [
+    {
+      "note": "a German name",
+      "text": "Lebensmittel",
+      "category": "groceries"
+    },
+    { "note": "a Japanese name", "text": "食料品", "category": "groceries" },
+    { "note": "a Korean name", "text": "식료품", "category": "groceries" },
+    { "note": "a Russian name", "text": "Продукты", "category": "groceries" },
+    { "note": "an Urdu name", "text": "کرایہ", "category": "rent" },
+    {
+      "note": "an English name in capitals",
+      "text": " GROCERIES ",
+      "category": "groceries"
+    },
+    {
+      "note": "a name with \"and\"",
+      "text": "Food and drinks",
+      "category": "food & drinks"
+    },
+    {
+      "note": "a name of the user, as they wrote it",
+      "text": "Taxi",
+      "own": ["taxi"],
+      "category": "Taxi"
+    },
+    {
+      "note": "a name no app knows",
+      "text": "Hobbyraum",
+      "category": "Hobbyraum"
+    },
+    { "note": "no category", "text": "", "category": "uncategorized" },
+    {
+      "note": "no category of an income",
+      "text": "",
+      "type": "income",
+      "category": "uncategorized"
     }
   ],
   "texts": [

@@ -279,6 +279,7 @@ List<ImportParsedRow> parseImportTableRows(
   final unsignedType = unknownImportType(table, mapping) == null
       ? null
       : answers.type ?? 'unknown';
+  final headerCurrencies = importHeaderCurrencies(table.headers, mapping);
   for (var i = 0; i < table.rows.length; i++) {
     final parsed = applyImportDefaults(
       parseRow(
@@ -289,6 +290,7 @@ List<ImportParsedRow> parseImportTableRows(
         unsignedType: unsignedType,
         defaultCurrency: defaultCurrency,
         chosenCurrency: chosenCurrency,
+        headerCurrencies: headerCurrencies,
         numericCells: table.numericCells?[i],
         userTime: userTime,
       ).copyWith(

@@ -292,7 +292,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     // the sheets when more than one holds payments.
     final autoSkip = mappingResult.isReady &&
         !mappingResult.hasSuggestedColumns &&
-        countReadableImportSheets(availableSheets) <= 1;
+        countPaymentSheets(availableSheets) <= 1;
     final nextStep = autoSkip ? ImportStep.preview : ImportStep.mapColumns;
     if (!mounted) return;
 

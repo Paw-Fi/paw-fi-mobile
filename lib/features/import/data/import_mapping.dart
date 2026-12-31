@@ -168,6 +168,22 @@ MappingResult autoMapFieldsWithConfidence(
     mapping.remove(ImportField.amount);
   }
 
+  final currency = _findCurrencyColumn(headers, mapping, [
+    if (unsureSplit != null)
+      ...[used1, used2]
+    else if (mapping[ImportField.amount] case final amount?)
+      amount
+    else ...[
+      ?mapping[ImportField.debit],
+      ?mapping[ImportField.credit],
+    ],
+  ]);
+  if (currency == null) {
+    mapping.remove(ImportField.currency);
+  } else {
+    mapping[ImportField.currency] = currency;
+  }
+
   // ── Compute overall confidence ────────────────────────────────────────
 
   final confidence = _computeOverallConfidence(
@@ -207,6 +223,18 @@ MappingResult autoMapFieldsWithConfidence(
     sampleValidRate: sampleValidRate,
     hasSuggestedColumns: hasSuggestedColumns,
   );
+}
+
+/// Whether [table] holds payments, also when the user has to say which column
+/// is what: a workbook can have a sheet of them for each month. Mirrors Desktop
+/// (import-api.ts holdsPayments).
+bool holdsImportPayments(ImportTable table) {
+  final result = autoMapFieldsWithConfidence(
+    table.headers,
+    sampleRows: table.rows.take(10).toList(),
+  );
+  return result.mapping.unsureSplit != null ||
+      (result.mapping.hasRequiredFields && (result.sampleValidRate ?? 0) > 0);
 }
 
 /// The rows that tell what a column holds.
@@ -301,6 +329,64 @@ String _cellOf(List<String> row, int column) =>
     columns: firstScore < secondScore ? (second, first) : (first, second),
     isCertain: firstScore != secondScore,
   );
+}
+
+/// [name] without the word that makes it a column of [field] ("original" of
+/// "originalcurrency"), empty for that word alone.
+String _nameQualifier(ImportField field, String name) {
+  final words = [
+    for (final word in _allSynonyms[field]!)
+      if (word != name && _headerContainsSynonym(name, word)) word,
+  ]..sort((left, right) => right.length.compareTo(left.length));
+  return name.replaceFirst(words.firstOrNull ?? name, '');
+}
+
+/// The column with the currency of the [money] columns, not the one of another
+/// amount: "Original currency" beside "Original amount", or beside any other
+/// amount when the headers of [money] name their currency ("Amount (EUR)").
+/// Mirrors Desktop (import-api.ts findCurrencyColumn).
+int? _findCurrencyColumn(
+  List<String> headers,
+  Map<ImportField, int> mapping,
+  List<int> money,
+) {
+  final mapped = mapping[ImportField.currency];
+  if (mapped == null || money.isEmpty) return mapped;
+  final isNamedInHeader = money.every(
+    (column) => readHeaderNotation(headers[column])?.code != null,
+  );
+  final names = headers.map(normalizeImportHeaderToken).toList();
+  bool isAmount(int column) =>
+      _nameScore(ImportField.amount, names[column]) > 0;
+  bool isOfAnotherAmount(int column) {
+    final qualifier = _nameQualifier(ImportField.currency, names[column]);
+    if (qualifier.isEmpty) return false;
+    bool hasQualifier(int other) {
+      final name = _nameQualifier(ImportField.amount, names[other]);
+      return name.isNotEmpty &&
+          (name.startsWith(qualifier) || qualifier.startsWith(name));
+    }
+
+    return !money.any(hasQualifier) &&
+        [
+          for (var other = 0; other < names.length; other++)
+            if (other != column && !money.contains(other) && isAmount(other))
+              other,
+        ].any((other) => isNamedInHeader || hasQualifier(other));
+  }
+
+  final others = [
+    for (final score in [1.0, 0.7])
+      for (var column = 0; column < names.length; column++)
+        if (_nameScore(ImportField.currency, names[column]) == score &&
+            !isAmount(column) &&
+            !mapping.containsValue(column) &&
+            !money.contains(column))
+          column,
+  ];
+  return [mapped, ...others]
+      .where((column) => !isOfAnotherAmount(column))
+      .firstOrNull;
 }
 
 /// Columns without a known name that hold many different texts, as payees and

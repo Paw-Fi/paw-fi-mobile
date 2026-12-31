@@ -235,6 +235,38 @@ Future<void> main() async {
     check(error.message.contains('rows need review'), error.message);
   }
   unreadApi.close();
+  // Nobody looks at the columns here: payments on a second sheet would be left
+  // out, and a column found by its texts alone was never confirmed.
+  final months = Excel.createExcel();
+  for (final (month, day) in [('July', '2025-07-01'), ('August', '2025-08-01')]) {
+    for (final row in [
+      ['Date', 'Amount'],
+      [day, '-12.34'],
+    ]) {
+      months[month].appendRow(row.map(TextCellValue.new).toList());
+    }
+  }
+  for (final (format, bytes) in [
+    ('xlsx', Uint8List.fromList(months.encode()!)),
+    (
+      'csv',
+      Uint8List.fromList(
+        utf8.encode(
+          'Date,Amount,Wofür\n2025-07-01,-12.34,Abendessen am See\n'
+          '2025-07-02,-5.00,Fahrkarte nach Köln',
+        ),
+      )
+    ),
+  ]) {
+    final api = FixtureBackend(bytes);
+    try {
+      await worker.ImportWorker(api, job(format, bytes)).plan();
+      throw StateError('imported without the review it needs: $format');
+    } on worker.InvalidImport catch (error) {
+      check(error.message.contains('columns need review'), error.message);
+    }
+    api.close();
+  }
   // The currency of a cell format counts as written: "$" is not EUR.
   final signs = await File(
           'test/features/import/data/currency_cell_formats.xlsx')

@@ -38,7 +38,7 @@ Future<bool> isReadableImportSpreadsheet(ImportSpreadsheet file) async {
     if (file.extension != 'csv') {
       final sheets = await compute(parseImportExcelSheets, file.bytes)
         ..sort((a, b) => b.table.rows.length.compareTo(a.table.rows.length));
-      return countReadableImportSheets(sheets) == 1 &&
+      return countPaymentSheets(sheets) == 1 &&
           _isReadable(sheets.first.table);
     }
     return _isReadable(
@@ -53,8 +53,8 @@ Future<bool> isReadableImportSpreadsheet(ImportSpreadsheet file) async {
 }
 
 /// How many sheets hold payments, such as one for each month.
-int countReadableImportSheets(List<ImportSheetResult> sheets) =>
-    sheets.where((sheet) => _isReadable(sheet.table)).length;
+int countPaymentSheets(List<ImportSheetResult> sheets) =>
+    sheets.where((sheet) => holdsImportPayments(sheet.table)).length;
 
 bool _isReadable(ImportTable table) => autoMapFieldsWithConfidence(
       table.headers,

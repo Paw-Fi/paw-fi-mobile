@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/features/home/presentation/constants/user_custom_category_names.dart';
 import 'package:moneko/features/import/data/import_mapping.dart';
 import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
@@ -38,6 +39,36 @@ void main() {
           'type': row.type,
           'currencyReview': row.errors.contains('invalid_currency'),
         }, entry['expect']);
+      });
+    }
+  });
+
+  group('shared import category fixture', () {
+    tearDown(() => setUserCustomCategoryNames(const []));
+
+    for (final entry
+        in (fixture['categories'] as List).cast<Map<String, dynamic>>()) {
+      test(entry['note'] as String, () {
+        setUserCustomCategoryNames(
+          ((entry['own'] ?? const []) as List).cast<String>(),
+        );
+        final row = parseRow(
+          [
+            '2026-12-16',
+            (entry['type'] ?? 'expense') as String,
+            '12.00',
+            entry['text'] as String,
+          ],
+          const ImportMapping(
+            fieldToColumnIndex: {
+              ImportField.date: 0,
+              ImportField.type: 1,
+              ImportField.amount: 2,
+              ImportField.category: 3,
+            },
+          ),
+        );
+        expect(row.category, entry['category']);
       });
     }
   });

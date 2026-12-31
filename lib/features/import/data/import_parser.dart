@@ -635,7 +635,8 @@ typedef ImportUserTime = DateTime Function(DateTime instant);
 /// unresolved here and is defaulted later (see `applyImportDefaults`).
 /// [unsignedType] is the type of a row that states none and whose amount has
 /// no sign; without it the sign decides alone. [userTime] dates a time that
-/// states its UTC offset (see [parseDateValue]).
+/// states its UTC offset (see [parseDateValue]). [headerCurrencies] is what the
+/// headers say of the currency of their amounts ([importHeaderCurrencies]).
 ImportParsedRow parseRow(
   List<String> row,
   ImportMapping mapping, {
@@ -644,6 +645,7 @@ ImportParsedRow parseRow(
   String? unsignedType,
   String? defaultCurrency,
   String? chosenCurrency,
+  Map<ImportField, ImportNotation> headerCurrencies = const {},
   List<num?>? numericCells,
   ImportUserTime? userTime,
 }) {
@@ -694,7 +696,17 @@ ImportParsedRow parseRow(
       !mapping.hasSplitDebitCredit && (amountValue?.isNotEmpty ?? false)
       ? [amountCell]
       : [debitCell, creditCell];
-  final money = _readNotation(amountCells);
+  final written = _readNotation(amountCells);
+  final money = written == _noNotation
+      ? _headerNotationOf(headerCurrencies, {
+          if (amountCells.length == 1)
+            ImportField.amount: amountValue
+          else ...{
+            ImportField.debit: debitValue,
+            ImportField.credit: creditValue,
+          },
+        })
+      : written;
   final hasUnreadText =
       money.review != null || amountCells.any((c) => c.mixed);
   final statedText = _currencyText(currencyValue);
@@ -771,8 +783,7 @@ ImportParsedRow parseRow(
   // gives no amount: its sign and direction are not guessed. A cell without a
   // digit ("-") is empty.
   bool isUnreadNumber(String? value, int? cents) =>
-      cents == null &&
-      _normalizeImportNumberGlyphs(value ?? '').split('').any(_isAsciiDigits);
+      cents == null && _holdsDigit(value);
   final isUnread =
       hasUnreadText ||
       (amountCells.length == 1
@@ -961,6 +972,8 @@ _MoneyCell _splitMoneyCell(String? value) {
 
 typedef _Notation = ({String? code, String? marker, String? review});
 
+const _Notation _noNotation = (code: null, marker: null, review: null);
+
 /// What money cells' notation says: no currency, one currency ([code]), an
 /// ambiguous [marker], or text not read here, kept as the row's currency for
 /// [review] (owner decision 2026-12-22): a currency beside such text
@@ -973,7 +986,7 @@ _Notation _readNotation(Iterable<_MoneyCell> cells) {
         if (importNotationKey(part).isNotEmpty) importNotationKey(part),
   ];
   final text = keys.join(' ');
-  if (text.isEmpty) return (code: null, marker: null, review: null);
+  if (text.isEmpty) return _noNotation;
   final codes = <String>{};
   final markers = <String>{};
   var unread = cells.any((cell) => cell.mixed);
@@ -997,6 +1010,82 @@ _Notation _readNotation(Iterable<_MoneyCell> cells) {
   return markers.length == 1
       ? (code: null, marker: markers.single, review: null)
       : review;
+}
+
+bool _holdsDigit(String? value) =>
+    _normalizeImportNumberGlyphs(value ?? '').split('').any(_isAsciiDigits);
+
+/// What the header of the one of [cells] that holds the row's amount says of
+/// its currency.
+_Notation _headerNotationOf(
+  Map<ImportField, ImportNotation> headerCurrencies,
+  Map<ImportField, String?> cells,
+) {
+  for (final cell in cells.entries) {
+    if (!_holdsDigit(cell.value)) continue;
+    final found = headerCurrencies[cell.key];
+    return (code: found?.code, marker: found?.marker, review: null);
+  }
+  return _noNotation;
+}
+
+/// The currencies the headers of the money columns name for their cells.
+Map<ImportField, ImportNotation> importHeaderCurrencies(
+  List<String> headers,
+  ImportMapping mapping,
+) => {
+  for (final field in [
+    ImportField.amount,
+    ImportField.debit,
+    ImportField.credit,
+  ])
+    if (mapping.fieldToColumnIndex[field] case final column?
+        when column >= 0 && column < headers.length)
+      if (readHeaderNotation(headers[column]) case final found?) field: found,
+};
+
+/// The currency a money column's header names for its cells: in brackets
+/// ("Amount (EUR)", "金額（円）"), as a sign or a word of another script
+/// ("Betrag €", "Сумма, руб."), or as a code in capitals ("Amount EUR"). Other
+/// letters are words ("Try", "Fr"). Mirrors Desktop (import-api.ts
+/// headerNotation).
+ImportNotation? readHeaderNotation(String header) {
+  final text = _normalizeImportNumberGlyphs(
+    header,
+  ).replaceAll('[', '(').replaceAll(']', ')');
+  ImportNotation? read(List<String> notation) {
+    final found = _readNotation([
+      (amount: '', notation: notation, mixed: false),
+    ]);
+    return found.code == null && found.marker == null
+        ? null
+        : (code: found.code, marker: found.marker);
+  }
+
+  for (final part in text.split('(').skip(1)) {
+    if (read([part.split(')').first]) case final found?) return found;
+  }
+  bool isPlainWord(String word) => word.codeUnits.every(
+    (unit) =>
+        unit == 0x2E ||
+        (unit >= 0x30 && unit <= 0x39) ||
+        (unit >= 0x41 && unit <= 0x5A) ||
+        (unit >= 0x61 && unit <= 0x7A),
+  );
+  return read([
+    for (final word in text
+        .split('')
+        .map((char) => ',:;_()'.contains(char) || char.trim().isEmpty
+            ? ' '
+            : char)
+        .join()
+        .split(' '))
+      if ((currencyOptions.containsKey(word) || !isPlainWord(word)) &&
+          readImportNotationKey(
+            importNotationKey(word),
+          ).every((found) => found != null))
+        word,
+  ]);
 }
 
 /// Resolves a net amount from separate debit and credit columns.

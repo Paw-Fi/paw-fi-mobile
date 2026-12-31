@@ -33,6 +33,21 @@ class LostLease implements Exception {}
 const noSpaceAccess = InvalidImport(
     'You no longer have access to this Space. Select another destination.');
 
+const _needsReview = InvalidImport(
+    'The columns need review. Choose Review before importing to confirm the sheet and mapping.');
+
+/// The largest sheet of a workbook. With payments on several of them, one of
+/// each month perhaps, somebody has to look: the others would be left out.
+class _Workbook {
+  var table = const ImportTable(headers: [], rows: []);
+  var _withPayments = 0;
+
+  void add(ImportTable sheet) {
+    if (sheet.rows.length > table.rows.length) table = sheet;
+    if (holdsImportPayments(sheet) && ++_withPayments > 1) throw _needsReview;
+  }
+}
+
 /// What a job saves, decided once and stored before its first request: every
 /// row, and the recurring series some of them name.
 typedef SavePlan = ({List<Json> rows, List<Json> series});
@@ -263,6 +278,14 @@ class ImportWorker {
             .toIso8601String()
       });
 
+  ImportTable readWorkbook(Uint8List source) {
+    final workbook = _Workbook();
+    for (final sheet in parseImportExcelSheets(source)) {
+      workbook.add(sheet.table);
+    }
+    return workbook.table;
+  }
+
   Future<ImportTable> readLegacyWorkbook(Uint8List source) async {
     final dir = await Directory.systemTemp.createTemp('legacy-workbook-');
     try {
@@ -275,7 +298,7 @@ class ImportWorker {
         throw const InvalidImport(
             'The Excel file could not be opened. Export it as XLSX or CSV and retry.');
       }
-      var best = const ImportTable(headers: [], rows: []);
+      final workbook = _Workbook();
       var cells = <List<Object>>[];
       final lines = converted
           .openRead()
@@ -284,8 +307,7 @@ class ImportWorker {
       await for (final line in lines) {
         final row = jsonDecode(line);
         if (row == null) {
-          final sheet = importExcelRowsToTable(cells);
-          if (sheet.rows.length > best.rows.length) best = sheet;
+          workbook.add(importExcelRowsToTable(cells));
           cells = [];
         } else {
           cells.add([
@@ -297,7 +319,7 @@ class ImportWorker {
           ]);
         }
       }
-      return best;
+      return workbook.table;
     } finally {
       await dir.delete(recursive: true);
     }
@@ -352,7 +374,7 @@ class ImportWorker {
           : (format == 'xlsx' || format == 'xls')
               ? (isLegacyWorkbook
                   ? await readLegacyWorkbook(source)
-                  : parseImportExcelTable(source))
+                  : readWorkbook(source))
               : parseImportTable(decodeImportTextFromBytes(source));
     } on FormatException {
       throw const InvalidImport(
@@ -362,10 +384,10 @@ class ImportWorker {
         sampleRows: table.rows.take(10).toList());
     if (table.rows.isEmpty ||
         !mapping.mapping.hasRequiredFields ||
-        mapping.confidence != MappingConfidence.high ||
-        (mapping.sampleValidRate ?? 0) < 0.7) {
-      throw const InvalidImport(
-          'The columns need review. Choose Review before importing to confirm the sheet and mapping.');
+        !mapping.isReady ||
+        // Found by its values alone: shown before it is used.
+        mapping.hasSuggestedColumns) {
+      throw _needsReview;
     }
     await checkSpaceAccess();
     tz.Location? location;
