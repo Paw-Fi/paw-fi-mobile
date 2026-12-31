@@ -88,6 +88,7 @@ void main() {
 
   Future<(MonekoDatabase, ProviderContainer)> heldDraft({
     String? aiCaptureId,
+    Map<String, dynamic>? recurrenceRule,
   }) async {
     received.clear();
     rpcCalls.clear();
@@ -120,6 +121,7 @@ void main() {
           'clientCreatedAt': '2027-03-20T12:30:00.000Z',
           'idempotencyKey': mutationId,
           'pocketId': holiday.id,
+          'recurrence_rule': ?recurrenceRule,
         },
         'transaction': entry.toJson(),
         'pocketSelection': holiday.toJson(),
@@ -229,6 +231,30 @@ void main() {
       expect(await db.getReviewedTransactionCreates('owner'), isEmpty);
     },
   );
+
+  test('a held series is never moved past its end', () async {
+    final (db, container) = await heldDraft(
+      recurrenceRule: {
+        'frequency': 'monthly',
+        'anchor_date': '2027-03-20',
+        'end_date': '2027-06-20',
+      },
+    );
+    final review = container.read(pocketSaveReviewProvider);
+    final held = (await review.find(transactionId: optimisticId))!;
+    await expectLater(
+      review.retry(held, date: DateTime(2027, 6, 21), pocket: holiday),
+      throwsArgumentError,
+    );
+    expect(
+      (await db.getOutboxMutations()).single.payloadJson,
+      held.payloadJson,
+    );
+    expect(
+      await review.retry(held, date: DateTime(2027, 6, 20), pocket: holiday),
+      isTrue,
+    );
+  });
 
   test('clearing the Pocket saves the draft with automatic tracking', () async {
     final (db, container) = await heldDraft();

@@ -27,62 +27,10 @@ const double _chevronEndInset = 14;
 /// Where a figure ends, with or without a chevron after it.
 const double _valueEndInset = _chevronEndInset + _chevronExtent + _chevronGap;
 
-/// A rate typed in the user's locale, as a plain decimal ("1.0825"), or null.
-/// Locale digits (Arabic-Indic, Devanagari, Thai, full-width, ...) and the
-/// locale's decimal and grouping separators are read; nothing else is.
+/// A rate typed on the system keyboard, as a plain decimal ("1.0825"), or null.
 String? parseTransferRateInput(String value, String locale) {
-  final symbols = NumberFormat.decimalPattern(locale).symbols;
-  final zeroes = <int>{
-    0x30,
-    0x660,
-    0x6f0,
-    0x966,
-    0xe50,
-    0xff10,
-    symbols.ZERO_DIGIT.runes.first,
-  };
-  final decimal = symbols.DECIMAL_SEP;
-  final group = symbols.GROUP_SEP;
-  final integer = StringBuffer();
-  final fraction = StringBuffer();
-  var inFraction = false;
-  var groupLength = -1;
-  var firstGroupLength = 0;
-  var grouped = false;
-  for (final rune in value.trim().runes) {
-    int? digit;
-    for (final zero in zeroes) {
-      if (rune >= zero && rune <= zero + 9) digit = rune - zero;
-    }
-    final character = String.fromCharCode(rune);
-    if (digit != null) {
-      if (inFraction) {
-        fraction.write(digit);
-      } else {
-        integer.write(digit);
-        if (grouped) {
-          groupLength++;
-        } else {
-          firstGroupLength++;
-        }
-      }
-    } else if (!inFraction && (character == decimal || rune == 0x66b)) {
-      if (grouped && groupLength != 3) return null;
-      inFraction = true;
-    } else if (!inFraction && (character == group || rune == 0x66c)) {
-      if (integer.isEmpty || (grouped && groupLength != 3)) return null;
-      if (!grouped && firstGroupLength > 3) return null;
-      grouped = true;
-      groupLength = 0;
-    } else {
-      return null;
-    }
-  }
-  if (grouped && !inFraction && groupLength != 3) return null;
-  if (integer.isEmpty || (inFraction && fraction.isEmpty)) return null;
-  final text = fraction.isEmpty ? '$integer' : '$integer.$fraction';
-  if (text.length > 60) return null;
-  return normalizeTransferRate(text);
+  final rate = readTypedDecimal(value, locale);
+  return rate == null || rate.length > 60 ? null : normalizeTransferRate(rate);
 }
 
 String transferAmountLabel(BuildContext context, int? cents, String currency) =>

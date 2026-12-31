@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/utils/date_formatter.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_read_models.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/confirm_recurring_occurrence_sheet.dart';
 import 'package:moneko/features/wallets/presentation/providers/wallet_providers.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:moneko/shared/widgets/moneko_disclosure_row.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 class _Series extends RecurringSeriesDetailNotifier {
@@ -194,5 +197,91 @@ void main() {
                 .byKey(const ValueKey('notification-occurrence-revalidation')))
             .absorbing,
         isTrue);
+  });
+
+  testWidgets('a reminder done before its day is dated today, not ahead',
+      (tester) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(now.year, now.month, now.day + 20);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        recurringSeriesDetailProvider.overrideWith(() => _Series(
+              RecurringTransaction(
+                id: 'series-1',
+                date: due,
+                category: 'housing',
+                amount: 0,
+                currency: 'EUR',
+                ownerType: 'me',
+                privacyScope: 'full',
+                type: 'expense',
+                attachments: const [],
+                createdAt: today,
+                serverNextOccurrenceDate: due,
+                recurrenceRule: RecurrenceRule(
+                  frequency: 'monthly',
+                  anchorDate: due,
+                  isReminder: true,
+                ),
+              ),
+            )),
+        recurringOccurrenceHistoryProvider.overrideWith(() => _History(
+              Future.value(RecurringOccurrenceHistoryState(
+                items: [
+                  RecurringOccurrenceSummary.fromJson({
+                    'id': 'occurrence-1',
+                    'recurring_id': 'series-1',
+                    'scheduled_occurrence_date': formatDateOnlyYmd(due),
+                    'status': 'pending',
+                  })
+                ],
+                hasMore: false,
+                nextCursor: null,
+              )),
+              RecurringOccurrenceHistoryQuery(
+                userId: 'user-1',
+                recurringId: 'series-1',
+                beforeScheduledDate: DateTime(due.year, due.month, due.day + 1),
+                pageSize: 1,
+              ),
+            )),
+        recurringOccurrenceMaterializedProvider
+            .overrideWith((ref, query) async => false),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+            builder: (context) => Scaffold(
+                  body: FilledButton(
+                    onPressed: () => showConfirmRecurringOccurrenceSheetById(
+                      context: context,
+                      userId: 'user-1',
+                      recurringId: 'series-1',
+                      scheduledOccurrenceDate: due,
+                    ),
+                    child: const Text('Open'),
+                  ),
+                )),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    final row = tester
+        .widgetList<MonekoDisclosureRow>(find.byType(MonekoDisclosureRow))
+        .first;
+    expect(
+      row.value,
+      formatLocalizedDate(
+          tester.element(find.byType(MonekoDisclosureRow).first), today),
+    );
+    row.onTap!();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<DatePickerDialog>(find.byType(DatePickerDialog)).lastDate,
+      today,
+    );
   });
 }

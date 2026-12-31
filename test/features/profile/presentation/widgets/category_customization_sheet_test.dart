@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
 import 'package:moneko/features/auth/auth.dart';
+import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/state/analytics_notifier.dart';
 import 'package:moneko/features/home/presentation/state/analytics_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
@@ -103,6 +105,7 @@ void main() {
     List<LocalRememberedDescription> remembered = const [],
     String? space,
     Future<FunctionResponse> Function()? listResponse,
+    Locale? locale,
   }) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
@@ -155,10 +158,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(
+        child: MaterialApp(
+          locale: locale,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: CategoryCustomizationSheet()),
+          home: const Scaffold(body: CategoryCustomizationSheet()),
         ),
       ),
     );
@@ -270,6 +274,48 @@ void main() {
     expect(find.text('Groceries'), findsWidgets);
     expect(find.text('All Spaces'), findsNothing);
     expect(find.textContaining('Moneko saves it under'), findsNothing);
+  });
+
+  testWidgets('a new rule chooses its category by the name the user sees', (
+    tester,
+  ) async {
+    final (database, _, _) = await pumpSheet(
+      tester,
+      cached: const [],
+      locale: const Locale('ja'),
+      config: const UserCategoryConfig(
+        visibleExpenseCategories: <String>['groceries', 'restaurants'],
+        visibleIncomeCategories: <String>['income'],
+        // A hidden category can still be the one that is replaced.
+        hiddenExpenseCategories: <String>{'pharmacy'},
+        hiddenIncomeCategories: <String>{},
+        customCategories: <UserCustomCategory>[],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final japanese = lookupAppLocalizations(const Locale('ja'));
+
+    await tester.tap(find.text(japanese.addMapping));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(TextField),
+      ),
+      findsNothing,
+    );
+    await tester.tap(find.text(japanese.categoryRuleFrom));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(localizedCategoryName(japanese, 'pharmacy')).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(japanese.save));
+    await tester.pumpAndSettle();
+
+    final queued = (await database.getOutboxMutations()).single;
+    expect(jsonDecode(queued.payloadJson), containsPair('fromCategory', 'pharmacy'));
+    expect(jsonDecode(queued.payloadJson), containsPair('toCategory', 'groceries'));
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('a rule held from an older app version is not shown', (

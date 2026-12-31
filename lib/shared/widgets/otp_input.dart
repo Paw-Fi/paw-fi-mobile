@@ -1,6 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+final _anyDigit = RegExp(r'\p{Nd}', unicode: true);
+
+/// A code with the digits 0-9, whatever script it was typed in.
+String toAsciiDigits(String value) =>
+    value.replaceAllMapped(_anyDigit, (match) {
+      // Every script has its ten digits in a row, 0 first.
+      final digit = match[0]!.runes.single;
+      var zero = digit;
+      while (_anyDigit.hasMatch(String.fromCharCode(zero - 1))) {
+        zero -= 1;
+      }
+      return '${(digit - zero) % 10}';
+    });
+
+/// Keyboards may write the digits of their own script.
+class _AsciiDigitsFormatter extends TextInputFormatter {
+  const _AsciiDigitsFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = toAsciiDigits(newValue.text);
+    return text == newValue.text
+        ? newValue
+        : TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+  }
+}
+
 class OtpInput extends StatefulWidget {
   final int length;
   final ValueChanged<String> onChanged;
@@ -93,6 +126,7 @@ class _OtpInputState extends State<OtpInput> with WidgetsBindingObserver {
             focusNode: _focusNode,
             keyboardType: TextInputType.number,
             inputFormatters: [
+              const _AsciiDigitsFormatter(),
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(widget.length),
             ],

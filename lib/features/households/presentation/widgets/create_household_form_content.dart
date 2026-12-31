@@ -155,9 +155,6 @@ class CreateHouseholdFormContent extends ConsumerWidget {
           if (text.isEmpty) {
             return context.l10n.pleaseEnterHouseholdName;
           }
-          if (text.length < HouseholdConstants.minNameLength) {
-            return context.l10n.nameMinLength(HouseholdConstants.minNameLength);
-          }
           if (text.length > HouseholdConstants.maxNameLength) {
             return context.l10n.nameMaxLength(HouseholdConstants.maxNameLength);
           }

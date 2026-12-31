@@ -1,8 +1,5 @@
 /// Constants for household feature
 class HouseholdConstants {
-  /// Minimum household name length
-  static const int minNameLength = 2;
-
   /// Maximum household name length
   static const int maxNameLength = 50;
 

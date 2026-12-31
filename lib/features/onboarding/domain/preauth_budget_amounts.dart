@@ -16,15 +16,6 @@ class PreauthBudgetRange {
   final double rounding;
 }
 
-final manualPreauthBudgetInputPattern = RegExp(
-  r'^(?:'
-  r'[0-9]+'
-  r'|[0-9]+[.,][0-9]{1,2}'
-  r'|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?'
-  r'|[0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{1,2})?'
-  r')$',
-);
-
 PreauthBudgetRange preauthBudgetRangeForCurrency(String currencyCode) {
   final normalized = currencyCode.trim().toUpperCase();
   final baseline = _currencyBaselines[normalized] ?? _unknownCurrencyBaseline;
@@ -53,20 +44,14 @@ double roundBudgetForCurrency(double amount, String currencyCode) {
   return rounded.clamp(range.min, range.max).toDouble();
 }
 
-double? parseManualPreauthBudgetAmount(String input) {
-  final normalized = input.trim();
-  if (!manualPreauthBudgetInputPattern.hasMatch(normalized)) return null;
-
-  final usesDotGroupingOnly = RegExp(
-    r'^[0-9]{1,3}(?:\.[0-9]{3})+$',
-  ).hasMatch(normalized);
-  final cents = tryParseMoneyToCents(
-    usesDotGroupingOnly ? normalized.replaceAll('.', '') : normalized,
-  );
-  if (cents == null || cents <= 0) return null;
-
-  final amount = centsToAmount(cents);
-  return amount.isFinite ? amount : null;
+/// A monthly budget typed on the system keyboard, or null when it is none. It
+/// has no third decimal, so "1.500" is fifteen hundred in every language.
+double? parseManualPreauthBudgetAmount(String input, {String locale = 'en'}) {
+  final cents =
+      readTypedCents(input, locale) ??
+      readTypedCents(input, 'en') ??
+      readTypedCents(input, 'de');
+  return cents == null || cents <= 0 ? null : centsToAmount(cents);
 }
 
 /// How a typed amount is stored as an answer: 1500, not 1500.0.

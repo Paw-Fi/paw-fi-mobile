@@ -168,121 +168,153 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         return;
       }
 
-      state = state.copyWith(
-        isParsing: true,
-        parsingStatusMessage: _l10n.importPreparingFile,
+      await _readFile(
+        name: file.name,
+        extension: file.extension?.toLowerCase(),
+        length: file.length,
+        readAsBytes: file.readAsBytes,
+        mayUseAi: mayUseAi,
       );
+    } catch (e) {
+      _showReadError(e);
+    }
+  }
 
-      final extension = file.extension?.toLowerCase();
-      final fileSize = extension == 'pdf' ? await file.length() : null;
-      if (!mounted) return;
-      if (fileSize != null && fileSize > _maxPdfImportBytes) {
+  /// Reads a spreadsheet somebody picked elsewhere.
+  Future<void> openSpreadsheet(ImportSpreadsheet file) async {
+    if (state.isParsing || state.isImporting) return;
+    try {
+      await _readFile(
+        name: file.name,
+        extension: file.extension,
+        length: () async => file.bytes.length,
+        readAsBytes: () async => file.bytes,
+        mayUseAi: () async => false,
+      );
+    } catch (e) {
+      _showReadError(e);
+    }
+  }
+
+  void _showReadError(Object error) {
+    if (!mounted) return;
+    state = state.copyWith(
+      isParsing: false,
+      clearParsingStatusMessage: true,
+      errorMessage: _toImportErrorMessage(error),
+    );
+  }
+
+  Future<void> _readFile({
+    required String name,
+    required String? extension,
+    required Future<int?> Function() length,
+    required Future<Uint8List> Function() readAsBytes,
+    required Future<bool> Function() mayUseAi,
+  }) async {
+    state = state.copyWith(
+      isParsing: true,
+      parsingStatusMessage: _l10n.importPreparingFile,
+    );
+
+    final fileSize = extension == 'pdf' ? await length() : null;
+    if (!mounted) return;
+    if (fileSize != null && fileSize > _maxPdfImportBytes) {
+      throw _ImportBackendException(_l10n.importPdfTooLarge);
+    }
+    final bytes = await readAsBytes();
+    if (!mounted) return;
+    ImportTable table;
+    List<ImportSheetResult> availableSheets = const [];
+    int selectedSheetIndex = -1;
+
+    if (extension == 'pdf') {
+      if (bytes.length > _maxPdfImportBytes) {
         throw _ImportBackendException(_l10n.importPdfTooLarge);
       }
-      final bytes = await file.readAsBytes();
+      final isAllowed = await mayUseAi();
       if (!mounted) return;
-      ImportTable table;
-      List<ImportSheetResult> availableSheets = const [];
-      int selectedSheetIndex = -1;
-
-      if (extension == 'pdf') {
-        if (bytes.length > _maxPdfImportBytes) {
-          throw _ImportBackendException(_l10n.importPdfTooLarge);
-        }
-        final isAllowed = await mayUseAi();
-        if (!mounted) return;
-        if (!isAllowed) {
-          state = state.copyWith(
-            isParsing: false,
-            clearParsingStatusMessage: true,
-          );
-          return;
-        }
-        table = await _analyzePdfToImportTable(
-          bytes: bytes,
-          filename: file.name,
+      if (!isAllowed) {
+        state = state.copyWith(
+          isParsing: false,
+          clearParsingStatusMessage: true,
         );
-      } else if (extension == 'xlsx' || extension == 'xls') {
-        // Parse all sheets; let the user pick if there are multiple.
-        availableSheets = await compute(
-          _parseExcelSheetsSync,
-          bytes,
-        );
-        if (availableSheets.isEmpty) {
-          state = state.copyWith(
-            isParsing: false,
-            clearParsingStatusMessage: true,
-            errorMessage: _l10n.importExcelEmpty,
-          );
-          return;
-        }
-        // Default: sheet with the most rows.
-        availableSheets.sort(
-          (a, b) => b.table.rows.length.compareTo(a.table.rows.length),
-        );
-        selectedSheetIndex = 0;
-        table = availableSheets[selectedSheetIndex].table;
-      } else {
-        table = await parseLocalImportTable(
-          LocalImportParseRequest(bytes: bytes, extension: extension),
-        );
+        return;
       }
-
-      final sampleRows =
-          table.rows.length > 10 ? table.rows.sublist(0, 10) : table.rows;
-      final mappingResult = autoMapFieldsWithConfidence(
-        table.headers,
-        sampleRows: sampleRows,
+      table = await _analyzePdfToImportTable(
+        bytes: bytes,
+        filename: name,
       );
-      final rows = _parseRows(table, mappingResult.mapping,
-          answers: noImportAnswers, deletedRowIndices: const {});
-      // The preview opens once the rows are compared against the Space's
-      // rows for the file's dates.
-      final range = _comparisonRangeNeeded(rows, state.targetHouseholdId);
-      if (range != null) await _loadComparisonRows(range);
-      if (!mounted) return;
-      final parsedRows = _markRows(
-        rows,
-        householdId: state.targetHouseholdId,
-        targetAccountId: state.targetAccountId,
+    } else if (extension == 'xlsx' || extension == 'xls') {
+      // Parse all sheets; let the user pick if there are multiple.
+      availableSheets = await compute(
+        _parseExcelSheetsSync,
+        bytes,
       );
-
-      // High confidence AND most sample rows parsed → skip mapping step.
-      // Without the sampleValidRate check, confident header matches on
-      // bad data would skip mapping and show garbage in the preview.
-      final sampleValid = mappingResult.sampleValidRate ?? 0.0;
-      final autoSkip = mappingResult.confidence == MappingConfidence.high &&
-          sampleValid >= 0.7;
-      final nextStep = autoSkip ? ImportStep.preview : ImportStep.mapColumns;
-      if (!mounted) return;
-
-      // A new file: no duplicate in it has been shown yet.
-      _keptDuplicateRows = null;
-      _publish(state.copyWith(
-        isParsing: false,
-        clearParsingStatusMessage: true,
-        fileName: file.name,
-        table: table,
-        mapping: mappingResult.mapping,
-        mappingResult: mappingResult,
-        parsedRows: parsedRows,
-        step: nextStep,
-        didAutoSkipMapping: autoSkip,
-        availableSheets: availableSheets,
-        selectedSheetIndex: selectedSheetIndex,
-        recurringSeries: const [],
-        answers: noImportAnswers,
-        clearDeletedRowIndices: true,
-        clearNonRecurringRowIndices: true,
-      ));
-    } catch (e) {
-      if (!mounted) return;
-      state = state.copyWith(
-        isParsing: false,
-        clearParsingStatusMessage: true,
-        errorMessage: _toImportErrorMessage(e),
+      if (availableSheets.isEmpty) {
+        state = state.copyWith(
+          isParsing: false,
+          clearParsingStatusMessage: true,
+          errorMessage: _l10n.importExcelEmpty,
+        );
+        return;
+      }
+      // Default: sheet with the most rows.
+      availableSheets.sort(
+        (a, b) => b.table.rows.length.compareTo(a.table.rows.length),
+      );
+      selectedSheetIndex = 0;
+      table = availableSheets[selectedSheetIndex].table;
+    } else {
+      table = await parseLocalImportTable(
+        LocalImportParseRequest(bytes: bytes, extension: extension),
       );
     }
+
+    final mappingResult = autoMapFieldsWithConfidence(
+      table.headers,
+      sampleRows: table.rows,
+    );
+    final rows = _parseRows(table, mappingResult.mapping,
+        answers: noImportAnswers, deletedRowIndices: const {});
+    // The preview opens once the rows are compared against the Space's
+    // rows for the file's dates.
+    final range = _comparisonRangeNeeded(rows, state.targetHouseholdId);
+    if (range != null) await _loadComparisonRows(range);
+    if (!mounted) return;
+    final parsedRows = _markRows(
+      rows,
+      householdId: state.targetHouseholdId,
+      targetAccountId: state.targetAccountId,
+    );
+
+    // A column found by its values alone is shown before it is used, and so are
+    // the sheets when more than one holds payments.
+    final autoSkip = mappingResult.isReady &&
+        !mappingResult.hasSuggestedColumns &&
+        countReadableImportSheets(availableSheets) <= 1;
+    final nextStep = autoSkip ? ImportStep.preview : ImportStep.mapColumns;
+    if (!mounted) return;
+
+    // A new file: no duplicate in it has been shown yet.
+    _keptDuplicateRows = null;
+    _publish(state.copyWith(
+      isParsing: false,
+      clearParsingStatusMessage: true,
+      fileName: name,
+      table: table,
+      mapping: mappingResult.mapping,
+      mappingResult: mappingResult,
+      parsedRows: parsedRows,
+      step: nextStep,
+      didAutoSkipMapping: autoSkip,
+      availableSheets: availableSheets,
+      selectedSheetIndex: selectedSheetIndex,
+      recurringSeries: const [],
+      answers: noImportAnswers,
+      clearDeletedRowIndices: true,
+      clearNonRecurringRowIndices: true,
+    ));
   }
 
   String _toImportErrorMessage(Object error) {
@@ -599,6 +631,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         formatHint: table.formatHint,
         numericCells: table.numericCells,
         isAnalyzed: table.isAnalyzed,
+        hasHeader: table.hasHeader,
       );
     }
     final newMapping = current.copyWithField(field, columnIndex);
@@ -611,12 +644,23 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
         recurringSeries: const []));
   }
 
-  void toggleSplitDebitCredit(bool value) {
+  void toggleSplitDebitCredit(bool value) =>
+      _updateSplit((mapping) => mapping.copyWithSplitDebitCredit(value));
+
+  /// The user's answer for two amount columns whose direction the file does not
+  /// show.
+  void setSplitColumns({required int debit, required int credit}) =>
+      _updateSplit(
+        (mapping) =>
+            mapping.copyWithSplitColumns(debit: debit, credit: credit),
+      );
+
+  void _updateSplit(ImportMapping Function(ImportMapping mapping) update) {
     final current = state.mapping;
     final table = state.table;
     if (current == null || table == null) return;
 
-    final newMapping = current.copyWithSplitDebitCredit(value);
+    final newMapping = update(current);
     final parsedRows =
         _parseAndDedupe(table, newMapping, answers: state.answers);
     _publish(state.copyWith(
@@ -631,11 +675,9 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
     if (sheetIndex < 0 || sheetIndex >= sheets.length) return;
 
     final table = sheets[sheetIndex].table;
-    final sampleRows =
-        table.rows.length > 10 ? table.rows.sublist(0, 10) : table.rows;
     final mappingResult = autoMapFieldsWithConfidence(
       table.headers,
-      sampleRows: sampleRows,
+      sampleRows: table.rows,
     );
     final parsedRows = _parseAndDedupe(
       table,
@@ -869,6 +911,7 @@ class ImportWizardNotifier extends StateNotifier<ImportWizardState> {
             formatHint: table.formatHint,
             numericCells: table.numericCells,
             isAnalyzed: table.isAnalyzed,
+            hasHeader: table.hasHeader,
             merchantAutoResolutionBlockedRowIndices: Set<int>.unmodifiable(
               table.merchantAutoResolutionBlockedRowIndices
                   .where((index) => index != updated.index),

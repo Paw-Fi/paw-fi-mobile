@@ -20,8 +20,8 @@ ImportMapping autoMapFields(List<String> headers) {
 /// confidence scores and an overall confidence level.
 ///
 /// [headers] — the column headers from the parsed table.
-/// [sampleRows] — optional sample data rows (first 5–10) used to validate
-///   mappings by checking if values look like dates, amounts, currencies, etc.
+/// [sampleRows] — optional data rows, of which the first ones validate the
+///   mapping by checking if values look like dates, amounts, currencies, etc.
 MappingResult autoMapFieldsWithConfidence(
   List<String> headers, {
   List<List<String>> sampleRows = const [],
@@ -34,16 +34,18 @@ MappingResult autoMapFieldsWithConfidence(
 
   // ── Score each field against every column ─────────────────────────────
 
-  for (final entry in _synonyms.entries) {
-    final field = entry.key;
-    final candidates = _synonymsForField(field);
-    final best = _scoreBestColumn(
-      field,
-      candidates,
-      normalized,
-      sampleRows,
+  for (final field in _synonyms.keys) {
+    fieldScores[field] = _scoreBestColumn(field, normalized, sampleRows);
+  }
+
+  // A long text alone is told apart below (_findTextColumns).
+  if (fieldScores[ImportField.description]!.confidence ==
+      FieldConfidence.valueBased) {
+    fieldScores[ImportField.description] = const FieldMappingScore(
+      columnIndex: null,
+      confidence: FieldConfidence.none,
+      score: 0.0,
     );
-    fieldScores[field] = best;
   }
 
   // Numbers alone do not make a debit or credit column beside a column named
@@ -107,8 +109,60 @@ MappingResult autoMapFieldsWithConfidence(
 
   // ── Detect split debit/credit mode ────────────────────────────────────
 
-  final hasSplit = mapping.containsKey(ImportField.debit) &&
-      mapping.containsKey(ImportField.credit);
+  final isSplitNamed = [ImportField.debit, ImportField.credit].every(
+    (field) =>
+        mapping.containsKey(field) &&
+        fieldScores[field]!.confidence != FieldConfidence.valueBased,
+  );
+  final split = isSplitNamed
+      ? null
+      : _findAmountSplit(headers, sampleRows, mapping[ImportField.date]);
+  if (split != null) {
+    final (first, second) = split.columns;
+    mapping
+      ..remove(ImportField.amount)
+      ..remove(ImportField.debit)
+      ..remove(ImportField.credit)
+      ..removeWhere(
+        (field, column) =>
+            field == ImportField.balance &&
+            (column == first || column == second),
+      );
+    if (split.isCertain) {
+      mapping[ImportField.debit] = first;
+      mapping[ImportField.credit] = second;
+    }
+  }
+  final unsureSplit =
+      split != null && !split.isCertain ? split.columns : null;
+  final hasSplit = unsureSplit != null ||
+      (mapping.containsKey(ImportField.debit) &&
+          mapping.containsKey(ImportField.credit));
+
+  // ── Suggest the columns of the merchant and the description ───────────
+
+  final (used1, used2) = unsureSplit ?? (-1, -1);
+  final texts = _findTextColumns(normalized, sampleRows)
+    ..removeWhere(
+      (text) =>
+          text.column == used1 ||
+          text.column == used2 ||
+          mapping.containsValue(text.column),
+    );
+  var hasSuggestedColumns = false;
+  // The longer text says what a payment was for.
+  if (texts.isNotEmpty && !mapping.containsKey(ImportField.description)) {
+    final longest = texts.reduce(
+      (left, right) => right.length > left.length ? right : left,
+    );
+    mapping[ImportField.description] = longest.column;
+    texts.remove(longest);
+    hasSuggestedColumns = true;
+  }
+  if (texts.isNotEmpty && !mapping.containsKey(ImportField.merchant)) {
+    mapping[ImportField.merchant] = texts.first.column;
+    hasSuggestedColumns = true;
+  }
 
   if (hasSplit) {
     mapping.remove(ImportField.amount);
@@ -147,10 +201,141 @@ MappingResult autoMapFieldsWithConfidence(
       fieldToColumnIndex: mapping,
       hasSplitDebitCredit: hasSplit,
       confidence: confidence,
+      unsureSplit: unsureSplit,
     ),
     confidence: confidence,
     sampleValidRate: sampleValidRate,
+    hasSuggestedColumns: hasSuggestedColumns,
   );
+}
+
+/// The rows that tell what a column holds.
+const _sampleSize = 50;
+
+final _letter = RegExp(r'\p{L}', unicode: true);
+final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+String _cellOf(List<String> row, int column) =>
+    column < row.length ? row[column].trim() : '';
+
+/// The two columns of numbers of which each payment fills exactly one: the
+/// money out and the money in, in any language. (out, in) when a known name or
+/// the signs tell them apart, else the user is asked. A column named as the
+/// whole amount holds both already, and two currencies are no two directions.
+/// Mirrors Desktop (import-api.ts findAmountSplit).
+({(int, int) columns, bool isCertain})? _findAmountSplit(
+  List<String> headers,
+  List<List<String>> rows,
+  int? date,
+) {
+  final names = headers.map(normalizeImportHeaderToken).toList();
+  double named(ImportField field, int column) =>
+      _nameScore(field, names[column]);
+  final amountNames = [
+    for (final name in names) _nameScore(ImportField.amount, name),
+  ];
+  if (amountNames.contains(1.0)) return null;
+  final isAmountNamed = amountNames.any((score) => score > 0);
+  // A total or an opening balance is no payment and mostly has no date.
+  final payments = rows
+      .take(_sampleSize)
+      .where((row) => date == null || _looksLikeDate(_cellOf(row, date)))
+      .toList();
+  int signOf(List<String> row, int column) =>
+      (parseAmountCents(_cellOf(row, column)) ?? 0).sign;
+  const others = [
+    ImportField.date,
+    ImportField.balance,
+    ImportField.category,
+    ImportField.description,
+    ImportField.merchant,
+    ImportField.currency,
+    ImportField.reference,
+  ];
+  final columns = [
+    for (var column = 0; column < names.length; column++)
+      if (column != date &&
+          (named(ImportField.debit, column) > 0 ||
+              named(ImportField.credit, column) > 0 ||
+              (others.every((field) => named(field, column) == 0) &&
+                  (!isAmountNamed || amountNames[column] > 0))) &&
+          payments.any((row) => signOf(row, column) != 0) &&
+          payments.every((row) {
+            final value = _cellOf(row, column);
+            return !_letterOrDigit.hasMatch(value) || _looksLikeAmount(value);
+          }))
+        column,
+  ];
+  final pairs = [
+    for (final (at, first) in columns.indexed)
+      for (final second in columns.skip(at + 1))
+        if (payments.every(
+              (row) => signOf(row, first) == 0 || signOf(row, second) == 0,
+            ) &&
+            payments
+                    .where(
+                      (row) =>
+                          signOf(row, first) != 0 || signOf(row, second) != 0,
+                    )
+                    .length >=
+                payments.length * 0.8)
+          (first, second),
+  ];
+  if (pairs.length != 1) return null;
+  final (first, second) = pairs.single;
+  final currency = extractCanonicalCurrencyCode(headers[first]);
+  final otherCurrency = extractCanonicalCurrencyCode(headers[second]);
+  if (currency != null && otherCurrency != null && currency != otherCurrency) {
+    return null;
+  }
+  // How much speaks for money out: a name, or a minus on every amount.
+  double outScore(int column) {
+    final name = named(ImportField.debit, column) -
+        named(ImportField.credit, column);
+    if (name != 0) return name;
+    return payments.every((row) => signOf(row, column) <= 0) ? 1 : 0;
+  }
+
+  final (firstScore, secondScore) = (outScore(first), outScore(second));
+  return (
+    columns: firstScore < secondScore ? (second, first) : (first, second),
+    isCertain: firstScore != secondScore,
+  );
+}
+
+/// Columns without a known name that hold many different texts, as payees and
+/// purposes do and a status or the own account does not, with the average
+/// length of their texts. Mirrors Desktop (import-api.ts findTextColumns).
+List<({int column, double length})> _findTextColumns(
+  List<String> names,
+  List<List<String>> rows,
+) {
+  bool isText(String value) =>
+      _letter.hasMatch(value) &&
+      readableImportReference(value) != null &&
+      parseDateValue(value) == null &&
+      !_looksLikeAmount(value) &&
+      !_looksLikeCurrency(value) &&
+      !_looksLikeType(value);
+  final columns = <({int column, double length})>[];
+  for (final (column, name) in names.indexed) {
+    if (_synonyms.keys.any((field) => _nameScore(field, name) > 0)) continue;
+    final values = [
+      for (final row in rows.take(_sampleSize))
+        if (_cellOf(row, column) case final value when value.isNotEmpty) value,
+    ];
+    final texts = values.where(isText).toList();
+    final different = texts.toSet().length;
+    if (texts.length * 2 > values.length &&
+        different > 1 &&
+        different * 4 > values.length) {
+      columns.add((
+        column: column,
+        length: texts.join().length / texts.length,
+      ));
+    }
+  }
+  return columns;
 }
 
 // ---------------------------------------------------------------------------
@@ -346,6 +531,17 @@ Map<ImportField, List<String>> _buildLocalizedSynonyms() {
   });
 }
 
+final Map<ImportField, List<String>> _allSynonyms = {
+  for (final field in ImportField.values) field: _synonymsForField(field),
+};
+
+/// How well a column's [name] fits [field]: as a whole or as a part of it.
+double _nameScore(ImportField field, String name) {
+  final words = _allSynonyms[field]!;
+  if (words.contains(name)) return 1.0;
+  return words.any((word) => _headerContainsSynonym(name, word)) ? 0.7 : 0.0;
+}
+
 List<String> _synonymsForField(ImportField field) {
   final combined = <String>{
     for (final synonym in _synonyms[field] ?? const <String>[])
@@ -369,7 +565,6 @@ class _ColumnClaim {
 /// Finds the best column for a given field, returning a [FieldMappingScore].
 FieldMappingScore _scoreBestColumn(
   ImportField field,
-  List<String> synonyms,
   List<String> normalizedHeaders,
   List<List<String>> sampleRows,
 ) {
@@ -378,29 +573,13 @@ FieldMappingScore _scoreBestColumn(
   FieldConfidence bestConfidence = FieldConfidence.none;
 
   for (var i = 0; i < normalizedHeaders.length; i++) {
-    final h = normalizedHeaders[i];
-    double score = 0.0;
-    FieldConfidence confidence = FieldConfidence.none;
-
-    // ── Header exact match ───────────────────────────────────────────
-    if (synonyms.contains(h)) {
-      score = 1.0;
-      confidence = FieldConfidence.exact;
-    }
-    // ── Header substring match ───────────────────────────────────────
-    else {
-      String? matched;
-      for (final synonym in synonyms) {
-        if (_headerContainsSynonym(h, synonym)) {
-          matched = synonym;
-          break;
-        }
-      }
-      if (matched != null) {
-        score = 0.7;
-        confidence = FieldConfidence.partial;
-      }
-    }
+    // ── Header match: exact or substring ─────────────────────────────
+    double score = _nameScore(field, normalizedHeaders[i]);
+    FieldConfidence confidence = switch (score) {
+      1.0 => FieldConfidence.exact,
+      > 0.0 => FieldConfidence.partial,
+      _ => FieldConfidence.none,
+    };
 
     // ── Value-based boost ────────────────────────────────────────────
     // Only apply if we have sample rows and no strong header match yet,

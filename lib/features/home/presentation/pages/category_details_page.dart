@@ -1064,7 +1064,9 @@ class _CategoryDetailsPageState extends ConsumerState<CategoryDetailsPage> {
     ColorScheme colorScheme, {
     Key? key,
   }) {
-    final now = DateTime.now();
+    final now = effectiveNow(
+      preferredTimezone: ref.read(appPreferredTimezoneProvider),
+    );
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = calendarDay(today, -1);
     final date = DateTime(group.date.year, group.date.month, group.date.day);

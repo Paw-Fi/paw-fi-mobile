@@ -440,6 +440,15 @@ class PocketSaveReview {
     return null;
   }
 
+  /// The end of a held series, which it cannot start after. Null when it has
+  /// none, or a number of times from which the server works out its end.
+  static DateTime? lastStartDate(Map<String, dynamic> requestBody) {
+    final rule = _mapValue(requestBody['recurrence_rule']);
+    return rule == null || rule['occurrence_count'] != null
+        ? null
+        : DateTime.tryParse(rule['end_date']?.toString() ?? '');
+  }
+
   /// Queues the corrected draft again with the same save key (the rejected
   /// attempt stored nothing). [pocket] null saves it without a Pocket:
   /// automatic tracking, as if none had been chosen.
@@ -483,6 +492,9 @@ class PocketSaveReview {
       return requeued;
     }
     final day = DateTime(date.year, date.month, date.day);
+    if (lastStartDate(body)?.isBefore(day) == true) {
+      throw ArgumentError.value(date, 'date', 'After the end of the series');
+    }
     final previous = DateTime.tryParse(body['date']?.toString() ?? '');
     final shift = previous == null
         ? Duration.zero
@@ -1249,6 +1261,13 @@ Future<void> _dispatchMobileMutation(
           )) {
         requestBody?.remove('openingBalanceCents');
       }
+      // Older builds took the rate from a reply, as a number cut to fewer
+      // decimals: the server would see somebody else's change. Both amounts it
+      // follows from still are compared.
+      if (requestBody?['baseline'] case final Map baseline
+          when baseline['exchange_rate'] is num) {
+        requestBody!['baseline'] = {...baseline}..remove('exchange_rate');
+      }
       final responseBody = await _invokeMutationFunction(
         functionName,
         _withWalletMutationId(
@@ -1345,7 +1364,7 @@ Future<void> _dispatchMobileMutation(
       });
       return;
     case 'save_shared_budget':
-      await _saveSharedBudget(payload);
+      await _refusedOnlyWithSession(() => _saveSharedBudget(payload));
       return;
     case 'save_category_remap' ||
         'delete_category_remap' ||
@@ -2379,6 +2398,24 @@ Future<void> _handleCancelledMobileMutation(
       feature: 'pockets',
       originalError: diagnosticError,
       ownerId: userId,
+      stackTrace: stackTrace,
+      diagnostics: {
+        'operation': mutation.operation,
+        'entityType': mutation.entityType,
+      },
+    );
+    return;
+  }
+  if (mutation.entityType == 'shared_budget') {
+    final payload = _decodePayload(mutation.payloadJson);
+    if (payload['userId'] != ref.read(authProvider).uid) return;
+    ref.invalidate(householdBudgetsProvider);
+    ref.read(appMutationErrorProvider.notifier).state = AppMutationErrorEvent(
+      id: mutation.clientMutationId,
+      feature: sharedBudgetErrorFeature,
+      code: error is NonRetryableLocalMutationException ? error.message : null,
+      originalError: diagnosticError,
+      ownerId: payload['userId'] as String?,
       stackTrace: stackTrace,
       diagnostics: {
         'operation': mutation.operation,
@@ -3633,6 +3670,8 @@ Future<void> _assignPocketCategory(Map<String, dynamic> payload) async {
   }, onConflict: 'envelope_id,category');
 }
 
+/// Creates a shared budget. Builds that could create one queued it; it never
+/// replaces another budget of that currency and period.
 Future<void> _saveSharedBudget(Map<String, dynamic> payload) async {
   final householdId = payload['householdId']?.toString();
   final name = payload['name']?.toString();
@@ -3669,7 +3708,7 @@ Future<void> _saveSharedBudget(Map<String, dynamic> payload) async {
     budgetType: budgetType,
     userId: currentUserId,
   );
-  final existingQuery = supabase.from('shared_budgets').select('id');
+  final existingQuery = supabase.from('shared_budgets').select();
   var scopedQuery = existingQuery;
   for (final entry in scopeFilters.entries) {
     scopedQuery = scopedQuery.eq(entry.key, entry.value);
@@ -3680,7 +3719,7 @@ Future<void> _saveSharedBudget(Map<String, dynamic> payload) async {
       .eq('is_active', true)
       .maybeSingle();
 
-  final updates = <String, dynamic>{
+  final values = <String, dynamic>{
     'name': name,
     'amount_cents': amountCents,
     'warn_threshold': (payload['warnThreshold'] as num?)?.toDouble() ?? 0.8,
@@ -3688,25 +3727,36 @@ Future<void> _saveSharedBudget(Map<String, dynamic> payload) async {
     'count_split_portion_only': payload['countSplitPortionOnly'] == true,
   };
 
-  if (existing != null && existing['id'] != null) {
-    var updateQuery = supabase
-        .from('shared_budgets')
-        .update(updates)
-        .eq('id', existing['id'] as String);
-    for (final entry in scopeFilters.entries) {
-      updateQuery = updateQuery.eq(entry.key, entry.value);
-    }
-    await updateQuery;
-    return;
+  if (existing != null) {
+    // This very budget: an earlier attempt saved it, but its reply was lost.
+    // The database rounds thresholds to two decimals.
+    final isSaved = values.entries.every((entry) {
+      final stored = existing[entry.key];
+      final value = entry.value;
+      return stored is num && value is num
+          ? (stored - value).abs() < 0.006
+          : stored == value;
+    });
+    if (isSaved) return;
+    throw const NonRetryableLocalMutationException(sharedBudgetExistsCode);
   }
 
-  await supabase.from('shared_budgets').insert({
-    'household_id': householdId,
-    'period': period,
-    'currency': currency,
-    'budget_type': budgetType,
-    if (budgetType == 'personal') 'user_id': currentUserId,
-    'is_active': true,
-    ...updates,
-  });
+  try {
+    await supabase.from('shared_budgets').insert({
+      'household_id': householdId,
+      'period': period,
+      'currency': currency,
+      'budget_type': budgetType,
+      if (budgetType == 'personal') 'user_id': currentUserId,
+      'is_active': true,
+      ...values,
+    });
+  } on PostgrestException catch (error, stackTrace) {
+    if (error.code != sharedBudgetNotPermittedCode) rethrow;
+    throw NonRetryableLocalMutationException(
+      sharedBudgetNotPermittedCode,
+      originalError: error,
+      originalStackTrace: stackTrace,
+    );
+  }
 }

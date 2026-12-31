@@ -2,6 +2,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
+import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
@@ -642,11 +643,12 @@ AsyncValue<HouseholdSummary?> _buildHouseholdDerivedSummary(
   final rangeStart = _normalizeDate(DateTime.parse(params.startDate));
   final rangeEnd = _normalizeDate(DateTime.parse(params.endDate));
   final today = ref.watch(homeTodayProvider);
+  final countedUntil = homeEndUntilToday(rangeEnd, today);
   final summaryCacheKey = _HouseholdDerivedSummaryCacheKey(
     userId: currentUserId,
     params: params,
     includeBudgets: includeBudgets,
-    countedUntil: homeEndUntilToday(rangeEnd, today),
+    countedUntil: countedUntil,
   );
   final summaryRefreshCache = ref.read(
     _householdDerivedSummaryRefreshCacheProvider,
@@ -655,27 +657,52 @@ AsyncValue<HouseholdSummary?> _buildHouseholdDerivedSummary(
   final selectedCurrencies = ref.watch(
     homeFilterProvider.select((state) => state.normalizedSelectedCurrencies),
   );
-  final query = DashboardScopeQuery(
-    userId: currentUserId,
-    householdId: params.householdId,
-    selectedCurrency: params.currency,
-    selectedCurrencies: selectedCurrencies,
-    startDate: rangeStart,
-    endDate: rangeEnd,
-  );
-  final projectionAsync = ref.watch(
-    householdDashboardProjectionProvider(query),
-  );
+  AsyncValue<HouseholdDashboardProjection> watchProjectionFrom(
+    DateTime start,
+  ) =>
+      ref.watch(
+        householdDashboardProjectionProvider(
+          DashboardScopeQuery(
+            userId: currentUserId,
+            householdId: params.householdId,
+            selectedCurrency: params.currency,
+            selectedCurrencies: selectedCurrencies,
+            startDate: start,
+            endDate: rangeEnd,
+          ),
+        ),
+      );
+  final projectionAsync = watchProjectionFrom(rangeStart);
   final membersAsync = ref.watch(householdMembersProvider(params.householdId));
   final budgetsAsync = includeBudgets
       ? ref.watch(householdBudgetsProvider(params.householdId))
       : const AsyncValue<List<SharedBudget>>.data(<SharedBudget>[]);
+  final budgetStarts = {
+    for (final budget in budgetsAsync.valueOrNull ?? const <SharedBudget>[])
+      if (_isBudgetShown(
+        budget,
+        userId: currentUserId,
+        currency: params.currency.toUpperCase(),
+      ))
+        budget: _budgetPeriodStart(
+          budget.period,
+          countedUntil,
+          financialMonthStartDay:
+              ref.watch(homePeriodFinancialMonthStartDayProvider),
+        ),
+  };
+  // Home's own days hold every later start.
+  final earlierProjections = {
+    for (final start in budgetStarts.values.toSet())
+      if (start.isBefore(rangeStart)) start: watchProjectionFrom(start),
+  };
 
   final dependencyState = householdDashboardDependencyState(
     <AsyncValue<Object?>>[
       projectionAsync,
       membersAsync,
       budgetsAsync,
+      ...earlierProjections.values,
     ],
   );
   if (dependencyState.hasError) {
@@ -698,15 +725,7 @@ AsyncValue<HouseholdSummary?> _buildHouseholdDerivedSummary(
     return const AsyncValue.loading();
   }
 
-  final projection = projectionAsync.valueOrNull!;
-  final splits = projection.splits;
   final members = membersAsync.valueOrNull!;
-  final budgets = budgetsAsync.valueOrNull!;
-  // Only Home's cards read this summary, and they stop at today.
-  final expensesWithRecurring = homeEntriesUntilToday(
-    projection.expensesWithRecurring,
-    today,
-  );
   final shouldConvertCurrencies =
       selectedCurrencies != null && selectedCurrencies.length > 1;
   final rates = ref.watch(currencyRateTableProvider).valueOrNull ??
@@ -715,27 +734,48 @@ AsyncValue<HouseholdSummary?> _buildHouseholdDerivedSummary(
         rates: CurrencyRates.rates,
         isStale: true,
       );
-  final summaryExpenses = shouldConvertCurrencies
-      ? convertTransactionsToCurrency(
-          expensesWithRecurring,
-          targetCurrency: params.currency,
-          rates: rates,
-        )
-      : expensesWithRecurring;
-  final summarySplits = shouldConvertCurrencies
-      ? _convertSplitGroupsToCurrency(
-          splits,
-          targetCurrency: params.currency,
-          rates: rates,
-        )
-      : splits;
+  _CountedEntries countedEntries(HouseholdDashboardProjection projection) {
+    // Only Home's cards read this summary, and they stop at today.
+    final expenses = homeEntriesUntilToday(
+      projection.expensesWithRecurring,
+      today,
+    );
+    return shouldConvertCurrencies
+        ? (
+            expenses: convertTransactionsToCurrency(
+              expenses,
+              targetCurrency: params.currency,
+              rates: rates,
+            ),
+            splits: _convertSplitGroupsToCurrency(
+              projection.splits,
+              targetCurrency: params.currency,
+              rates: rates,
+            ),
+          )
+        : (expenses: expenses, splits: projection.splits);
+  }
+
+  final counted = countedEntries(projectionAsync.valueOrNull!);
+  final earlierCounted = {
+    for (final MapEntry(:key, :value) in earlierProjections.entries)
+      key: countedEntries(value.valueOrNull!),
+  };
 
   final summary = _buildHouseholdSummary(
     params: params,
-    expenses: summaryExpenses,
-    splits: summarySplits,
+    expenses: counted.expenses,
+    splits: counted.splits,
     members: members,
-    budgets: budgets,
+    budgets: _buildBudgetStatuses({
+      for (final MapEntry(key: budget, value: start) in budgetStarts.entries)
+        budget: _calculateBudgetSpent(
+          budget: budget,
+          entries: earlierCounted[start] ?? counted,
+          rangeStart: start,
+          rangeEnd: countedUntil,
+        ),
+    }),
   );
 
   summaryRefreshCache.put(summaryCacheKey, summary);
@@ -807,7 +847,7 @@ HouseholdSummary _buildHouseholdSummary({
   required List<ExpenseEntry> expenses,
   required List<ExpenseSplitGroup> splits,
   required List<HouseholdMember> members,
-  required List<SharedBudget> budgets,
+  required List<BudgetStatus> budgets,
 }) {
   final currency = params.currency.toUpperCase();
   final rangeStart = _normalizeDate(DateTime.parse(params.startDate));
@@ -870,20 +910,11 @@ HouseholdSummary _buildHouseholdSummary({
     transactionCount: transactionCount,
   );
 
-  final budgetStatuses = _buildBudgetStatuses(
-    budgets: budgets,
-    expenses: expenses,
-    splitById: splitById,
-    rangeStart: rangeStart,
-    rangeEnd: rangeEnd,
-    currency: currency,
-  );
-
   return HouseholdSummary(
     currency: currency,
     totals: totals,
     memberContributions: memberContributions,
-    budgets: budgetStatuses,
+    budgets: budgets,
   );
 }
 
@@ -949,53 +980,70 @@ List<MemberContribution> _buildMemberContributions({
   return contributions;
 }
 
-List<BudgetStatus> _buildBudgetStatuses({
-  required List<SharedBudget> budgets,
-  required List<ExpenseEntry> expenses,
-  required Map<String, ExpenseSplitGroup> splitById,
-  required DateTime rangeStart,
-  required DateTime rangeEnd,
+typedef _CountedEntries = ({
+  List<ExpenseEntry> expenses,
+  List<ExpenseSplitGroup> splits,
+});
+
+/// A personal budget is only its owner's: a copy another account left on this
+/// device is not shown.
+bool _isBudgetShown(
+  SharedBudget budget, {
+  required String userId,
   required String currency,
-}) {
-  final statuses = <BudgetStatus>[];
-  for (final budget in budgets) {
-    if (!budget.isActive) continue;
-    if (budget.currency.toUpperCase() != currency) continue;
+}) =>
+    budget.isActive &&
+    budget.currency.toUpperCase() == currency &&
+    (budget.budgetType != BudgetType.personal || budget.userId == userId);
 
-    final spentCents = _calculateBudgetSpent(
-      budget: budget,
-      expenses: expenses,
-      splitById: splitById,
-      rangeStart: rangeStart,
-      rangeEnd: rangeEnd,
-    );
+/// The first day of the budget period that [day] is in. As on Desktop, weeks
+/// start on Monday and months on the financial start day.
+DateTime _budgetPeriodStart(
+  BudgetPeriod period,
+  DateTime day, {
+  required int financialMonthStartDay,
+}) =>
+    switch (period) {
+      BudgetPeriod.daily => _normalizeDate(day),
+      BudgetPeriod.weekly =>
+        DateTime(day.year, day.month, day.day - day.weekday + 1),
+      BudgetPeriod.monthly =>
+        financialCycleStartForDate(day, startDay: financialMonthStartDay),
+      BudgetPeriod.yearly => DateTime(day.year),
+    };
 
-    final remainingCents = budget.amountCents - spentCents;
-
-    statuses.add(
-      BudgetStatus(
-        amountCents: budget.amountCents,
-        spentCents: spentCents,
-        remainingCents: remainingCents,
-        isOverBudget: spentCents > budget.amountCents,
-      ),
+/// One status per type, name and period, from each budget's spent amount: a
+/// member's own budget never adds to the shared one of the same name.
+List<BudgetStatus> _buildBudgetStatuses(Map<SharedBudget, int> spentCents) {
+  final statuses = <(BudgetType, String, BudgetPeriod), BudgetStatus>{};
+  for (final MapEntry(key: budget, value: spent) in spentCents.entries) {
+    final key = (budget.budgetType, budget.name, budget.period);
+    final amountCents = (statuses[key]?.amountCents ?? 0) + budget.amountCents;
+    final totalSpentCents = (statuses[key]?.spentCents ?? 0) + spent;
+    statuses[key] = BudgetStatus(
+      name: budget.name,
+      period: budget.period,
+      amountCents: amountCents,
+      spentCents: totalSpentCents,
+      remainingCents: amountCents - totalSpentCents,
+      isOverBudget: totalSpentCents > amountCents,
     );
   }
-  return statuses;
+  return statuses.values.toList();
 }
 
 int _calculateBudgetSpent({
   required SharedBudget budget,
-  required List<ExpenseEntry> expenses,
-  required Map<String, ExpenseSplitGroup> splitById,
+  required _CountedEntries entries,
   required DateTime rangeStart,
   required DateTime rangeEnd,
 }) {
+  final splitById = {for (final group in entries.splits) group.id: group};
   int spentCents = 0;
   final isPersonal = budget.budgetType == BudgetType.personal;
   final budgetUserId = budget.userId;
 
-  for (final e in expenses) {
+  for (final e in entries.expenses) {
     if (!_expenseMatchesCurrency(e, budget.currency.toUpperCase())) continue;
     if (!_expenseInRange(e, rangeStart, rangeEnd)) continue;
 

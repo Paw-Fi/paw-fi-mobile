@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/import/data/import_preparation.dart';
+import 'package:moneko/features/import/domain/import_models.dart';
 
 // The server skips a row as a stored duplicate per occurrence within one
 // request: identical rows in one file are all imported, and only rows stored
@@ -195,5 +196,34 @@ void main() {
       ]).map((tx) => tx['description']),
       ['ÉCOLE', 'école', 'x'],
     );
+  });
+
+  test('a merchant longer than the server takes is kept as the note', () {
+    final long = '店' * 256;
+    Map<String, dynamic> sent(String merchant, {String? description}) =>
+        prepareImportTransactions(
+          [
+            ImportParsedRow(
+              index: 0,
+              date: DateTime(2026, 12, 16),
+              amountCents: 1250,
+              type: 'expense',
+              currency: 'JPY',
+              category: null,
+              merchant: merchant,
+              description: description,
+              errors: const [],
+            ),
+          ],
+          skipDuplicates: false,
+          defaultCurrency: 'JPY',
+        ).transactions.single;
+
+    expect(sent(long), containsPair('description', long));
+    expect(sent(long).keys, isNot(contains('merchant')));
+    // The row's own note stays.
+    expect(sent(long, description: 'お茶'), containsPair('description', 'お茶'));
+    expect(sent('店'), containsPair('merchant', '店'));
+    expect(sent('店').keys, isNot(contains('description')));
   });
 }

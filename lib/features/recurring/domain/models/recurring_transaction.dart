@@ -503,7 +503,8 @@ class RecurringTransaction {
     }
 
     // If there's an end date and we're past it, return the anchor (no more occurrences)
-    if (rule.endDate != null && reference.isAfter(rule.endDate!)) {
+    if (rule.unusableInterval != null ||
+        (rule.endDate != null && reference.isAfter(rule.endDate!))) {
       return anchor;
     }
 
@@ -617,6 +618,7 @@ class RecurringTransaction {
 
   bool isActiveOn(DateTime reference) {
     if (recurrenceRule?.stoppedAt != null) return false;
+    if (recurrenceRule?.unusableInterval != null) return false;
     final endDate = recurrenceRule?.endDate;
     return endDate == null ||
         !DateTime(
@@ -839,6 +841,7 @@ class RecurrenceRule {
 
   /// Latest scheduled slot on or before [day], honoring the end date.
   DateTime? latestSlotOnOrBefore(DateTime day) {
+    if (unusableInterval != null) return null;
     final anchor = DateTime(anchorDate.year, anchorDate.month, anchorDate.day);
     var limit = DateTime(day.year, day.month, day.day);
     final end = endDate;
@@ -897,6 +900,10 @@ class RecurrenceRule {
 
   final String? dueTime;
   final int? interval; // For custom frequency (e.g., every 2 weeks)
+
+  /// A stored interval that is not a whole number (every 1.5 months), as it
+  /// is stored. Like on the server, such a series is never due.
+  final Object? unusableInterval;
   final bool? reminderEnabled;
   final int? reminderValue;
   final String? reminderUnit;
@@ -915,6 +922,7 @@ class RecurrenceRule {
     this.effectiveTerms = const [],
     this.dueTime,
     this.interval,
+    this.unusableInterval,
     this.reminderEnabled,
     this.reminderValue,
     this.reminderUnit,
@@ -936,7 +944,11 @@ class RecurrenceRule {
     // "Every 15 days" is daily with an interval of 15. It used to be a
     // frequency of its own, which a copy saved on this device can still have.
     final isSemiMonthly = json['frequency'] == 'semi_monthly';
-    final interval = json['interval'] as int?;
+    final storedInterval = json['interval'] == '' ? null : json['interval'];
+    final number = storedInterval is num
+        ? storedInterval
+        : num.tryParse('$storedInterval');
+    final interval = number != null && number % 1 == 0 ? number.toInt() : null;
     return RecurrenceRule(
       frequency: isSemiMonthly ? 'daily' : json['frequency'] as String,
       anchorDate: DateTime.parse(json['anchor_date'] as String),
@@ -952,6 +964,7 @@ class RecurrenceRule {
       effectiveTerms: List.unmodifiable(terms),
       dueTime: json['due_time'] as String?,
       interval: isSemiMonthly ? 15 * (interval ?? 1) : interval,
+      unusableInterval: interval == null ? storedInterval : null,
       reminderEnabled: reminder?['enabled'] as bool?,
       reminderValue: reminder?['value'] as int?,
       reminderUnit: reminder?['unit'] as String?,
@@ -976,7 +989,7 @@ class RecurrenceRule {
             .map((terms) => terms.toJson())
             .toList(),
       if (dueTime != null) 'due_time': dueTime,
-      'interval': interval,
+      'interval': unusableInterval ?? interval,
       'projection_enabled': projectionEnabled,
       if (reminderEnabled != null ||
           reminderValue != null ||
@@ -1015,6 +1028,7 @@ class RecurrenceRule {
       effectiveTerms: effectiveTerms,
       dueTime: dueTime ?? this.dueTime,
       interval: interval ?? this.interval,
+      unusableInterval: interval == null ? unusableInterval : null,
       reminderEnabled: reminderEnabled ?? this.reminderEnabled,
       reminderValue: reminderValue ?? this.reminderValue,
       reminderUnit: reminderUnit ?? this.reminderUnit,

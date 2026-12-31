@@ -4,6 +4,7 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/widget_text_styles.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/features/households/domain/entities/household_summary.dart';
+import 'package:moneko/features/households/domain/entities/shared_budget.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/home/presentation/enums/date_range_filter.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
@@ -32,25 +33,6 @@ Widget buildHouseholdBudgetOverviewCard(
   final budgetStatuses = summary?.budgets ?? [];
   final hasBudget = budgetStatuses.isNotEmpty;
 
-  int totalBudgetCents = 0;
-  int totalBudgetSpentCents = 0;
-  int totalBudgetRemainingCents = 0;
-  bool isOverBudget = false;
-
-  if (hasBudget) {
-    for (final budget in budgetStatuses) {
-      totalBudgetCents += budget.amountCents;
-      totalBudgetSpentCents += budget.spentCents;
-      totalBudgetRemainingCents += budget.remainingCents;
-      if (budget.isOverBudget) isOverBudget = true;
-    }
-  }
-
-  final budgetSpentAmount = totalBudgetSpentCents / 100.0;
-  final budgetRemainingAmount = totalBudgetRemainingCents / 100.0;
-  final budgetPercentage = totalBudgetCents > 0
-      ? (totalBudgetSpentCents / totalBudgetCents * 100).clamp(0, 100)
-      : 0.0;
   final isLargeText = MonekoTextScale.isAtLeast(context, 1.5);
 
   final card = Container(
@@ -182,170 +164,14 @@ Widget buildHouseholdBudgetOverviewCard(
               ),
             ],
           ),
-          const SizedBox(height: 16),
-
-          // Budget Progress Bar
-          AnimatedProgressBar(
-            progress: budgetPercentage / 100,
-            color: isOverBudget
-                ? colorScheme.destructive
-                : budgetPercentage > 80
-                    ? colorScheme.warning
-                    : colorScheme.primary,
-            backgroundColor: colorScheme.muted.withValues(alpha: 0.2),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: isOverBudget
-                    ? [
-                        colorScheme.destructive,
-                        colorScheme.destructive.withValues(alpha: 0.8),
-                      ]
-                    : budgetPercentage > 80
-                        ? [
-                            colorScheme.warning,
-                            colorScheme.warning.withValues(alpha: 0.8),
-                          ]
-                        : [
-                            colorScheme.primary,
-                            colorScheme.primary.withValues(alpha: 0.8),
-                          ],
-              ),
-              borderRadius: BorderRadius.circular(12),
+          for (final budget in budgetStatuses)
+            ..._buildBudgetProgress(
+              context,
+              colorScheme,
+              symbol,
+              budget,
+              isLargeText: isLargeText,
             ),
-            height: 12,
-            borderRadius: BorderRadius.circular(12),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Budget Stats Row
-          Flex(
-            direction: isLargeText ? Axis.vertical : Axis.horizontal,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Spent
-              if (isLargeText)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.l10n.spent,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.mutedForeground,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    AnimatedAmountText(
-                      value: budgetSpentAmount,
-                      symbol: symbol,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: colorScheme.foreground,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ],
-                )
-              else
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.l10n.spent,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.mutedForeground,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      AnimatedAmountText(
-                        value: budgetSpentAmount,
-                        symbol: symbol,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: colorScheme.foreground,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // Remaining
-              if (isLargeText)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      budgetRemainingAmount >= 0
-                          ? context.l10n.remaining
-                          : context.l10n.overBudget,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.mutedForeground,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    AnimatedAmountText(
-                      value: budgetRemainingAmount.abs(),
-                      symbol: symbol,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: budgetRemainingAmount >= 0
-                            ? colorScheme.success
-                            : colorScheme.destructive,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ],
-                )
-              else
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        budgetRemainingAmount >= 0
-                            ? context.l10n.remaining
-                            : context.l10n.overBudget,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.mutedForeground,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      AnimatedAmountText(
-                        value: budgetRemainingAmount.abs(),
-                        symbol: symbol,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: budgetRemainingAmount >= 0
-                              ? colorScheme.success
-                              : colorScheme.destructive,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
         ],
       ],
     ),
@@ -356,6 +182,203 @@ Widget buildHouseholdBudgetOverviewCard(
     onTap: onTap,
     child: card,
   );
+}
+
+/// One budget's bar, spent and remaining, over its own period.
+List<Widget> _buildBudgetProgress(
+  BuildContext context,
+  ColorScheme colorScheme,
+  String symbol,
+  BudgetStatus budget, {
+  required bool isLargeText,
+}) {
+  final isOverBudget = budget.isOverBudget;
+  final budgetSpentAmount = budget.spentCents / 100.0;
+  final budgetRemainingAmount = budget.remainingCents / 100.0;
+  final budgetPercentage = budget.amountCents > 0
+      ? (budget.spentCents / budget.amountCents * 100).clamp(0, 100)
+      : 0.0;
+  final period = switch (budget.period) {
+    BudgetPeriod.daily => context.l10n.daily,
+    BudgetPeriod.weekly => context.l10n.weekly,
+    BudgetPeriod.monthly => context.l10n.monthly,
+    BudgetPeriod.yearly => context.l10n.yearly,
+  };
+
+  return [
+    const SizedBox(height: 16),
+    Text(
+      '${budget.name} · $period',
+      style: TextStyle(
+        fontSize: 14,
+        color: colorScheme.foreground,
+      ),
+    ),
+    const SizedBox(height: 8),
+
+    // Budget Progress Bar
+    AnimatedProgressBar(
+      progress: budgetPercentage / 100,
+      color: isOverBudget
+          ? colorScheme.destructive
+          : budgetPercentage > 80
+              ? colorScheme.warning
+              : colorScheme.primary,
+      backgroundColor: colorScheme.muted.withValues(alpha: 0.2),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isOverBudget
+              ? [
+                  colorScheme.destructive,
+                  colorScheme.destructive.withValues(alpha: 0.8),
+                ]
+              : budgetPercentage > 80
+                  ? [
+                      colorScheme.warning,
+                      colorScheme.warning.withValues(alpha: 0.8),
+                    ]
+                  : [
+                      colorScheme.primary,
+                      colorScheme.primary.withValues(alpha: 0.8),
+                    ],
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      height: 12,
+      borderRadius: BorderRadius.circular(12),
+    ),
+
+    const SizedBox(height: 12),
+
+    // Budget Stats Row
+    Flex(
+      direction: isLargeText ? Axis.vertical : Axis.horizontal,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        // Spent
+        if (isLargeText)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.l10n.spent,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: colorScheme.mutedForeground,
+                  letterSpacing: 0.3,
+                ),
+              ),
+              const SizedBox(height: 4),
+              AnimatedAmountText(
+                value: budgetSpentAmount,
+                symbol: symbol,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.foreground,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ],
+          )
+        else
+          Flexible(
+            fit: FlexFit.loose,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.l10n.spent,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colorScheme.mutedForeground,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                AnimatedAmountText(
+                  value: budgetSpentAmount,
+                  symbol: symbol,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.foreground,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // Remaining
+        if (isLargeText)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                budgetRemainingAmount >= 0
+                    ? context.l10n.remaining
+                    : context.l10n.overBudget,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: colorScheme.mutedForeground,
+                  letterSpacing: 0.3,
+                ),
+              ),
+              const SizedBox(height: 4),
+              AnimatedAmountText(
+                value: budgetRemainingAmount.abs(),
+                symbol: symbol,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: budgetRemainingAmount >= 0
+                      ? colorScheme.success
+                      : colorScheme.destructive,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ],
+          )
+        else
+          Flexible(
+            fit: FlexFit.loose,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  budgetRemainingAmount >= 0
+                      ? context.l10n.remaining
+                      : context.l10n.overBudget,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: colorScheme.mutedForeground,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                AnimatedAmountText(
+                  value: budgetRemainingAmount.abs(),
+                  symbol: symbol,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: budgetRemainingAmount >= 0
+                        ? colorScheme.success
+                        : colorScheme.destructive,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  ];
 }
 
 /// Show total spent info dialog

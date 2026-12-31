@@ -44,6 +44,7 @@ abstract class HouseholdRepository {
     int expiresInDays,
     bool isReusable = false,
     HouseholdRole invitedRole = HouseholdRole.admin,
+    void Function()? onEmailNotSent,
   });
   Future<Map<String, dynamic>> validateInvite(String token);
   Future<Map<String, dynamic>> acceptInvite(String token);

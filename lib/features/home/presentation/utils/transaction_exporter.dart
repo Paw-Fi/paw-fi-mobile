@@ -13,9 +13,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
+import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_export_data_source.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 Future<void> exportTransactionsAsExcelSheet(
   BuildContext context,
@@ -30,7 +33,8 @@ Future<void> exportTransactionsAsExcelSheet(
     return;
   }
 
-  // Pre-calculate share origin before async gap
+  // Read before the async gap.
+  final l10n = context.l10n;
   final shareOrigin = _resolveShareOrigin(context);
 
   try {
@@ -40,6 +44,7 @@ Future<void> exportTransactionsAsExcelSheet(
         await dataSource.fetchExportHouseholdNames(exportExpenses);
     final excelBytes = await buildTransactionExportWorkbook(
       exportExpenses,
+      l10n: l10n,
       householdNames: {...householdNames, ...resolvedHouseholdNames},
       preferredTimezone: preferredTimezone,
       includeSpaceSheets: false,
@@ -92,6 +97,7 @@ Future<void> exportAllTransactionsAsExcelSheet(
     // final receiptBundle = await _downloadReceiptImages(expenses);
     final excelBytes = await buildTransactionExportWorkbook(
       expenses,
+      l10n: context.l10n,
       personalLabel: personalLabel,
       householdNames: householdNames,
       receiptFileNamesById: const {},
@@ -261,6 +267,7 @@ void _showShareResultToast(BuildContext context, ShareResult result) {
 
 Future<List<int>?> buildTransactionExportWorkbook(
   List<ExpenseEntry> expenses, {
+  required AppLocalizations l10n,
   String personalLabel = '',
   Map<String, String> householdNames = const {},
   Map<String, String> receiptFileNamesById = const {},
@@ -271,25 +278,28 @@ Future<List<int>?> buildTransactionExportWorkbook(
   final excel = Excel.createExcel();
   final existingNames = <String>{};
 
+  final overviewName = _uniqueSheetName(existingNames, l10n.overview);
   final defaultSheet = excel.getDefaultSheet();
   if (defaultSheet != null) {
-    excel.rename(defaultSheet, 'Overview');
+    excel.rename(defaultSheet, overviewName);
   }
-  existingNames.add('overview');
 
   _buildOverviewSheet(
-    excel['Overview'],
+    excel[overviewName],
     expenses,
+    l10n: l10n,
     personalLabel: personalLabel,
     householdNames: householdNames,
     selectedDateRange: selectedDateRange,
   );
 
   final allSheetName = _uniqueSheetName(
-      existingNames, includeSpaceSheets ? 'All Transactions' : 'Transactions');
+      existingNames,
+      includeSpaceSheets ? l10n.allTransactions : l10n.transactions);
   _appendTransactionsSheet(
     excel[allSheetName],
     expenses,
+    l10n: l10n,
     personalLabel: personalLabel,
     householdNames: householdNames,
     receiptFileNamesById: receiptFileNamesById,
@@ -302,14 +312,17 @@ Future<List<int>?> buildTransactionExportWorkbook(
   for (final entry in grouped.entries) {
     final sheetName = _uniqueSheetName(
       existingNames,
-      _resolveAccountSheetName(
+      _spaceName(
         entry.key,
+        l10n: l10n,
+        personalLabel: personalLabel,
         householdNames: householdNames,
       ),
     );
     _appendTransactionsSheet(
       excel[sheetName],
       entry.value,
+      l10n: l10n,
       personalLabel: personalLabel,
       householdNames: householdNames,
       receiptFileNamesById: receiptFileNamesById,
@@ -323,6 +336,7 @@ Future<List<int>?> buildTransactionExportWorkbook(
 void _buildOverviewSheet(
   Sheet sheet,
   List<ExpenseEntry> expenses, {
+  required AppLocalizations l10n,
   required String personalLabel,
   required Map<String, String> householdNames,
   DateTimeRange? selectedDateRange,
@@ -340,30 +354,30 @@ void _buildOverviewSheet(
   }
 
   final range = selectedDateRange != null
-      ? '${formatDateOnlyYmd(selectedDateRange.start)} to ${formatDateOnlyYmd(selectedDateRange.end)}'
+      ? '${formatDateOnlyYmd(selectedDateRange.start)} – ${formatDateOnlyYmd(selectedDateRange.end)}'
       : (minDate != null && maxDate != null)
-          ? '${formatDateOnlyYmd(minDate)} to ${formatDateOnlyYmd(maxDate)}'
+          ? '${formatDateOnlyYmd(minDate)} – ${formatDateOnlyYmd(maxDate)}'
           : '-';
 
   sheet.appendRow([
-    TextCellValue('Exported At'),
+    TextCellValue(l10n.exportedAt),
     TextCellValue(DateFormat('yyyy-MM-dd HH:mm', 'en_US').format(DateTime.now())),
   ]);
-  sheet.appendRow([TextCellValue('Date Range'), TextCellValue(range)]);
+  sheet.appendRow([TextCellValue(l10n.dateRange), TextCellValue(range)]);
   sheet.appendRow([TextCellValue('')]);
 
-  _appendExportHeaders(sheet, const [
-    'Space',
-    'Currency',
-    'Transactions',
-    'Total Income',
-    'Total Expenses',
-    'Net',
-    'Total Days',
-    'Savings Rate (%)',
-    'Daily Average Spend',
-    'Top Expense Category',
-    'Top Category Amount',
+  _appendExportHeaders(sheet, [
+    l10n.space,
+    l10n.currency,
+    l10n.transactions,
+    l10n.totalIncome,
+    l10n.totalSpent,
+    l10n.net,
+    l10n.days,
+    '${l10n.savingsRate} (%)',
+    l10n.dailyAverage,
+    l10n.topCategory,
+    '${l10n.topCategory} (${l10n.amount})',
   ], const [
     24,
     26,
@@ -380,8 +394,9 @@ void _buildOverviewSheet(
 
   final summaries = <String, _AccountSummary>{};
   for (final expense in expenses) {
-    final accountLabel = _resolveAccountLabel(
-      expense,
+    final accountLabel = _spaceName(
+      expense.householdId,
+      l10n: l10n,
       personalLabel: personalLabel,
       householdNames: householdNames,
     );
@@ -404,7 +419,8 @@ void _buildOverviewSheet(
     if (spendingCents != 0) {
       summary.totalExpenseCents += spendingCents;
       summary.categoryTotals.update(
-          _exportCategory(expense), (value) => value + spendingCents,
+          localizedCategoryName(l10n, expense.category),
+          (value) => value + spendingCents,
           ifAbsent: () => spendingCents);
     }
   }
@@ -459,29 +475,30 @@ void _buildOverviewSheet(
 void _appendTransactionsSheet(
   Sheet sheet,
   List<ExpenseEntry> expenses, {
+  required AppLocalizations l10n,
   required String personalLabel,
   required Map<String, String> householdNames,
   Map<String, String> receiptFileNamesById = const {},
   String? preferredTimezone,
 }) {
-  const headers = [
-    'Date',
-    'Time',
-    'Space',
-    'Recorded By',
-    'Wallet',
-    'Description / Notes',
-    'Merchant',
-    'Category',
-    'Amount',
-    'Currency',
-    'Type',
-    'Financial Activity',
-    'Bank Status',
-    'Item Breakdown',
-    'Recurring',
-    'Scheduled Date',
-    'Receipt Link',
+  final headers = [
+    l10n.date,
+    l10n.time,
+    l10n.space,
+    l10n.exportRecordedBy,
+    l10n.wallet,
+    l10n.description,
+    l10n.merchant,
+    l10n.category,
+    l10n.amount,
+    l10n.currency,
+    l10n.type,
+    l10n.exportFinancialActivity,
+    l10n.exportBankStatus,
+    l10n.exportItems,
+    l10n.recurring,
+    l10n.recurringOccurrenceScheduledDate,
+    l10n.receipt,
   ];
   _appendExportHeaders(sheet, headers, const [
     14,
@@ -526,7 +543,7 @@ void _appendTransactionsSheet(
     final hasRecordedTime = expense.createdAt.millisecondsSinceEpoch != 0 &&
         !_isScheduledRecurring(expense);
     final rowIndex = sheet.maxRows;
-    final notes = expense.rawText ?? '';
+    final notes = transferText(l10n, expense.category, expense.rawText ?? '');
     final breakdown = (expense.breakdown ?? const <String>[]).join('\n');
     sheet.appendRow([
       TextCellValue(formatDateOnlyYmd(expense.date)),
@@ -538,8 +555,9 @@ void _appendTransactionsSheet(
                   preferredTimezone: preferredTimezone,
                 ))
               : ''),
-      TextCellValue(_resolveAccountLabel(
-        expense,
+      TextCellValue(_spaceName(
+        expense.householdId,
+        l10n: l10n,
         personalLabel: personalLabel,
         householdNames: householdNames,
       )),
@@ -548,16 +566,18 @@ void _appendTransactionsSheet(
       TextCellValue(notes),
       TextCellValue(
           merchant?.isNotEmpty == true ? merchant! : expense.merchant ?? ''),
-      TextCellValue(_exportCategory(expense)),
+      TextCellValue(localizedCategoryName(l10n, expense.category)),
       DoubleCellValue(expense.amount),
       TextCellValue(_exportCurrency(expense)),
-      TextCellValue(expense.type ?? 'expense'),
-      TextCellValue(_financialActivityLabel(expense)),
+      TextCellValue(expense.type?.toLowerCase() == 'income'
+          ? l10n.income
+          : l10n.expense),
+      TextCellValue(_financialActivityLabel(expense, l10n)),
       TextCellValue(expense.bankAccountId?.trim().isNotEmpty == true
-          ? (expense.isProviderPending ? 'Pending' : 'Posted')
+          ? (expense.isProviderPending ? l10n.pending : l10n.exportPosted)
           : ''),
       TextCellValue(breakdown),
-      TextCellValue(_recurringLabel(expense)),
+      TextCellValue(_recurringLabel(expense, l10n)),
       TextCellValue(expense.scheduledOccurrenceDate == null
           ? ''
           : formatDateOnlyYmd(expense.scheduledOccurrenceDate!)),
@@ -596,11 +616,6 @@ void _styleExportCell(Sheet sheet, int row, int column, CellStyle style) {
       .cellStyle = style;
 }
 
-String _exportCategory(ExpenseEntry expense) {
-  final category = expense.category?.trim() ?? '';
-  return category.isEmpty ? 'Uncategorized' : category;
-}
-
 bool _isWalletTransfer(ExpenseEntry expense) =>
     expense.id.startsWith('transfer:');
 
@@ -609,32 +624,32 @@ String _exportCurrency(ExpenseEntry expense) {
   return currency.isEmpty ? 'UNKNOWN' : currency.toUpperCase();
 }
 
-String _financialActivityLabel(ExpenseEntry expense) {
+String _financialActivityLabel(ExpenseEntry expense, AppLocalizations l10n) {
   return switch (expense.analyticsClass) {
-    'consumer_spend' => 'Spending',
-    'income' => 'Income',
-    'transfer_in' => 'Transfer in',
-    'transfer_out' => 'Transfer out',
-    'debt_payment' => 'Debt repayment',
-    'loan_disbursement' => 'Loan received',
-    'refund_or_reversal' => 'Refund / reversal',
-    'bank_fee' => 'Bank fee',
-    'cash_movement' => 'Cash movement',
-    'unknown' => 'Unclassified',
-    _ => expense.countsTowardIncome ? 'Income' : 'Spending',
+    'consumer_spend' => l10n.spending,
+    'income' => l10n.income,
+    'transfer_in' => l10n.plaidTransferIn,
+    'transfer_out' => l10n.plaidTransferOut,
+    'debt_payment' => l10n.bankPaymentDebt,
+    'loan_disbursement' => l10n.bankPaymentLoan,
+    'refund_or_reversal' => l10n.incomeRefund,
+    'bank_fee' => l10n.plaidBankFee,
+    'cash_movement' => l10n.plaidCashMovement,
+    'unknown' => l10n.unknown,
+    _ => expense.countsTowardIncome ? l10n.income : l10n.spending,
   };
 }
 
-String _recurringLabel(ExpenseEntry expense) {
+String _recurringLabel(ExpenseEntry expense, AppLocalizations l10n) {
   if (_isScheduledRecurring(expense)) {
-    return 'Scheduled';
+    return l10n.scheduled;
   }
   if (expense.parentRecurringId?.isNotEmpty == true ||
       expense.scheduledOccurrenceDate != null ||
       expense.recurringConfirmedAt != null) {
-    return 'Recorded payment';
+    return l10n.exportRecordedPayment;
   }
-  return expense.providerRecurring ? 'Bank-detected recurring' : '';
+  return expense.providerRecurring ? l10n.exportBankRecurring : '';
 }
 
 bool _isScheduledRecurring(ExpenseEntry expense) =>
@@ -873,26 +888,15 @@ Map<String?, List<ExpenseEntry>> _groupExpensesByAccount(
   return grouped;
 }
 
-String _resolveAccountSheetName(
+String _spaceName(
   String? householdId, {
-  required Map<String, String> householdNames,
-}) {
-  if (householdId == null || householdId.isEmpty) {
-    return 'Personal';
-  }
-  return householdNames[householdId] ?? 'Household';
-}
-
-String _resolveAccountLabel(
-  ExpenseEntry expense, {
+  required AppLocalizations l10n,
   required String personalLabel,
   required Map<String, String> householdNames,
-}) {
-  if (expense.householdId == null || expense.householdId!.isEmpty) {
-    return personalLabel.isNotEmpty ? personalLabel : 'Personal';
-  }
-  return householdNames[expense.householdId] ?? 'Household';
-}
+}) =>
+    householdId == null || householdId.isEmpty
+        ? (personalLabel.isEmpty ? l10n.personal : personalLabel)
+        : householdNames[householdId] ?? l10n.sharedSpace;
 
 String _resolveUserLabel(
   ExpenseEntry expense, {

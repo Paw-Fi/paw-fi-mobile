@@ -12,6 +12,7 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../../../core/theme/widget_text_styles.dart';
 import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
+import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
@@ -915,6 +916,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       return false;
     }
 
+    final locale = intlSafeLocaleName(Localizations.localeOf(context));
     final result = await MonekoAlertDialog.show(
       context: context,
       title: context.l10n.confirmSettlement,
@@ -952,7 +954,10 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
       }
       return false;
     }
-    final requestedCents = parseSettlementAmountCents(result.text);
+    final requestedCents = parseSettlementAmountCents(
+      result.text,
+      locale: locale,
+    );
     if (requestedCents == null) {
       if (mounted) {
         AppToast.info(context, context.l10n.invalidAmount);
@@ -1204,6 +1209,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
   Future<void> _confirmAndSettle() async {
     if (_isProcessing) return;
     setState(() => _isProcessing = true);
+    final locale = intlSafeLocaleName(Localizations.localeOf(context));
     var attemptPersisted = _pendingSettlementAttempt != null;
     var closedSheet = false;
 
@@ -1219,7 +1225,10 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
           return;
         }
 
-        final requestedCents = parseSettlementAmountCents(_pendingAmountText);
+        final requestedCents = parseSettlementAmountCents(
+          _pendingAmountText,
+          locale: locale,
+        );
         final amountCents = requestedCents == null
             ? null
             : clampSettlementAmountCents(

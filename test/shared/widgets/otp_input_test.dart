@@ -100,4 +100,18 @@ void main() {
 
     expect(otpFocusNode(tester).hasFocus, isFalse);
   });
+
+  testWidgets('a code typed in the digits of any script is accepted',
+      (tester) async {
+    await pumpOtpInput(tester);
+    final field = find.byType(TextField).first;
+
+    for (final typed in ['١٢٣٤٥٦', '۱۲۳۴۵۶', '१२३४५६', '１２３４５６', '12 34-56']) {
+      await tester.enterText(field, typed);
+      expect(tester.widget<TextField>(field).controller!.text, '123456',
+          reason: typed);
+    }
+    await tester.enterText(field, '๐๙a');
+    expect(tester.widget<TextField>(field).controller!.text, '09');
+  });
 }

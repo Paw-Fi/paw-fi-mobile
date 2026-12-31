@@ -6,6 +6,8 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
+import 'package:moneko/features/import/presentation/widgets/import_preview_step.dart'
+    show ImportQuestionCard;
 import 'package:moneko/features/import/presentation/widgets/import_shared_widgets.dart';
 import 'package:moneko/shared/widgets/moneko_action_sheet.dart';
 import 'package:moneko/shared/widgets/outlined_adaptive_button.dart';
@@ -52,12 +54,12 @@ ImportFieldLayout resolveImportFieldLayout(ImportMapping mapping) {
 
   final preferredAmountField =
       mapping.fieldToColumnIndex.containsKey(ImportField.amount)
-          ? ImportField.amount
-          : mapping.fieldToColumnIndex.containsKey(ImportField.debit)
-              ? ImportField.debit
-              : mapping.fieldToColumnIndex.containsKey(ImportField.credit)
-                  ? ImportField.credit
-                  : ImportField.amount;
+      ? ImportField.amount
+      : mapping.fieldToColumnIndex.containsKey(ImportField.debit)
+      ? ImportField.debit
+      : mapping.fieldToColumnIndex.containsKey(ImportField.credit)
+      ? ImportField.credit
+      : ImportField.amount;
 
   final optionalMonetaryFields = [
     ImportField.amount,
@@ -66,10 +68,7 @@ ImportFieldLayout resolveImportFieldLayout(ImportMapping mapping) {
   ].where((field) => field != preferredAmountField);
 
   return ImportFieldLayout(
-    requiredFields: [
-      ImportField.date,
-      preferredAmountField,
-    ],
+    requiredFields: [ImportField.date, preferredAmountField],
     optionalFields: [
       ...optionalMonetaryFields,
       ImportField.category,
@@ -100,7 +99,17 @@ class MapColumnsStep extends ConsumerWidget {
       return Center(child: Text(context.l10n.importNoTable));
     }
 
-    final headers = table.headers;
+    // The file's own name of a column, or its number. The columns of an
+    // analyzed file are named after our fields.
+    final headers = [
+      for (final (index, header) in table.headers.indexed)
+        if (table.isAnalyzed)
+          _labelForField(context, ImportField.values.byName(header), false)
+        else if (table.hasHeader && header.trim().isNotEmpty)
+          header
+        else
+          context.l10n.importColumnNumber(index + 1),
+    ];
     final isSplit = mapping.hasSplitDebitCredit;
     final fieldLayout = resolveImportFieldLayout(mapping);
     final requiredFields = fieldLayout.requiredFields;
@@ -145,7 +154,8 @@ class MapColumnsStep extends ConsumerWidget {
 
     Widget buildFieldTile(ImportField field, {required bool required}) {
       final selectedIndex = mapping.fieldToColumnIndex[field];
-      final value = selectedIndex != null &&
+      final value =
+          selectedIndex != null &&
               selectedIndex >= 0 &&
               selectedIndex < headers.length
           ? headers[selectedIndex]
@@ -185,6 +195,34 @@ class MapColumnsStep extends ConsumerWidget {
 
     final isReady = fieldLayout.canProceed;
 
+    /// Asks about the first of the two amount columns; the other one is the
+    /// opposite.
+    Widget buildSplitQuestion(int first, int second) {
+      final amounts = table.rows
+          .map((row) => first < row.length ? row[first].trim() : '')
+          .where((amount) => amount.isNotEmpty)
+          .take(3)
+          .join(' · ');
+      final name = headers[first];
+      return ImportQuestionCard(
+        question: context.l10n.importTypeQuestion,
+        hint: '$name: $amounts',
+        options: [
+          for (final (debit, credit, label) in [
+            (first, second, context.l10n.expenses),
+            (second, first, context.l10n.income),
+          ])
+            (
+              label: label,
+              isSelected:
+                  mapping.fieldToColumnIndex[ImportField.debit] == debit,
+              onSelected: () =>
+                  notifier.setSplitColumns(debit: debit, credit: credit),
+            ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -205,6 +243,17 @@ class MapColumnsStep extends ConsumerWidget {
           SheetSelector(state: state),
         ],
         const SizedBox(height: 24),
+        AnimatedSize(
+          duration: MediaQuery.of(context).disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: switch (mapping.unsureSplit) {
+            (final first, final second) => buildSplitQuestion(first, second),
+            null => const SizedBox(width: double.infinity),
+          },
+        ),
         // Split debit/credit toggle
         GroupedSectionCard(
           title: context.l10n.importColumnFormat.toUpperCase(),
@@ -246,8 +295,9 @@ class MapColumnsStep extends ConsumerWidget {
             const SizedBox(width: 12),
             Expanded(
               child: PrimaryAdaptiveButton(
-                onPressed:
-                    isReady ? () => notifier.setStep(ImportStep.preview) : null,
+                onPressed: isReady
+                    ? () => notifier.setStep(ImportStep.preview)
+                    : null,
                 child: Text(context.l10n.next),
               ),
             ),
@@ -307,9 +357,7 @@ class FormatHintBadge extends StatelessWidget {
           decoration: BoxDecoration(
             color: scheme.primary.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: scheme.primary.withValues(alpha: 0.25),
-            ),
+            border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

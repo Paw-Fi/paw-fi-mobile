@@ -128,9 +128,11 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
   }
 
   Future<void> _pickDate() async {
+    final lastDate = PocketSaveReview.lastStartDate(_body);
     final picked = await showTransactionDatePicker(
       context: context,
-      currentDate: _date,
+      currentDate: lastDate?.isBefore(_date) == true ? lastDate! : _date,
+      lastDate: lastDate,
     );
     if (picked != null && mounted) setState(() => _date = picked);
   }
@@ -153,6 +155,10 @@ class _PocketSaveReviewSheetState extends ConsumerState<PocketSaveReviewSheet> {
 
   Future<void> _save() async {
     if (_isBusy) return;
+    if (PocketSaveReview.lastStartDate(_body)?.isBefore(_date) == true) {
+      AppToast.error(context, context.l10n.recurringEndsBeforeStart);
+      return;
+    }
     setState(() => _isBusy = true);
     final container = ProviderScope.containerOf(context, listen: false);
     try {

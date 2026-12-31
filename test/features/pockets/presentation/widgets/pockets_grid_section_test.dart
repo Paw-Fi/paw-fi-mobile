@@ -208,12 +208,14 @@ void main() {
     WidgetTester tester,
     PocketsScopeParams scope, {
     String layout = 'grid',
+    List<String> order = const [],
     double budget = 150,
     bool isActiveMonth = false,
     Map<String, List<Map<String, dynamic>>> uncategorizedExpenses = const {},
   }) async {
     SharedPreferences.setMockInitialValues({
       'pockets_view_mode': layout,
+      'pockets_order': order,
       'onboarding_tour_completed_pockets_budget_header_v1': true,
     });
     final theme = ThemeData.light();
@@ -766,5 +768,63 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('pockets_order'), ['coffee', 'food', 'fuel']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the order stays when a month brings new Pocket rows', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(520, 1150);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final container = await pumpPockets(
+      tester,
+      scope,
+      layout: 'list',
+      // The last one was stored before, by its row; the first is of another
+      // Space.
+      order: ['elsewhere', 'group-coffee', 'may-food'],
+    );
+    final notifier =
+        container.read(pocketsProvider(scope).notifier) as _TestPockets;
+    List<PocketEnvelope> month(String name) => [
+      for (final pocket in samplePockets())
+        pocket.copyWith(
+          id: '$name-${pocket.id}',
+          rolloverGroupId: 'group-${pocket.id}',
+        ),
+    ];
+    List<String> shown(String name) {
+      final ids = ['$name-food', '$name-fuel', '$name-coffee'];
+      double top(String id) =>
+          tester.getTopLeft(find.byKey(ValueKey(id)).last).dy;
+      return ids..sort((a, b) => top(a).compareTo(top(b)));
+    }
+
+    notifier.replacePockets(month('may'));
+    await tester.pumpAndSettle();
+    expect(shown('may'), ['may-coffee', 'may-food', 'may-fuel']);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('may-fuel')).last),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('may-coffee')).last),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    final moved = [for (final id in shown('may')) id.substring(4)];
+    expect(moved, isNot(['coffee', 'food', 'fuel']));
+
+    notifier.replacePockets(month('june'));
+    await tester.pumpAndSettle();
+    expect([for (final id in shown('june')) id.substring(5)], moved);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('pockets_order'), [
+      for (final id in moved) 'group-$id',
+      'elsewhere',
+    ]);
   });
 }

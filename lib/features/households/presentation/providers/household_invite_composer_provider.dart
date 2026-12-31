@@ -43,9 +43,13 @@ class HouseholdInviteComposerState {
   const HouseholdInviteComposerState({
     this.draft = const HouseholdInviteDraft(),
     this.result = const AsyncData(null),
+    this.isEmailNotSent = false,
   });
   final HouseholdInviteDraft draft;
   final AsyncValue<String?> result;
+
+  /// The invitation exists, but its email could not be sent.
+  final bool isEmailNotSent;
   bool get canEdit => !result.isLoading && result.valueOrNull == null;
 }
 
@@ -60,6 +64,9 @@ class HouseholdInviteComposerNotifier
 
   final Future<String> Function(HouseholdInviteDraft) _createInvite;
   final bool Function() _isActorActive;
+  bool _isEmailNotSent = false;
+
+  void reportEmailNotSent() => _isEmailNotSent = true;
 
   void _update(HouseholdInviteDraft draft) {
     if (!state.canEdit) return;
@@ -89,11 +96,13 @@ class HouseholdInviteComposerNotifier
   Future<void> create() async {
     if (!state.canEdit || !_isActorActive()) return;
     final draft = state.draft;
+    _isEmailNotSent = false;
     state = HouseholdInviteComposerState(
         draft: draft, result: const AsyncLoading());
     final result = await AsyncValue.guard(() => _createInvite(draft));
     if (!mounted || !_isActorActive()) return;
-    state = HouseholdInviteComposerState(draft: draft, result: result);
+    state = HouseholdInviteComposerState(
+        draft: draft, result: result, isEmailNotSent: _isEmailNotSent);
   }
 }
 
@@ -104,7 +113,8 @@ final householdInviteComposerProvider = StateNotifierProvider.autoDispose
     .family<HouseholdInviteComposerNotifier, HouseholdInviteComposerState,
         HouseholdInviteComposerKey>((ref, key) {
   ref.watch(currentUserIdProvider);
-  return HouseholdInviteComposerNotifier(
+  late final HouseholdInviteComposerNotifier notifier;
+  return notifier = HouseholdInviteComposerNotifier(
     isActorActive: () =>
         key.userId.isNotEmpty && ref.read(currentUserIdProvider) == key.userId,
     createInvite: (draft) async {
@@ -122,6 +132,7 @@ final householdInviteComposerProvider = StateNotifierProvider.autoDispose
             expiresInDays: draft.expiresInDays,
             isReusable: key.isReusable,
             invitedRole: draft.invitedRole,
+            onEmailNotSent: notifier.reportEmailNotSent,
           );
       return buildInviteLink(token);
     },

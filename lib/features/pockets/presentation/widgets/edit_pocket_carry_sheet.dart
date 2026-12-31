@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
+import 'package:moneko/core/utils/money_parser.dart';
 import 'package:moneko/features/pockets/domain/entities/pocket_envelope.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
 import 'package:moneko/features/utils/amount_input_formatter.dart';
@@ -61,7 +62,7 @@ class EditPocketCarrySheet extends HookWidget {
     final saving = useState(false);
     final saveFailed = useState(false);
     final rawAmount = controller.text.trim();
-    final cents = _parseCarryCents(rawAmount, formatter);
+    final cents = readTypedCents(rawAmount, localeName);
     final valid = reset.value || cents != null;
     final target = reset.value ? null : cents;
     final fromCents = pocket.effectiveCarryCents;
@@ -200,38 +201,4 @@ class EditPocketCarrySheet extends HookWidget {
       ),
     );
   }
-}
-
-int? _parseCarryCents(String input, NumberFormat formatter) {
-  final parsed = formatter.tryParse(input);
-  if (parsed == null || !parsed.isFinite) return null;
-  final parts = input.split(formatter.symbols.DECIMAL_SEP);
-  if (parts.length > 2) return null;
-
-  final wholeText = parts.first;
-  final whole = switch (wholeText) {
-    '' || '-' || '+' => 0,
-    _ => formatter.tryParse(wholeText)?.abs(),
-  };
-  if (whole == null ||
-      !whole.isFinite ||
-      whole != whole.truncate() ||
-      whole > 90071992547409) {
-    return null;
-  }
-
-  final fractionText = parts.length == 2 ? parts.last : '';
-  final fractionLength = fractionText.runes.length;
-  if (fractionLength > 2) return null;
-  final localZero = formatter.symbols.ZERO_DIGIT.runes.single;
-  var fraction = 0;
-  for (final code in fractionText.runes) {
-    final digit = code >= 48 && code <= 57 ? code - 48 : code - localZero;
-    if (digit < 0 || digit > 9) return null;
-    fraction = fraction * 10 + digit;
-  }
-  final cents =
-      whole.toInt() * 100 + (fractionLength == 1 ? fraction * 10 : fraction);
-  if (cents > 9007199254740991) return null;
-  return parsed.isNegative ? -cents : cents;
 }

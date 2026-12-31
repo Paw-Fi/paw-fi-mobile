@@ -103,7 +103,7 @@
   "canceledStatus": "Gekündigt",
   "pastDueStatus": "Überfällig",
   "trialStatus": "In der Testphase",
-  "trialEndsInDays": "Testphase endet in {days} Tagen",
+  "trialEndsInDays": "{days, plural, one {Testphase endet in {days} Tag} other {Testphase endet in {days} Tagen}}",
   "@trialEndsInDays": {
     "placeholders": {
       "days": {
@@ -112,7 +112,7 @@
     }
   },
   "trialEnded": "Testphase beendet",
-  "renewsInDays": "Verlängert sich in {days} Tagen",
+  "renewsInDays": "{days, plural, one{Verlängert sich in {days} Tag} other{Verlängert sich in {days} Tagen}}",
   "@renewsInDays": {
     "placeholders": {
       "days": {
@@ -120,7 +120,7 @@
       }
     }
   },
-  "accessEndsInDays": "Mitgliedschaft endet in {days} Tagen",
+  "accessEndsInDays": "{days, plural, one {Mitgliedschaft endet in {days} Tag} other {Mitgliedschaft endet in {days} Tagen}}",
   "@accessEndsInDays": {
     "placeholders": {
       "days": {
@@ -650,14 +650,6 @@
   "thisYear": "Dieses Jahr",
   "allTime": "Gesamte Zeit",
   "@householdCreate": {},
-  "nameMinLength": "Name muss mind. {min} Zeichen lang sein",
-  "@nameMinLength": {
-    "placeholders": {
-      "min": {
-        "type": "int"
-      }
-    }
-  },
   "@customSplitSheet": {},
   "splitExpense": "Ausgabe teilen",
   "percent": "Prozent",
@@ -1085,7 +1077,7 @@
   "setReminder": "Erinnerung festlegen",
   "updateRecurringTransaction": "Wiederkehrende Transaktion aktualisieren",
   "addRecurringTransaction": "Wiederkehrende Transaktion hinzufügen",
-  "youWillBeNotifiedBeforeEachOccurrence": "Du wirst {value} {unit} vor jeder Wiederholung benachrichtigt",
+  "youWillBeNotifiedBeforeEachOccurrence": "Du wirst {unit, select, hours {{value, plural, =1 {1 Stunde} other {{value} Stunden}}} other {{value, plural, =1 {1 Tag} other {{value} Tage}}}} vor jeder Wiederholung benachrichtigt",
   "@youWillBeNotifiedBeforeEachOccurrence": {
     "placeholders": {
       "value": {
@@ -1904,9 +1896,10 @@
   "importStepSelect": "Auswählen",
   "importStepMap": "Zuweisen",
   "importStepPreview": "Vorschau",
-  "importSelectFileHint": "Wähle eine CSV- oder TXT-Datei zum Importieren",
+  "importSelectFileHint": "Wähle eine Datei zum Importieren",
+  "importColumnNumber": "Spalte {number}",
   "noFileSelected": "Keine Datei ausgewählt",
-  "csvTxtSupported": "CSV, PDF, XLSX und XLS werden unterstützt",
+  "csvTxtSupported": "CSV, TSV, TXT, PDF, XLSX und XLS werden unterstützt",
   "importNoTable": "Noch keine Daten geladen",
   "selectColumn": "Spalte auswählen",
   "importMapHint": "Ordne deine Spalten den Feldern zu",
@@ -2107,7 +2100,7 @@
   "attachAScreenshot": "Screenshot anhängen",
   "chooseFromLibrary": "Aus Mediathek auswählen",
   "pleaseDescribeTheIssueBeforeSubmitting": "Bitte beschreibe das Problem, bevor du sendest.",
-  "pleaseIncludeAtLeast10Characters": "Bitte gib mindestens 10 Zeichen ein, damit wir das Anliegen richtig einordnen können.",
+  "supportMessageTooShort": "Bitte schreib etwas mehr: mindestens {count} Zeichen.",
   "ticketSubmittedWeWillFollowUpSoon": "Ticket gesendet. Wir melden uns in Kürze.",
   "somethingWentWrongWhileSubmittingTicket": "Beim Senden deines Tickets ist etwas schiefgelaufen. Bitte versuche es erneut.",
   "submit": "Senden",
@@ -2830,6 +2823,7 @@
   "balanceMayGoNegative": "Der Kontostand könnte ins Minus rutschen",
   "daysRemainingLabel": "Noch {count} Tage",
   "vsLastMonth": "{amount} gegenüber letztem Monat",
+  "vsPreviousPeriod": "{amount} gegenüber vorherigem Zeitraum",
   "categoryNeedsAttention": "{category} braucht Aufmerksamkeit.",
   "categoriesNeedAttention": "{count} Kategorien brauchen Aufmerksamkeit.",
   "rateLabel": "{value}-Rate",
@@ -2900,6 +2894,7 @@
   "and": "und",
   "recentAverage": "aktueller Durchschnitt",
   "samePointLastMonth": "gleicher Zeitpunkt im letzten Monat",
+  "previousPeriodComparator": "vorherige Zeitraum",
   "categoryChangeThanComparator": "{category} liegt {change} {direction} als der {comparator}.",
   "categoryPercentChangeThanComparator": "{category} liegt {percent}% {direction} als der {comparator}.",
   "monthlyReportSummaryWatch": "Du bist diesen Monat {status}. Sicher auszugeben sind {safeToSpend} {currencyCode}/Tag und der Kontostand zum Monatsende wird auf {forecastedBalance} {currencyCode} prognostiziert. Behalte {watchItems} im Blick, da es sich schneller entwickelt als erwartet.",
@@ -3022,7 +3017,6 @@
   "biometricUnlock": "Biometrische Entsperrung",
   "useBiometricMethod": "{method} verwenden",
   "useBiometricMethodQuestion": "{method} verwenden?",
-  "unlockMonekoWithBiometricMethod": "Moneko mit {method} entsperren",
   "unlockMonekoFasterWithBiometricMethod": "Entsperre Moneko schneller mit {method}. Deinen Passcode kannst du jederzeit weiterhin verwenden.",
   "or": "oder",
   "deviceBiometrics": "die Biometrie deines Geräts",
@@ -4538,5 +4532,39 @@
   "capturePrivacyNote": "Die KI liest nur Benachrichtigungen der Apps, die du auswählst. Moneko verkauft deine Daten niemals.",
   "notificationCaptureMissingAttribution": "Moneko konnte Empfänger oder Quelle nicht bestätigen. Prüfe deine Transaktionen, bevor du diese Transaktion selbst einträgst.",
   "notificationCaptureUnresolvedCurrency": "Moneko konnte die Währung nicht bestätigen. Prüfe deine Transaktionen, bevor du diese Transaktion selbst einträgst.",
-  "notificationCaptureUnverified": "Moneko konnte die Details nicht bestätigen. Prüfe deine Transaktionen, bevor du diese Transaktion selbst einträgst."
+  "notificationCaptureUnverified": "Moneko konnte die Details nicht bestätigen. Prüfe deine Transaktionen, bevor du diese Transaktion selbst einträgst.",
+  "recurringEndsBeforeStart": "Das Enddatum liegt vor dem Startdatum.",
+  "invitationEmailNotSent": "Die Einladung ist bereit, aber wir konnten die E-Mail nicht senden. Teile stattdessen den Link unten.",
+  "sharedBudgetExists": "Für diese Währung und diesen Zeitraum gibt es schon ein Budget.",
+  "deleteTransactionsTitle": "{count, plural, =1 {Transaktion löschen?} other {{count} Transaktionen löschen?}}",
+  "categoryRuleFrom": "Statt",
+  "categoryRuleTo": "Verwenden",
+  "exportedAt": "Exportiert am",
+  "exportRecordedBy": "Hinzugefügt von",
+  "exportFinancialActivity": "Art der Bewegung",
+  "exportBankStatus": "Status bei der Bank",
+  "exportItems": "Positionen",
+  "exportPosted": "Gebucht",
+  "exportRecordedPayment": "Erfasste Zahlung",
+  "exportBankRecurring": "Von der Bank erkannt",
+  "plaidCashMovement": "Bargeldtransaktion",
+  "allTransactions": "Alle Transaktionen",
+  "categoryEmergencyFund": "Notgroschen",
+  "categoryKitchenSupplies": "Küchenbedarf",
+  "categoryPropertyTax": "Grundsteuer",
+  "categoryTools": "Werkzeug",
+  "categoryGarden": "Garten",
+  "categoryFamilyOutings": "Familienausflüge",
+  "categoryParks": "Parks",
+  "categoryLibrary": "Bibliothek",
+  "categorySpecialists": "Fachärzte",
+  "categoryHealthyFood": "Gesunde Ernährung",
+  "categoryAlcohol": "Alkohol",
+  "categorySoda": "Softdrinks",
+  "categoryCleaningServices": "Reinigungsdienst",
+  "categoryToiletries": "Hygieneartikel",
+  "categoryCarWash": "Autowäsche",
+  "categoryWearables": "Wearables",
+  "categoryCoaching": "Coaching",
+  "categoryMealPrep": "Meal Prep"
 }

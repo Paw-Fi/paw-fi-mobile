@@ -3,6 +3,7 @@ import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_icon_options.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 import 'category_catalog.generated.dart'
     show
         catalogCategoryArtwork,
@@ -467,10 +468,13 @@ Widget _buildCategoryImage(
 }
 
 /// Translates category names to localized strings
-String getCategoryTranslation(BuildContext context, String? category) {
+String getCategoryTranslation(BuildContext context, String? category) =>
+    localizedCategoryName(context.l10n, category);
+
+String localizedCategoryName(AppLocalizations l10n, String? category) {
   final rawValue = (category ?? 'uncategorized').trim();
   final rawKey = rawValue.toLowerCase();
-  final translations = categoryTranslationsForLocale(context.l10n.localeName);
+  final translations = categoryTranslationsForLocale(l10n.localeName);
 
   if (rawKey.isEmpty) {
     return translations['uncategorized'] ?? _titleCase('uncategorized');
@@ -480,8 +484,44 @@ String getCategoryTranslation(BuildContext context, String? category) {
   final exact = translations[categoryKey];
   if (exact != null) return exact;
 
-  return _titleCase(rawValue);
+  // A user's own category shows the name they gave it.
+  final templateName = getUserCustomCategoryNames().contains(rawKey)
+      ? null
+      : _budgetTemplateCategoryName(l10n, rawKey);
+  return templateName ?? _titleCase(rawValue);
 }
+
+/// Names that only the budget templates use. They are shown in the user's
+/// language, but are no categories to pick, to match on import or for the AI,
+/// which is why they are not in `categoryTranslationsForLocale`.
+String? _budgetTemplateCategoryName(AppLocalizations l10n, String name) =>
+    switch (name) {
+      'activities' => l10n.pocketTemplateActivities,
+      'alcohol' => l10n.categoryAlcohol,
+      'bills' => l10n.categoryBills,
+      'car wash' => l10n.categoryCarWash,
+      'cleaning services' => l10n.categoryCleaningServices,
+      'coaching' => l10n.categoryCoaching,
+      'credit card' => l10n.bankAccountKindCreditCard,
+      'electronics' => l10n.categoryElectronics,
+      'emergency fund' => l10n.categoryEmergencyFund,
+      'family outings' => l10n.categoryFamilyOutings,
+      'garden' => l10n.categoryGarden,
+      'healthy food' => l10n.categoryHealthyFood,
+      'kitchen supplies' => l10n.categoryKitchenSupplies,
+      'library' => l10n.categoryLibrary,
+      'meal prep' => l10n.categoryMealPrep,
+      'parks' => l10n.categoryParks,
+      'property tax' => l10n.categoryPropertyTax,
+      'soda' => l10n.categorySoda,
+      'specialists' => l10n.categorySpecialists,
+      'streaming services' => l10n.categoryStreamingServices,
+      'toiletries' => l10n.categoryToiletries,
+      'tools' => l10n.categoryTools,
+      'tuition' => l10n.categoryTuition,
+      'wearables' => l10n.categoryWearables,
+      _ => null,
+    };
 
 /// Group title translations for the active and historical category groups.
 String getCategoryGroupTranslation(BuildContext context, String groupKey) {

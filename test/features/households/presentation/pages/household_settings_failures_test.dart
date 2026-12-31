@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:moneko/core/theme/app_theme.dart';
@@ -91,11 +92,24 @@ Future<_Repository> _pump(
           (ref) => HouseholdInvitesNotifier(repository, _spaceId),
         ),
       ],
-      child: MaterialApp(
+      child: MaterialApp.router(
         theme: AppTheme.lightTheme(),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const HouseholdSettingsPage(householdId: _spaceId),
+        routerConfig: GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) =>
+                  const HouseholdSettingsPage(householdId: _spaceId),
+            ),
+            GoRoute(
+              path: '/plus-locked',
+              builder: (_, state) =>
+                  Text('Plus: ${state.uri.queryParameters['feature']}'),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -193,6 +207,25 @@ void main() {
 
     expect(find.text(_english.failedToDelete), findsOneWidget);
     expect(find.textContaining('No element'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('sharing a Space beyond the free limit offers Plus', (
+    tester,
+  ) async {
+    final repository = await _pump(tester);
+    repository.error = const PostgrestException(
+      message: 'Moneko Plus is required to create more than one shared space.',
+      code: 'P0001',
+    );
+    await tester.enterText(find.byType(TextField).first, '家');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Changes'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Plus: spaceCreation'), findsOneWidget);
+    expect(find.text(_english.failedToUpdateHousehold), findsNothing);
     await _close(tester);
   });
 }

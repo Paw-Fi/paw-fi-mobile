@@ -125,3 +125,15 @@ class MemberAvatar extends ConsumerWidget {
     );
   }
 }
+
+/// How long an invitation can still be used, or how long ago it ended.
+String householdInviteExpiryLabel(BuildContext context, DateTime expiresAt) {
+  final left = expiresAt.difference(DateTime.now());
+  // Rounded, so a new 7-day invitation does not already say 6 days.
+  if (left.inHours >= 23) {
+    return context.l10n.expiresInDays((left.inHours / 24).round());
+  }
+  if (left.inHours > 0) return context.l10n.expiresInHours(left.inHours);
+  if (left.inDays < 0) return context.l10n.expiredDaysAgo(left.inDays.abs());
+  return left.isNegative ? context.l10n.expired : context.l10n.expiresSoon;
+}

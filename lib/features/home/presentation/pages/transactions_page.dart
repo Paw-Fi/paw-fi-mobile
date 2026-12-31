@@ -1427,9 +1427,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
     final dialogResult = await MonekoAlertDialog.show(
       context: context,
-      title:
-          '${context.l10n.delete} ${_selectedIds.length} ${context.l10n.transactions}?',
-      description: context.l10n.confirmDeleteExpense,
+      title: context.l10n.deleteTransactionsTitle(_selectedIds.length),
+      description: context.l10n.thisActionCannotBeUndone,
       confirmLabel: context.l10n.delete,
       cancelLabel: context.l10n.cancel,
       isDestructive: true,
@@ -1491,8 +1490,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 
     final result = await MonekoAlertDialog.show(
       context: context,
-      title: l10n.delete,
-      description: l10n.confirmDeleteExpense,
+      title: l10n.deleteTransactionsTitle(1),
+      description: l10n.thisActionCannotBeUndone,
       confirmLabel: l10n.delete,
       isDestructive: true,
     );

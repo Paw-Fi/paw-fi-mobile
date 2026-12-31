@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
+import 'package:moneko/features/recurring/presentation/utils/recurring_occurrence_schedule.dart';
 
 void main() {
   test('reminder identity survives schedule cache serialization', () {
@@ -132,5 +134,55 @@ void main() {
       transaction.getNextOccurrence(DateTime(2026, 8, 1)),
       DateTime(2026, 8, 15),
     );
+  });
+
+  test('a stored interval that is not whole is never due, and read safely', () {
+    RecurringTransaction series(Object? interval) =>
+        RecurringTransaction.fromJson({
+          'id': 'series',
+          'date': '2026-01-10',
+          'category': 'housing',
+          'amount_cents': 90000,
+          'currency': 'JPY',
+          'type': 'expense',
+          'created_at': '2026-01-10T00:00:00Z',
+          'recurrence_rule': {
+            'frequency': 'monthly',
+            'anchor_date': '2026-01-10',
+            'interval': interval,
+          },
+        });
+    final now = DateTime(2026, 6, 1);
+    for (final (stored, interval) in [
+      (null, null),
+      ('', null),
+      (2, 2),
+      (2.0, 2),
+      ('3', 3),
+    ]) {
+      final item = series(stored);
+      expect(item.recurrenceRule!.interval, interval, reason: '$stored');
+      expect(item.isActiveOn(now), isTrue, reason: '$stored');
+    }
+    for (final stored in [1.5, '1.5', 'x']) {
+      final item = series(stored);
+      final rule = item.recurrenceRule!;
+      expect(item.isActiveOn(now), isFalse, reason: '$stored');
+      expect(item.getNextSkippableOccurrence(now), isNull);
+      expect(getOccurrencesList(item, now), isEmpty);
+      expect(rule.latestSlotOnOrBefore(now), isNull);
+      expect(
+        projectRecurringTransactionsAsExpenseEntries(
+          recurringTransactions: [item],
+          rangeStart: DateTime(2026),
+          rangeEnd: now,
+          includeUnconfirmedOccurrences: true,
+        ),
+        isEmpty,
+      );
+      // Written back as it is stored, until the user chooses another.
+      expect(rule.copyWith().toJson()['interval'], stored);
+      expect(rule.copyWith(interval: 2).toJson()['interval'], 2);
+    }
   });
 }

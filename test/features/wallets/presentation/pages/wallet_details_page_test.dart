@@ -611,6 +611,7 @@ void main() {
     WalletEntity walletWith({
       required bool isDefault,
       bool isSystem = false,
+      bool isArchived = false,
       String userId = 'user-1',
       String? householdId,
     }) =>
@@ -626,7 +627,7 @@ void main() {
           goalAmountCents: null,
           isDefault: isDefault,
           isSystem: isSystem,
-          isArchived: false,
+          isArchived: isArchived,
           currentBalanceCents: 0,
         );
 
@@ -720,6 +721,17 @@ void main() {
 
       final l10n = tester.element(find.byType(WalletDetailsPage)).l10n;
       expect(find.text(l10n.deleteWalletWarning), findsOneWidget);
+    });
+
+    testWidgets('an archived wallet, which the server never changes, has no '
+        'Edit', (tester) async {
+      await openMenu(tester, walletWith(isDefault: false));
+      expect(find.text('Edit'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      await openMenu(tester, walletWith(isDefault: false, isArchived: true));
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('DELETE'), findsOneWidget);
     });
 
     testWidgets('the default wallet offers Archive and Delete', (tester) async {

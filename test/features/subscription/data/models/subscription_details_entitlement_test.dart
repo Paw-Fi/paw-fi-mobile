@@ -187,7 +187,7 @@ void main() {
       final end = DateTime.now().add(const Duration(days: 6, hours: 1));
       expect(
         details(status: 'canceled', currentPeriodEnd: end).renewalInfo(l10n),
-        l10n.accessEndsInDays(6),
+        l10n.accessEndsInDays(7),
       );
       expect(
         details(

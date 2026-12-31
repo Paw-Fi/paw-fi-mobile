@@ -68,6 +68,13 @@ String? resolveImportAccountIdForCurrency({
     final hasValidMerchantLabel = merchantLabel != null &&
         merchantLabel.isNotEmpty &&
         merchantLabel.length <= 255;
+    // The server refuses a longer merchant: its text is then the note, unless
+    // the row has one. Desktop does the same (import-api.ts).
+    final note = description != null && description.isNotEmpty
+        ? description
+        : hasValidMerchantLabel
+            ? null
+            : merchant;
 
     return <String, dynamic>{
       'type': row.type ?? 'expense',
@@ -79,8 +86,7 @@ String? resolveImportAccountIdForCurrency({
       'clientCreatedAt':
           (timestampForDate?.call(row.date!) ?? safeTimestamp.toUtc())
               .toIso8601String(),
-      if (description != null && description.isNotEmpty)
-        'description': description,
+      if (note != null && note.isNotEmpty) 'description': note,
       if (hasValidMerchantLabel) 'merchant': merchantLabel,
       if (row.merchantAutoResolutionBlocked)
         'merchantAutoResolutionBlocked': true,

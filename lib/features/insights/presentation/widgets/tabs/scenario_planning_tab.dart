@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 import 'package:intl/intl.dart';
 
+import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/core/core.dart';
 import 'package:moneko/core/network/function_region.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
@@ -597,8 +598,9 @@ class _ScenarioPlanningTabContentState
                                         'userId': user
                                             .uid, // Not trusted by BE, just for logs
                                         'language':
-                                            Localizations.localeOf(context)
-                                                .languageCode,
+                                            preferredLanguageCodeFromLocale(
+                                          Localizations.localeOf(context),
+                                        ),
                                         'currency':
                                             widget.selectedCurrency ?? 'USD',
                                         if (selectedCurrencies != null)

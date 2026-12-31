@@ -1,8 +1,16 @@
 import 'dart:math' as math;
 
-int? parseSettlementAmountCents(String? raw) {
+import 'package:moneko/core/utils/money_parser.dart';
+
+/// With the app's [locale] the amount is read in its notation first, as in
+/// every other amount field.
+int? parseSettlementAmountCents(String? raw, {String? locale}) {
   final value = raw?.trim() ?? '';
   if (value.isEmpty) return null;
+  if (locale != null) {
+    final cents = readTypedCents(value, locale);
+    return cents != null && cents > 0 ? cents : null;
+  }
 
   // Currency belongs to the surrounding confirmed intent. Accepting a pasted
   // decoration here could silently turn "USD 10" into a CAD settlement.

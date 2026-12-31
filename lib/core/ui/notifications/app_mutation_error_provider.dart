@@ -37,6 +37,15 @@ const transactionSyncDelayedFeature = 'transaction_sync_delayed';
 /// rejected by the server and undone.
 const walletChangeErrorFeature = 'wallet_change';
 
+/// A queued shared budget was rejected by the server; nothing was saved.
+const sharedBudgetErrorFeature = 'shared_budget';
+
+/// The Space has another budget for that currency and period.
+const sharedBudgetExistsCode = 'SHARED_BUDGET_EXISTS';
+
+/// The database's answer to somebody who may not save budgets there.
+const sharedBudgetNotPermittedCode = '42501';
+
 /// A queued transfer (create, edit or delete) was rejected by the server and
 /// undone.
 const transferChangeErrorFeature = 'transfer_change';
@@ -208,6 +217,11 @@ void listenForAppMutationErrors(BuildContext context, WidgetRef ref) {
           pocketFeatureErrorMessage(l10n, next.originalError ?? '') ??
               l10n.failedToUpdateBudget,
         categoryLearningErrorFeature => l10n.preferenceUpdateFailed,
+        sharedBudgetErrorFeature => switch (next.code) {
+          sharedBudgetExistsCode => l10n.sharedBudgetExists,
+          sharedBudgetNotPermittedCode => l10n.errorNoPermission,
+          _ => l10n.failedToUpdateBudget,
+        },
         transactionEditErrorFeature => l10n.failedToUpdateExpense,
         walletChangeErrorFeature => l10n.walletChangeNotSaved,
         transferChangeErrorFeature => l10n.transferChangeNotSaved,

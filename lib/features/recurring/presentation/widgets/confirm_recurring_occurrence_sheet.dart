@@ -551,6 +551,10 @@ class _ConfirmRecurringOccurrenceFormState
         : widget.recurringTransaction.accountId;
   }
 
+  /// A reminder is done on a day that has come; only the next payment can be
+  /// dated ahead (complete_recurring_reminder_v1).
+  bool get _canDateAhead => widget.allowNextPreconfirmation && !_isReminder;
+
   DateTime _initialPaidDate() {
     final existing = widget.existingOccurrence;
     final today = effectiveToday(
@@ -558,7 +562,7 @@ class _ConfirmRecurringOccurrenceFormState
     );
     return existing?.completionDate ??
         existing?.paidDate ??
-        (widget.allowNextPreconfirmation
+        (_canDateAhead
             ? widget.scheduledOccurrenceDate
             : widget.scheduledOccurrenceDate.isAfter(today)
             ? today
@@ -670,7 +674,7 @@ class _ConfirmRecurringOccurrenceFormState
     final keepsPaidDate =
         _isEditing && DateUtils.isSameDay(_paidDate, _initialPaidDate());
     if (!_isSettlementLocked &&
-        !isNextPreconfirmation &&
+        !(isNextPreconfirmation && _canDateAhead) &&
         !keepsPaidDate &&
         _paidDate.isAfter(today)) {
       setState(
@@ -1071,8 +1075,7 @@ class _ConfirmRecurringOccurrenceFormState
                           onTap: _isSubmitting
                               ? () {}
                               : () async {
-                                  final lastDate =
-                                      widget.allowNextPreconfirmation
+                                  final lastDate = _canDateAhead
                                       ? DateTime(2100, 12, 31)
                                       : effectiveToday(
                                           preferredTimezone: ref.read(

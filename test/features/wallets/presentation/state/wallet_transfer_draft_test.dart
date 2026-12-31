@@ -62,6 +62,12 @@ void main() {
       expect(parseTransferRateInput('1,0825', 'de'), '1.0825');
       expect(parseTransferRateInput('1.234,5', 'de'), '1234.5');
       expect(parseTransferRateInput('1,234.5', 'en'), '1234.5');
+      // The other notation is a rate too, never a thousandfold one.
+      expect(parseTransferRateInput('1,0825', 'en'), '1.0825');
+      expect(parseTransferRateInput('12,50', 'en'), '12.5');
+      expect(parseTransferRateInput('1.234,56', 'en'), '1234.56');
+      expect(parseTransferRateInput('1 234,56', 'ja'), '1234.56');
+      expect(parseTransferRateInput('1.0825', 'de'), '1.0825');
       // Arabic-Indic digits and the Arabic decimal separator.
       expect(parseTransferRateInput('١٫٥', 'ar'), '1.5');
       for (final invalid in [

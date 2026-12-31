@@ -9,6 +9,7 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/state/state.dart';
+import 'package:moneko/features/import/domain/import_models.dart';
 import 'package:moneko/features/import/domain/import_source_app.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_notifier.dart';
 import 'package:moneko/features/import/presentation/state/import_wizard_state.dart';
@@ -29,10 +30,14 @@ class ImportWizardPage extends ConsumerStatefulWidget {
     super.key,
     this.lockPersonalTarget = false,
     this.sourceApp,
+    this.file,
   });
 
   final bool lockPersonalTarget;
   final ImportSourceApp? sourceApp;
+
+  /// Already picked: the wizard opens on it instead of asking for one.
+  final ImportSpreadsheet? file;
 
   @override
   ConsumerState<ImportWizardPage> createState() => _ImportWizardPageState();
@@ -67,6 +72,12 @@ class _ImportWizardPageState extends ConsumerState<ImportWizardPage> {
               householdId: null,
               isPortfolio: false,
             );
+      });
+    }
+    if (widget.file case final file?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(importWizardProvider.notifier).openSpreadsheet(file);
       });
     }
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/features/onboarding/data/onboarding_preauth_draft_store.dart';
 import 'package:moneko/features/onboarding/domain/budget_recommender.dart';
 import 'package:moneko/features/onboarding/domain/preauth_budget_amounts.dart';
@@ -15,6 +16,7 @@ Future<double?> showBudgetAmountDialog(
   BuildContext context, {
   required double initialAmount,
 }) async {
+  final locale = intlSafeLocaleName(Localizations.localeOf(context));
   final result = await MonekoAlertDialog.show(
     context: context,
     title: context.l10n.onboardingBudgetAmountLabel,
@@ -26,12 +28,13 @@ Future<double?> showBudgetAmountDialog(
       placeholder: '0',
       isRequired: true,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      validationPattern: manualPreauthBudgetInputPattern,
+      validator: (text) =>
+          parseManualPreauthBudgetAmount(text, locale: locale) != null,
       validationMessage: context.l10n.onboardingPreAuthAdjustBudgetValidation,
     ),
   );
   if (result == null || !result.confirmed || result.text == null) return null;
-  return parseManualPreauthBudgetAmount(result.text!);
+  return parseManualPreauthBudgetAmount(result.text!, locale: locale);
 }
 
 /// Asks for the amount of [draft]'s plan, which now is [currentAmount]. Null

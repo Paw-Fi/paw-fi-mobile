@@ -18,12 +18,14 @@ import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import '../../../../core/config/storage_config.dart';
+import 'package:moneko/core/utils/error_handler.dart';
 import 'package:moneko/core/utils/image_compressor.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_config_codec.dart';
 import 'package:moneko/features/home/presentation/widgets/custom_split_sheet.dart';
 import 'package:moneko/core/sync/derived_cache_purge.dart';
 import 'package:moneko/features/home/presentation/state/view_mode_provider.dart';
 import 'package:moneko/features/profile/presentation/widgets/notification_choice_tile.dart';
+import 'package:moneko/features/subscription/presentation/widgets/plus_locked_sheet.dart';
 
 import '../../domain/entities/household.dart';
 import '../providers/household_providers.dart';
@@ -659,7 +661,13 @@ class _HouseholdSettingsPageState extends ConsumerState<HouseholdSettingsPage> {
         AppToast.success(context, context.l10n.householdUpdatedSuccessfully);
       }
     } catch (error, stackTrace) {
-      if (mounted) {
+      if (!mounted) return;
+      if (ErrorHandler.isPlusFeatureLimitError(error)) {
+        await PlusLockedSheet.show(
+          context,
+          highlightedFeature: PlusFeature.spaceCreation,
+        );
+      } else {
         final l10n = context.l10n;
         AppToast.error(
           context,

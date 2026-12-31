@@ -682,6 +682,42 @@ void main() {
     },
   );
 
+  test('a rate an older version cut is not compared', () async {
+    await start();
+    await storeTransfer(1000);
+    transfers[_transferId]!['exchange_rate'] = '1.082514285714285714285714';
+    await db.writeOptimisticWalletTransferUpdate(
+      originalEntries: _legs(_transferRow(1000)),
+      updatedEntries: _legs(_transferRow(1200)),
+      clientMutationId: 'mobile:wallet_update-transfer_1',
+      transferId: _transferId,
+      payload: {
+        'functionName': 'update-wallet-transfer',
+        'userId': 'owner',
+        'requestBody': {
+          'transferId': _transferId,
+          'fromAccountId': 'from',
+          'toAccountId': 'to',
+          'amountCents': 1200,
+          'currency': 'USD',
+          'date': '2026-12-01',
+          'time': null,
+          'baseline': {
+            'amount_cents': 1000,
+            'exchange_rate': 1.0825142857142857,
+          },
+        },
+        'affectedWalletIds': ['from', 'to'],
+      },
+    );
+
+    await drain();
+
+    expect(sentTransferEdits().single['baseline'], {'amount_cents': 1000});
+    expect(transfers[_transferId]!['amount_cents'], 1200);
+    expect(container.read(appMutationErrorProvider), isNull);
+  });
+
   test('a transfer edit queued behind a rejected one compares with what that '
       'one was made from', () async {
     await start();

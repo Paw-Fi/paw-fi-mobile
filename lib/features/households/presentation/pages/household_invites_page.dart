@@ -15,6 +15,7 @@ import '../widgets/household_invite_composer.dart';
 import '../widgets/household_invite_qr_sheet.dart';
 import '../utils/invite_link_utils.dart';
 import '../utils/household_member_permissions.dart';
+import '../utils/household_ui_utils.dart';
 import '../utils/space_failure_text.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -351,9 +352,7 @@ class _InviteCard extends StatelessWidget {
                 Text(
                   invite.expiresAt == null
                       ? context.l10n.inviteNeverExpires
-                      : (isExpired
-                          ? '${context.l10n.expired} ${_formatDate(invite.expiresAt!)}'
-                          : '${context.l10n.expires} ${_formatDate(invite.expiresAt!)}'),
+                      : householdInviteExpiryLabel(context, invite.expiresAt!),
                   style: TextStyle(
                     fontSize: 12,
                     color: isExpired
@@ -406,20 +405,6 @@ class _InviteCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    final difference = date.difference(now);
-
-    if (difference.inDays > 0) {
-      return 'in ${difference.inDays} day${difference.inDays > 1 ? 's' : ''}';
-    } else if (difference.inHours > 0) {
-      return 'in ${difference.inHours} hour${difference.inHours > 1 ? 's' : ''}';
-    } else if (difference.inDays < 0) {
-      return '${difference.inDays.abs()} day${difference.inDays.abs() > 1 ? 's' : ''} ago';
-    }
-    return 'soon';
   }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// Fields that can be mapped from CSV columns to import data.
 enum ImportField {
   date,
@@ -117,7 +119,30 @@ class MappingResult {
     required this.mapping,
     required this.confidence,
     this.sampleValidRate,
+    this.hasSuggestedColumns = false,
   });
+
+  /// The merchant or description column was found by its values alone.
+  final bool hasSuggestedColumns;
+
+  /// Whether nobody has to map the columns: high confidence and most sample
+  /// rows parsed. Confident headers over bad data would otherwise show garbage
+  /// in the preview.
+  bool get isReady =>
+      confidence == MappingConfidence.high && (sampleValidRate ?? 0) >= 0.7;
+}
+
+/// A spreadsheet or CSV file read before the import wizard opens.
+class ImportSpreadsheet {
+  const ImportSpreadsheet({
+    required this.name,
+    required this.extension,
+    required this.bytes,
+  });
+
+  final String name;
+  final String extension;
+  final Uint8List bytes;
 }
 
 /// Detected bank/app format hint, used to show the user what format was found.
@@ -177,6 +202,10 @@ class ImportTable {
   /// The rows are the server's analysed items: each one is shown.
   final bool isAnalyzed;
 
+  /// False when the file names no column: [headers] then only counts them, and
+  /// the app shows each column by its number.
+  final bool hasHeader;
+
   const ImportTable({
     required this.headers,
     required this.rows,
@@ -185,6 +214,7 @@ class ImportTable {
     this.merchantAutoResolutionBlockedRowIndices = const {},
     this.numericCells,
     this.isAnalyzed = false,
+    this.hasHeader = true,
   });
 }
 
@@ -198,11 +228,16 @@ class ImportMapping {
   /// Overall confidence of this mapping. Null for manually-constructed mappings.
   final MappingConfidence? confidence;
 
+  /// The two columns that hold the amounts of a [hasSplitDebitCredit] file that
+  /// does not show which one is the money spent: the user is asked.
+  final (int, int)? unsureSplit;
+
   const ImportMapping({
     required this.fieldToColumnIndex,
     this.hasHeader = true,
     this.hasSplitDebitCredit = false,
     this.confidence,
+    this.unsureSplit,
   });
 
   /// Whether this mapping has enough required fields to attempt parsing.
@@ -228,6 +263,28 @@ class ImportMapping {
       hasHeader: hasHeader,
       hasSplitDebitCredit: hasSplitDebitCredit,
       confidence: confidence,
+      // Chosen by hand: nothing is left to ask.
+      unsureSplit: field == ImportField.debit || field == ImportField.credit
+          ? null
+          : unsureSplit,
+    );
+  }
+
+  /// The answer to [unsureSplit]; it can be changed.
+  ImportMapping copyWithSplitColumns({
+    required int debit,
+    required int credit,
+  }) {
+    return ImportMapping(
+      fieldToColumnIndex: {
+        ...fieldToColumnIndex,
+        ImportField.debit: debit,
+        ImportField.credit: credit,
+      },
+      hasHeader: hasHeader,
+      hasSplitDebitCredit: true,
+      confidence: confidence,
+      unsureSplit: unsureSplit,
     );
   }
 

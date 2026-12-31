@@ -47,20 +47,27 @@ void main() {
     expect(writes, [0, null]);
   });
 
-  testWidgets('keeps exact signed cents from a comma-decimal amount',
-      (tester) async {
-    final writes = <int?>[];
-    await _open(tester, writes, locale: const Locale('de'));
-    final input = find.byKey(const ValueKey('carry-target-input'));
-    await tester.ensureVisible(input);
-    await tester.enterText(input, '-12,31');
-    await tester.pumpAndSettle();
-    final save = find.byType(PrimaryAdaptiveButton);
-    await tester.ensureVisible(save);
-    await tester.tap(save);
-    await tester.pumpAndSettle();
-    expect(writes, [-1231]);
-  });
+  for (final (locale, text, cents) in [
+    ('de', '-12,31', -1231),
+    ('en', '-12,31', -1231),
+    ('en', '1.234,56', 123456),
+    ('ja', '1 234,56', 123456),
+  ]) {
+    testWidgets('keeps exact signed cents from $text in $locale',
+        (tester) async {
+      final writes = <int?>[];
+      await _open(tester, writes, locale: Locale(locale));
+      final input = find.byKey(const ValueKey('carry-target-input'));
+      await tester.ensureVisible(input);
+      await tester.enterText(input, text);
+      await tester.pumpAndSettle();
+      final save = find.byType(PrimaryAdaptiveButton);
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(writes, [cents]);
+    });
+  }
 
   for (final (name, failure, inlineError) in [
     (

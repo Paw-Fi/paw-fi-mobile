@@ -9,6 +9,7 @@ import 'package:moneko/features/households/domain/repositories/household_reposit
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_invite_composer_provider.dart';
 import 'package:moneko/features/households/presentation/widgets/household_invite_composer.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 class _EmptyInviteRepository implements HouseholdRepository {
   @override
@@ -232,5 +233,36 @@ void main() {
     expect(create.hitTestable(), findsOneWidget);
     expect(tester.takeException(), null);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('an invitation whose email was not sent says so above its link',
+      (tester) async {
+    late HouseholdInviteComposerNotifier notifier;
+    await tester.pumpWidget(ProviderScope(
+        overrides: [
+          currentUserIdProvider.overrideWithValue('user'),
+          householdInviteComposerProvider.overrideWith(
+              (ref, key) => notifier = HouseholdInviteComposerNotifier(
+                    createInvite: (draft) async {
+                      notifier.reportEmailNotSent();
+                      return 'https://moneko.io/invites/kept';
+                    },
+                    isActorActive: () => true,
+                  )),
+        ],
+        child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+                body: HouseholdInviteComposer(
+                    householdId: 'space', isReusable: false)))));
+    final notice = find.textContaining("couldn't send the email");
+    expect(notice, findsNothing);
+    final create = find.text('Create Invitation');
+    await tester.ensureVisible(create);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(notice, findsOneWidget);
+    expect(find.text('https://moneko.io/invites/kept'), findsOneWidget);
   });
 }

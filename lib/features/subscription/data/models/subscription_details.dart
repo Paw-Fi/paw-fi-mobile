@@ -49,8 +49,7 @@ class SubscriptionDetails {
     if (subscription!.status?.toLowerCase() == 'trialing' &&
         subscription!.currentPeriodEnd != null) {
       final trialEnd = subscription!.currentPeriodEnd!;
-      final now = DateTime.now();
-      final daysLeft = trialEnd.difference(now).inDays + 1;
+      final daysLeft = _daysUntil(trialEnd);
 
       if (daysLeft > 0) {
         return l10n.trialEndsInDays(daysLeft);
@@ -64,7 +63,7 @@ class SubscriptionDetails {
       final accessEnd =
           subscription!.commitmentEnd ?? subscription!.currentPeriodEnd;
       if (accessEnd != null) {
-        final daysLeft = accessEnd.difference(DateTime.now()).inDays;
+        final daysLeft = _daysUntil(accessEnd);
         return daysLeft > 0
             ? l10n.accessEndsInDays(daysLeft)
             : l10n.subscriptionEnded;
@@ -80,8 +79,7 @@ class SubscriptionDetails {
     if (subscription!.status?.toLowerCase() == 'canceled' &&
         subscription!.currentPeriodEnd != null) {
       final endDate = subscription!.currentPeriodEnd!;
-      final now = DateTime.now();
-      final daysLeft = endDate.difference(now).inDays;
+      final daysLeft = _daysUntil(endDate);
 
       if (daysLeft > 0) {
         return l10n.accessEndsInDays(daysLeft);
@@ -92,6 +90,12 @@ class SubscriptionDetails {
 
     return null;
   }
+
+  /// A started day counts as a whole one; 0 or less once [end] has passed.
+  int _daysUntil(DateTime end) =>
+      (end.difference(DateTime.now()).inMilliseconds /
+              Duration.millisecondsPerDay)
+          .ceil();
 
   bool get hasActiveSubscription {
     if (subscription?.plan == null ||

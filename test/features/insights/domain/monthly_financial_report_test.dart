@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moneko/features/insights/domain/monthly_financial_report.dart';
+import 'package:moneko/l10n/app_localizations_de.dart';
 
 void main() {
   group('buildMonthlyFinancialReport', () {
@@ -26,6 +27,33 @@ void main() {
       expect(report.cashFlowHealth?.lowWaterBalance, -7600);
       expect(report.netWorthTrend?.change, 2500);
       expect(report.netWorthTrend?.changePercent, 0.25);
+    });
+
+    test('a row without a merchant is named in the language of the app', () {
+      final report = buildMonthlyFinancialReport(
+        MonthlyReportInput(
+          monthStart: DateTime(2026, 5),
+          now: DateTime(2026, 5, 10),
+          currencyCode: 'EUR',
+          currentBalance: 1000,
+          currentMonthTransactions: const [],
+          previousMonthTransactions: const [],
+          budgetItems: const [],
+          recurringItems: const [],
+          futureTransactions: [
+            _tx('a', DateTime(2026, 5, 12), 10, category: 'groceries'),
+            _tx('b', DateTime(2026, 5, 13), 10, category: 'Подарки маме'),
+            _tx('c', DateTime(2026, 5, 14), 10, category: ''),
+            _tx('d', DateTime(2026, 5, 15), 10, category: '', type: 'income'),
+            _tx('e', DateTime(2026, 5, 16), 10, merchant: 'REWE'),
+          ],
+        ),
+        l10n: AppLocalizationsDe(),
+      );
+      expect(
+        report.upcomingObligations.map((item) => item.name),
+        ['Lebensmittel', 'Подарки Маме', 'Ausgabe', 'Einkommen', 'REWE'],
+      );
     });
 
     test('a period without a balance has no figure built on one', () {

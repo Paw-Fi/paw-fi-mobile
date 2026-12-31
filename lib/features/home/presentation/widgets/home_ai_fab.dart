@@ -78,6 +78,9 @@ import 'package:moneko/features/households/presentation/providers/household_opti
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/households/presentation/utils/optimistic_split_group_builder.dart';
+import 'package:moneko/features/import/data/import_local_parser.dart';
+import 'package:moneko/features/import/domain/import_models.dart';
+import 'package:moneko/features/import/presentation/pages/import_wizard_page.dart';
 import 'package:moneko/shared/widgets/moneko_alert_dialog.dart';
 import 'package:moneko/shared/widgets/blocking_processing_dialog.dart';
 import 'package:moneko/shared/widgets/merchant_entry_sheet.dart';
@@ -2079,12 +2082,33 @@ Future<void> handleAiFileUpload(
       AppToast.error(context, context.l10n.aiFileTooLargeToAnalyze);
       return;
     }
+    final extension = file.extension?.toLowerCase();
+    // The import wizard keeps the file's own titles, categories and currencies.
+    // AI reads what it cannot, and what goes to a Pocket.
+    if (pocketContext == null &&
+        !ref.read(previewModeProvider).isActive &&
+        const ['csv', 'xlsx', 'xls'].contains(extension)) {
+      final spreadsheet = ImportSpreadsheet(
+        name: file.name,
+        extension: extension!,
+        bytes: bytes,
+      );
+      final isReadable = await isReadableImportSpreadsheet(spreadsheet);
+      if (!context.mounted || !consentOwner.isCurrentActor) return;
+      if (isReadable) {
+        await Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ImportWizardPage(file: spreadsheet),
+          ),
+        );
+        return;
+      }
+    }
+
     final base64Data = await foundation.compute<List<int>, String>(
       base64Encode,
       bytes,
     );
-
-    final extension = file.extension?.toLowerCase();
     String contentType = 'application/octet-stream';
     if (extension == 'csv') {
       contentType = 'text/csv';

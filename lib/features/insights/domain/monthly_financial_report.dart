@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:intl/intl.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
+import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:moneko/l10n/app_localizations_en.dart';
 
@@ -595,7 +596,7 @@ MonthlyFinancialReport buildMonthlyFinancialReport(
       .map(
         (tx) => MonthlyCashFlowItem(
           date: tx.date,
-          name: _cashFlowName(tx),
+          name: _cashFlowName(tx, localizations),
           amount: (tx.nativeAmount ?? tx.amount).abs(),
           type: tx.type.toLowerCase() == 'income' ? 'income' : 'expense',
           currencyCode: tx.nativeCurrencyCode ?? tx.currencyCode,
@@ -901,7 +902,7 @@ List<MonthlyCashFlowPoint> _buildCashFlowForecast({
         tx.type.toLowerCase() == 'income' ? tx.amount.abs() : -tx.amount.abs();
     points.add(
       MonthlyCashFlowPoint(
-        label: _cashFlowName(tx),
+        label: _cashFlowName(tx, l10n),
         balance: _roundMoney(running),
         sourceTransactionId: tx.id,
         recurringId: tx.recurringId,
@@ -1507,11 +1508,14 @@ String _subscriptionNote(
   }
 }
 
-String _cashFlowName(MonthlyReportTransactionInput tx) {
+String _cashFlowName(MonthlyReportTransactionInput tx, AppLocalizations l10n) {
   final merchant = tx.merchant?.trim();
   if (merchant != null && merchant.isNotEmpty) return merchant;
   final category = tx.category.trim();
-  return category.isEmpty ? _titleCase(tx.type) : _titleCase(category);
+  if (category.isEmpty) {
+    return tx.type.toLowerCase() == 'income' ? l10n.income : l10n.expense;
+  }
+  return localizedCategoryName(l10n, category);
 }
 
 List<String> _transactionIdsForCategory(

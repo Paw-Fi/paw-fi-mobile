@@ -174,6 +174,20 @@ void main() {
     },
   );
 
+  testWidgets('a failed read says so and can be tried again', (tester) async {
+    reads = [
+      () async => throw StateError('offline'),
+      () async => const [_owedToUser],
+    ];
+    await pump(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Error loading data'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Error loading data'), findsNothing);
+    expect(find.textContaining('Ana owes you'), findsOneWidget);
+  });
+
   testWidgets('a changed balance records nothing and asks to check again', (
     tester,
   ) async {

@@ -1,6 +1,17 @@
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet.dart';
 import 'package:moneko/features/wallets/domain/entities/wallet_transfer.dart';
+import 'package:moneko/l10n/app_localizations.dart';
+
+/// A transfer without a note is stored as 'Transfer in' or 'Transfer out'.
+String transferText(AppLocalizations l10n, String? category, String text) =>
+    category != 'transfers'
+        ? text
+        : switch (text) {
+            'Transfer in' => l10n.plaidTransferIn,
+            'Transfer out' => l10n.plaidTransferOut,
+            _ => text,
+          };
 
 List<String> walletTransferFeedEntryIds(String transferId) => <String>[
       'transfer:$transferId:out',

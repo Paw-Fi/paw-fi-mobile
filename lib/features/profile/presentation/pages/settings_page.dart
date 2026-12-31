@@ -2177,6 +2177,9 @@ const _maxTicketAttachments = 5;
 const _maxAttachmentBytes = 5 * 1024 * 1024;
 const _attachmentMinDimension = 1600;
 
+/// A whole report fits in a few characters of Chinese, Japanese or Korean.
+const _supportMessageMinLength = 4;
+
 class _SupportSheet extends HookConsumerWidget {
   const _SupportSheet({required this.mode});
 
@@ -2272,9 +2275,12 @@ class _SupportSheet extends HookConsumerWidget {
         );
         return;
       }
-      if (message.length < 10) {
+      if (message.length < _supportMessageMinLength) {
         HapticFeedback.mediumImpact();
-        AppToast.info(context, context.l10n.pleaseIncludeAtLeast10Characters);
+        AppToast.info(
+          context,
+          context.l10n.supportMessageTooShort(_supportMessageMinLength),
+        );
         return;
       }
       if (isSubmitting.value) return;

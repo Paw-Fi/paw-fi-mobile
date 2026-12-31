@@ -1044,6 +1044,18 @@ class AddRecurringSheet extends HookConsumerWidget {
         AppToast.error(context, context.l10n.recurringOccurrenceCountInvalid);
         return;
       }
+      // Like the server, dates stored that way before are left alone.
+      final lastDay = hasEndDate.value ? endDate.value : null;
+      if (lastDay != null &&
+          lastDay.isBefore(DateUtils.dateOnly(startDate.value)) &&
+          (hasEditedStartDate.value ||
+              !DateUtils.isSameDay(
+                lastDay,
+                existingTransaction?.recurrenceRule?.endDate,
+              ))) {
+        AppToast.error(context, context.l10n.recurringEndsBeforeStart);
+        return;
+      }
       final l10n = context.l10n;
       if (selectedCategory.value == null && !isRecurringReminder.value) {
         AppToast.error(context, context.l10n.pleaseSelectCategory);
@@ -1113,7 +1125,6 @@ class AddRecurringSheet extends HookConsumerWidget {
                 context,
                 double.parse(formatAmount(amount)),
               ),
-              currencySymbol,
             ),
           );
           return;
@@ -2590,12 +2601,20 @@ class AddRecurringSheet extends HookConsumerWidget {
                                                       await showTransactionDatePicker(
                                                         context: context,
                                                         currentDate:
-                                                            endDate.value ??
-                                                            startDate.value.add(
-                                                              const Duration(
-                                                                days: 365,
-                                                              ),
-                                                            ),
+                                                            endDate.value ==
+                                                                null
+                                                            ? startDate.value.add(
+                                                                const Duration(
+                                                                  days: 365,
+                                                                ),
+                                                              )
+                                                            : endDate.value!
+                                                                  .isBefore(
+                                                                    startDate
+                                                                        .value,
+                                                                  )
+                                                            ? startDate.value
+                                                            : endDate.value!,
                                                         firstDate:
                                                             startDate.value,
                                                         lastDate: DateTime(
@@ -2819,9 +2838,7 @@ class AddRecurringSheet extends HookConsumerWidget {
                                       context.l10n
                                           .youWillBeNotifiedBeforeEachOccurrence(
                                             reminderValue.value,
-                                            reminderUnit.value == 'days'
-                                                ? context.l10n.days
-                                                : context.l10n.hours,
+                                            reminderUnit.value,
                                           ),
                                       style: TextStyle(
                                         fontSize: 12,

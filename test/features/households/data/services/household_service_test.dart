@@ -186,6 +186,27 @@ void main() {
       expect(capturedBody!.containsKey('personal_message'), isFalse);
     });
 
+    for (final isSent in [true, false]) {
+      test('keeps the invitation and says if its email was sent: $isSent',
+          () async {
+        final response = _MockFunctionResponse();
+        when(() => response.status).thenReturn(200);
+        when(() => response.data)
+            .thenReturn({'token': 'TOKEN', 'email_sent': isSent});
+        when(() => functions.invoke('households-create-invite',
+            body: any(named: 'body'))).thenAnswer((_) async => response);
+
+        var notSent = 0;
+        final token = await service.createInvite(
+          householdId: 'hh_123',
+          invitedEmail: 'ami@example.test',
+          onEmailNotSent: () => notSent++,
+        );
+        expect(token, 'TOKEN');
+        expect(notSent, isSent ? 0 : 1);
+      });
+    }
+
     test('throws on non-200 response', () async {
       final response = _MockFunctionResponse();
       when(() => response.status).thenReturn(500);

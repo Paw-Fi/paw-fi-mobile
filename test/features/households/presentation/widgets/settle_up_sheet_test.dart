@@ -23,6 +23,30 @@ void main() {
       expect(parseSettlementAmountCents('1\u202F234,56'), 123456);
     });
 
+    test('reads the amount in the app language first', () {
+      for (final (locale, text, cents) in [
+        ('de', '1.234', 123400),
+        ('en', '1,234', 123400),
+        ('en', '12,50', 1250),
+        ('en', '1.234,56', 123456),
+        ('ja', '1 234,56', 123456),
+        ('ur', '۱۲٫۵۰', 1250),
+      ]) {
+        expect(
+          parseSettlementAmountCents(text, locale: locale),
+          cents,
+          reason: '$locale $text',
+        );
+      }
+      for (final refused in ['0', '-1', r'$66.11', '1.234', '66 11', '']) {
+        expect(
+          parseSettlementAmountCents(refused, locale: 'en'),
+          isNull,
+          reason: refused,
+        );
+      }
+    });
+
     test('rejects currency text, blank, zero, negative, and garbage', () {
       expect(parseSettlementAmountCents(null), isNull);
       expect(parseSettlementAmountCents(''), isNull);

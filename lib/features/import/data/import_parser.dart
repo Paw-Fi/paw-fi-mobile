@@ -34,7 +34,7 @@ String _onOneLine(String value) => value
 
 /// A reference people can read. Only a reference can be an ID: a description or
 /// merchant is the user's text and is kept as written.
-String? _readableImportReference(String? value) {
+String? readableImportReference(String? value) {
   final trimmed = _importText(value);
   if (trimmed == null) return null;
   if ((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
@@ -345,6 +345,7 @@ ImportTable parseImportTable(String content, {bool hasHeader = true}) {
     rows: dataRows,
     detectedDelimiter: delimiter,
     formatHint: formatHint,
+    hasHeader: headerLine != null,
   );
 }
 
@@ -799,7 +800,7 @@ ImportParsedRow parseRow(
   }
 
   final finalDescription =
-      _importText(descriptionValue) ?? _readableImportReference(referenceValue);
+      _importText(descriptionValue) ?? readableImportReference(referenceValue);
   final finalMerchant = _importText(merchantValue);
   final isUnsigned = amountCells.length == 1 && !_hasPlus(amountCell);
   final normalizedType = isUnread

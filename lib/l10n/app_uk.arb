@@ -103,7 +103,7 @@
   "canceledStatus": "Скасована",
   "pastDueStatus": "Прострочена",
   "trialStatus": "Пробний період активний",
-  "trialEndsInDays": "Пробний період завершиться через {days} дн.",
+  "trialEndsInDays": "{days, plural, one {Пробний період завершиться через {days} день} few {Пробний період завершиться через {days} дні} many {Пробний період завершиться через {days} днів} other {Пробний період завершиться через {days} дня}}",
   "@trialEndsInDays": {
     "placeholders": {
       "days": {
@@ -112,7 +112,7 @@
     }
   },
   "trialEnded": "Пробний період завершено",
-  "renewsInDays": "Поновлення через {days} дн.",
+  "renewsInDays": "{days, plural, one{Поновлення через {days} день} few{Поновлення через {days} дні} many{Поновлення через {days} днів} other{Поновлення через {days} дня}}",
   "@renewsInDays": {
     "placeholders": {
       "days": {
@@ -120,7 +120,7 @@
       }
     }
   },
-  "accessEndsInDays": "Членство завершиться через {days} дн.",
+  "accessEndsInDays": "{days, plural, one {Членство завершиться через {days} день} few {Членство завершиться через {days} дні} many {Членство завершиться через {days} днів} other {Членство завершиться через {days} дня}}",
   "@accessEndsInDays": {
     "placeholders": {
       "days": {
@@ -631,7 +631,7 @@
   "tryAgain": "Спробувати знову",
   "goToHousehold": "Перейти до групи",
   "expiresSoon": "Термін дії спливає",
-  "invitationValidUntil": "Запрошення дійсне до",
+  "invitationValidUntil": "Запрошення дійсне до {formattedDate}",
   "whatYoullGet": "Що ви отримаєте",
   "viewSharedBudgetsAndExpenses": "Перегляд спільних бюджетів та витрат",
   "trackHouseholdFinancialHealth": "Стежити за фінансами групи",
@@ -650,14 +650,6 @@
   "thisYear": "Цей рік",
   "allTime": "За весь час",
   "@householdCreate": {},
-  "nameMinLength": "Назва має містити щонайменше {min} символів",
-  "@nameMinLength": {
-    "placeholders": {
-      "min": {
-        "type": "int"
-      }
-    }
-  },
   "@customSplitSheet": {},
   "splitExpense": "Розділити витрату",
   "percent": "Відсоток",
@@ -1077,7 +1069,7 @@
   "setReminder": "Встановити нагадування",
   "updateRecurringTransaction": "Оновити Періодичну Транзакцію",
   "addRecurringTransaction": "Додати Періодичну Транзакцію",
-  "youWillBeNotifiedBeforeEachOccurrence": "Ви будете сповіщені за {value} {unit} до кожної події",
+  "youWillBeNotifiedBeforeEachOccurrence": "Щоразу нагадуватимемо за {unit, select, hours {{value, plural, one {{value} годину} few {{value} години} many {{value} годин} other {{value} години}}} other {{value, plural, one {{value} день} few {{value} дні} many {{value} днів} other {{value} дня}}}}",
   "@youWillBeNotifiedBeforeEachOccurrence": {
     "placeholders": {
       "value": {
@@ -1896,9 +1888,10 @@
   "importStepSelect": "Вибір",
   "importStepMap": "Зіставлення",
   "importStepPreview": "Перегляд",
-  "importSelectFileHint": "Виберіть файл CSV або TXT для імпорту",
+  "importSelectFileHint": "Виберіть файл для імпорту",
+  "importColumnNumber": "Стовпець {number}",
   "noFileSelected": "Файл не вибрано",
-  "csvTxtSupported": "Підтримуються CSV, PDF, XLSX та XLS",
+  "csvTxtSupported": "Підтримуються CSV, TSV, TXT, PDF, XLSX та XLS",
   "importNoTable": "Дані ще не завантажено",
   "selectColumn": "Виберіть стовпець",
   "importMapHint": "Зіставте стовпці з полями",
@@ -2099,7 +2092,7 @@
   "attachAScreenshot": "Додати скріншот",
   "chooseFromLibrary": "Вибрати з галереї",
   "pleaseDescribeTheIssueBeforeSubmitting": "Будь ласка, опишіть проблему перед відправленням.",
-  "pleaseIncludeAtLeast10Characters": "Будь ласка, введіть щонайменше 10 символів, щоб ми могли правильно опрацювати звернення.",
+  "supportMessageTooShort": "Напишіть трохи докладніше: щонайменше {count, plural, one {{count} символ} few {{count} символи} many {{count} символів} other {{count} символу}}.",
   "ticketSubmittedWeWillFollowUpSoon": "Звернення надіслано. Ми скоро зв’яжемося з вами.",
   "somethingWentWrongWhileSubmittingTicket": "Під час надсилання звернення щось пішло не так. Будь ласка, спробуйте ще раз.",
   "submit": "Надіслати",
@@ -2822,6 +2815,7 @@
   "balanceMayGoNegative": "Баланс може стати від’ємним",
   "daysRemainingLabel": "Залишилося {count} дн.",
   "vsLastMonth": "{amount} порівняно з минулим місяцем",
+  "vsPreviousPeriod": "{amount} порівняно з попереднім періодом",
   "categoryNeedsAttention": "{category} потребує уваги.",
   "categoriesNeedAttention": "{count} категорій потребують уваги.",
   "rateLabel": "Рівень {value}",
@@ -2892,6 +2886,7 @@
   "and": "і",
   "recentAverage": "нещодавнє середнє",
   "samePointLastMonth": "той самий момент минулого місяця",
+  "previousPeriodComparator": "у попередньому періоді",
   "categoryChangeThanComparator": "{category} на {change} {direction}, ніж {comparator}.",
   "categoryPercentChangeThanComparator": "{category} на {percent}% {direction}, ніж {comparator}.",
   "monthlyReportSummaryWatch": "Цього місяця ваш статус: {status}. Безпечна сума для витрат — {safeToSpend} {currencyCode}/день, а прогнозований баланс на кінець місяця — {forecastedBalance} {currencyCode}. Стежте за {watchItems}, бо цей показник рухається швидше, ніж очікувалося.",
@@ -3014,7 +3009,6 @@
   "biometricUnlock": "Біометричне розблокування",
   "useBiometricMethod": "Використовувати {method}",
   "useBiometricMethodQuestion": "Використовувати {method}?",
-  "unlockMonekoWithBiometricMethod": "Розблокувати Moneko за допомогою {method}",
   "unlockMonekoFasterWithBiometricMethod": "Розблоковуйте Moneko швидше за допомогою {method}. Ви все ще можете будь-коли використовувати код доступу.",
   "or": "або",
   "deviceBiometrics": "біометрія пристрою",
@@ -3481,9 +3475,9 @@
   "leaveWithoutSavingChanges": "Вийти без збереження змін?",
   "leave": "Вийти",
   "replaceReceiptPhoto": "Замінити фото чека",
-  "expiresInDays": "Термін дії закінчиться через {count, plural, =1 {1 день} other {{count} днів}}",
-  "expiresInHours": "Термін дії закінчиться через {count, plural, =1 {1 годину} other {{count} годин}}",
-  "expiredDaysAgo": "Термін дії закінчився {count, plural, =1 {1 день} other {{count} днів}} тому",
+  "expiresInDays": "Термін дії закінчиться через {count, plural, one {{count} день} few {{count} дні} many {{count} днів} other {{count} дня}}",
+  "expiresInHours": "Термін дії закінчиться через {count, plural, one {{count} годину} few {{count} години} many {{count} годин} other {{count} години}}",
+  "expiredDaysAgo": "Термін дії закінчився {count, plural, one {{count} день} few {{count} дні} many {{count} днів} other {{count} дня}} тому",
   "noInternetWhilePayingWithApplePay": "Немає інтернету під час оплати через Apple Pay?",
   "applePayOfflineSyncDescription": "Не хвилюйтеся. Moneko збереже транзакцію на вашому iPhone і автоматично синхронізує її, коли ви наступного разу відкриєте застосунок з підключенням до інтернету.",
   "dayOfTotal": "День {current} з {total}",
@@ -4530,5 +4524,39 @@
   "capturePrivacyNote": "ШІ читає сповіщення лише вибраних вами застосунків. Moneko ніколи не продає ваші дані.",
   "notificationCaptureMissingAttribution": "Moneko не вдалося підтвердити одержувача або джерело. Перевірте свої транзакції, перш ніж додавати цю вручну.",
   "notificationCaptureUnresolvedCurrency": "Moneko не вдалося підтвердити валюту. Перевірте свої транзакції, перш ніж додавати цю вручну.",
-  "notificationCaptureUnverified": "Moneko не вдалося підтвердити деталі. Перевірте свої транзакції, перш ніж додавати цю вручну."
+  "notificationCaptureUnverified": "Moneko не вдалося підтвердити деталі. Перевірте свої транзакції, перш ніж додавати цю вручну.",
+  "recurringEndsBeforeStart": "Дата закінчення раніше за дату початку.",
+  "invitationEmailNotSent": "Запрошення створено, але надіслати лист не вдалося. Поділіться посиланням нижче.",
+  "sharedBudgetExists": "Для цієї валюти та цього періоду вже є бюджет.",
+  "deleteTransactionsTitle": "{count, plural, one {Видалити {count} транзакцію?} few {Видалити {count} транзакції?} many {Видалити {count} транзакцій?} other {Видалити {count} транзакції?}}",
+  "categoryRuleFrom": "Замість",
+  "categoryRuleTo": "Використовувати",
+  "exportedAt": "Експортовано",
+  "exportRecordedBy": "Хто додав",
+  "exportFinancialActivity": "Характер операції",
+  "exportBankStatus": "Статус у банку",
+  "exportItems": "Позиції",
+  "exportPosted": "Проведено",
+  "exportRecordedPayment": "Записаний платіж",
+  "exportBankRecurring": "Визначено банком",
+  "plaidCashMovement": "Рух готівки",
+  "allTransactions": "Усі транзакції",
+  "categoryEmergencyFund": "Резервний фонд",
+  "categoryKitchenSupplies": "Товари для кухні",
+  "categoryPropertyTax": "Податок на нерухомість",
+  "categoryTools": "Інструменти",
+  "categoryGarden": "Сад",
+  "categoryFamilyOutings": "Сімейний відпочинок",
+  "categoryParks": "Парки",
+  "categoryLibrary": "Бібліотека",
+  "categorySpecialists": "Лікарі-спеціалісти",
+  "categoryHealthyFood": "Здорове харчування",
+  "categoryAlcohol": "Алкоголь",
+  "categorySoda": "Газовані напої",
+  "categoryCleaningServices": "Послуги прибирання",
+  "categoryToiletries": "Засоби гігієни",
+  "categoryCarWash": "Автомийка",
+  "categoryWearables": "Носимі гаджети",
+  "categoryCoaching": "Коучинг",
+  "categoryMealPrep": "Заготівля їжі"
 }

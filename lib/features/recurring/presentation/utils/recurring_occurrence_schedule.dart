@@ -29,6 +29,7 @@ List<DateTime> getOccurrencesList(
   if (transaction.recurrenceRule == null) return [transaction.date];
 
   final rule = transaction.recurrenceRule!;
+  if (rule.unusableInterval != null) return [];
   final interval = rule.interval ?? 1;
   final effectiveInterval = interval <= 0 ? 1 : interval;
   final dates = <DateTime>[];

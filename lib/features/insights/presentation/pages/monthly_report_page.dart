@@ -463,6 +463,7 @@ class MonthlyReportPage extends HookConsumerWidget {
                   report,
                   query,
                   canOpenReportDetails,
+                  isCompletedPeriod,
                 ),
                 if (!isCompletedPeriod) ...[
                   const SizedBox(height: 16),
@@ -575,17 +576,17 @@ class MonthlyReportPage extends HookConsumerWidget {
     bool isCompletedPeriod,
   ) {
     final budgetProgress = _budgetUsedProgress(report);
+    final isThisMonth = _isThisMonth(query, isCompletedPeriod);
     final spendingCaption = report.trendSummary.spendingChange == 0
         ? _paceStatus(context, report)
-        : context.l10n.vsLastMonth(_formatSignedCurrency(
-            report.trendSummary.spendingChange, report.currencyCode));
+        : _spendingComparison(context, report, isThisMonth);
 
     final items = [
       if (isCompletedPeriod)
         _MonthlyMetricSpec(
           label: context.l10n.income,
           value: formatCurrency(report.overview.income, report.currencyCode),
-          caption: context.l10n.vsLastMonth(_formatSignedCurrency(
+          caption: context.l10n.vsPreviousPeriod(_formatSignedCurrency(
             report.trendSummary.incomeChange,
             report.currencyCode,
           )),
@@ -721,6 +722,7 @@ class MonthlyReportPage extends HookConsumerWidget {
       context,
       colorScheme,
       report,
+      isThisMonth: _isThisMonth(query, isCompletedPeriod),
       isCompletedPeriod: isCompletedPeriod,
     ).take(3).toList();
 
@@ -759,7 +761,9 @@ class MonthlyReportPage extends HookConsumerWidget {
     MonthlyFinancialReport report,
     MonthlyReportQuery query,
     bool canOpenReportDetails,
+    bool isCompletedPeriod,
   ) {
+    final isThisMonth = _isThisMonth(query, isCompletedPeriod);
     final categories = report.categoryTrends.take(3).toList(growable: false);
 
     if (categories.isEmpty) {
@@ -789,7 +793,7 @@ class MonthlyReportPage extends HookConsumerWidget {
           _MonthlyReportDisclosureRow(
             colorScheme: colorScheme,
             title: getCategoryTranslation(context, item.name),
-            subtitle: _shortCategoryInsight(context, item),
+            subtitle: _shortCategoryInsight(context, item, isThisMonth),
             value: formatCurrency(item.currentSpent, report.currencyCode),
             accent: _statusColor(item.status, colorScheme),
             image: buildCategoryIcon(item.name, size: 20),
@@ -923,6 +927,7 @@ class MonthlyReportPage extends HookConsumerWidget {
     BuildContext context,
     ColorScheme colorScheme,
     MonthlyFinancialReport report, {
+    required bool isThisMonth,
     required bool isCompletedPeriod,
   }) {
     final items = <_MonthlyHighlightItem>[];
@@ -933,7 +938,7 @@ class MonthlyReportPage extends HookConsumerWidget {
           _MonthlyHighlightItem(
             title: _localizedAnomalyTitle(context, anomaly),
             label: _shortInsightCopy(
-              _localizedAnomalyDescription(context, anomaly),
+              _localizedAnomalyDescription(context, anomaly, isThisMonth),
             ),
             status: anomaly.status,
             icon: Icons.manage_search_rounded,
@@ -948,7 +953,7 @@ class MonthlyReportPage extends HookConsumerWidget {
       items.add(
         _MonthlyHighlightItem(
           title: context.l10n.categoryMovement,
-          label: _shortCategoryInsight(context, mover),
+          label: _shortCategoryInsight(context, mover, isThisMonth),
           status: mover.status,
           categoryName: mover.name,
           route:
@@ -1019,9 +1024,12 @@ class MonthlyReportPage extends HookConsumerWidget {
   }
 
   String _shortCategoryInsight(
-      BuildContext context, MonthlyCategoryTrendItem item) {
+    BuildContext context,
+    MonthlyCategoryTrendItem item,
+    bool isThisMonth,
+  ) {
     final change = item.previousChangePercent ?? item.baselineChangePercent;
-    if (change == null) return _localizedCategoryTrendInsight(context, item);
+    if (change == null) return _localizedCategoryTrendInsight(context, item, isThisMonth);
     final direction = change >= 0 ? context.l10n.higher : context.l10n.lower;
     return context.l10n.categoryIsPercentDirection(
         getCategoryTranslation(context, item.name),
@@ -1087,7 +1095,7 @@ class MonthlyReportPage extends HookConsumerWidget {
         _HealthRingMetric(
           label: context.l10n.income,
           value: formatCurrency(report.overview.income, report.currencyCode),
-          status: context.l10n.vsLastMonth(_formatSignedCurrency(
+          status: context.l10n.vsPreviousPeriod(_formatSignedCurrency(
             report.trendSummary.incomeChange,
             report.currencyCode,
           )),
@@ -1233,6 +1241,7 @@ String _localizedPaceInsight(
 String _localizedCategoryTrendInsight(
   BuildContext context,
   MonthlyCategoryTrendItem item,
+  bool isThisMonth,
 ) {
   final useBaseline = (item.baselineChangePercent?.abs() ?? 0) >
       (item.previousChangePercent?.abs() ?? 0);
@@ -1241,7 +1250,9 @@ String _localizedCategoryTrendInsight(
   final change = useBaseline ? item.baselineChange : item.previousChange;
   final comparator = useBaseline
       ? context.l10n.recentAverage
-      : context.l10n.samePointLastMonth;
+      : isThisMonth
+          ? context.l10n.samePointLastMonth
+          : context.l10n.previousPeriodComparator;
   final direction =
       (percent ?? change) >= 0 ? context.l10n.higher : context.l10n.lower;
   final category = getCategoryTranslation(context, item.name);
@@ -1274,6 +1285,7 @@ String _localizedAnomalyTitle(BuildContext context, MonthlyInsightItem item) {
 String _localizedAnomalyDescription(
   BuildContext context,
   MonthlyInsightItem item,
+  bool isThisMonth,
 ) {
   final categoryName = item.categoryName;
   final increasePercent = item.increasePercent;
@@ -1284,7 +1296,9 @@ String _localizedAnomalyDescription(
   }
   return context.l10n.categoryPercentChangeThanComparator(
     getCategoryTranslation(context, categoryName),
-    context.l10n.lastMonth,
+    isThisMonth
+        ? context.l10n.lastMonth
+        : context.l10n.previousPeriodComparator,
     context.l10n.higher,
     increasePercent,
   );
@@ -1409,6 +1423,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
           colorScheme,
           report,
           query,
+          isCompletedPeriod,
         );
       case MonthlyReportDetailKind.budget:
         return _buildBudgetDetail(context, colorScheme, report, query);
@@ -1421,7 +1436,13 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
           isCompletedPeriod,
         );
       case MonthlyReportDetailKind.categories:
-        return _buildCategoryDetail(context, colorScheme, report, query);
+        return _buildCategoryDetail(
+          context,
+          colorScheme,
+          report,
+          query,
+          isCompletedPeriod,
+        );
       case MonthlyReportDetailKind.recurring:
         return _buildRecurringDetail(context, colorScheme, report, query);
     }
@@ -1786,7 +1807,9 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
     ColorScheme colorScheme,
     MonthlyFinancialReport report,
     MonthlyReportQuery query,
+    bool isCompletedPeriod,
   ) {
+    final isThisMonth = _isThisMonth(query, isCompletedPeriod);
     final statusColor = _statusColor(report.overview.status, colorScheme);
     final fastCategories = report.spendingPace
         .where(
@@ -1822,8 +1845,8 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
           status: context.l10n.spending,
           title: context.l10n.spending,
           value: formatCurrency(report.overview.spending, report.currencyCode),
-          caption: context.l10n.vsLastMonth(_formatSignedCurrency(
-              report.trendSummary.spendingChange, report.currencyCode)),
+          caption:
+              _spendingComparison(context, report, isThisMonth),
           accent: statusColor,
           visual: _MonthlyReportMiniBarChart(
             colorScheme: colorScheme,
@@ -1881,7 +1904,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               colorScheme: colorScheme,
               label: context.l10n.patternCheck,
               title: _localizedAnomalyTitle(context, item),
-              body: _localizedAnomalyDescription(context, item),
+              body: _localizedAnomalyDescription(context, item, isThisMonth),
               accent: _statusColor(item.status, colorScheme),
               icon: Icons.manage_search_rounded,
               onTap: item.sourceTransactionIds.isEmpty
@@ -1889,7 +1912,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   : () => context.push(_monthlyReportDrillDownRouteFor(
                         query: query,
                         title: _localizedAnomalyTitle(context, item),
-                        subtitle: _localizedAnomalyDescription(context, item),
+                        subtitle: _localizedAnomalyDescription(context, item, isThisMonth),
                         sourceTransactionIds: item.sourceTransactionIds,
                       )),
             ),
@@ -2264,7 +2287,9 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
     ColorScheme colorScheme,
     MonthlyFinancialReport report,
     MonthlyReportQuery query,
+    bool isCompletedPeriod,
   ) {
+    final isThisMonth = _isThisMonth(query, isCompletedPeriod);
     final selected = selectedCategoryName == null
         ? null
         : report.categoryTrends.where(
@@ -2291,7 +2316,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               : formatCurrency(first.currentSpent, report.currencyCode),
           caption: first == null
               ? context.l10n.moreHistoryNeeded
-              : _detailCategoryCopy(context, first),
+              : _detailCategoryCopy(context, first, isThisMonth),
           accent: first == null
               ? colorScheme.info
               : _statusColor(first.status, colorScheme),
@@ -2323,7 +2348,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
               label: context.l10n.categoryMovement,
               title: getCategoryTranslation(context, item.name),
               body:
-                  '${_localizedCategoryTrendInsight(context, item)} ${context.l10n.currentSpendIs} ${formatCurrency(item.currentSpent, report.currencyCode)}.',
+                  '${_localizedCategoryTrendInsight(context, item, isThisMonth)} ${context.l10n.currentSpendIs} ${formatCurrency(item.currentSpent, report.currencyCode)}.',
               accent: _statusColor(item.status, colorScheme),
               categoryImage: buildCategoryIcon(item.name, size: 17),
               onTap: item.sourceTransactionIds.isEmpty
@@ -2331,7 +2356,7 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   : () => context.push(_monthlyReportDrillDownRouteFor(
                         query: query,
                         title: getCategoryTranslation(context, item.name),
-                        subtitle: _localizedCategoryTrendInsight(context, item),
+                        subtitle: _localizedCategoryTrendInsight(context, item, isThisMonth),
                         sourceTransactionIds: item.sourceTransactionIds,
                       )),
               visual: _MonthlyReportMiniBarChart(
@@ -2370,13 +2395,13 @@ class MonthlyReportDetailPage extends HookConsumerWidget {
                   colorScheme: colorScheme,
                   title: getCategoryTranslation(context, item.name),
                   value: formatCurrency(item.currentSpent, report.currencyCode),
-                  subtitle: _detailCategoryCopy(context, item),
+                  subtitle: _detailCategoryCopy(context, item, isThisMonth),
                   accent: _statusColor(item.status, colorScheme),
                   image: buildCategoryIcon(item.name, size: 20),
                   onTap: () => context.push(_monthlyReportDrillDownRouteFor(
                     query: query,
                     title: getCategoryTranslation(context, item.name),
-                    subtitle: _detailCategoryCopy(context, item),
+                    subtitle: _detailCategoryCopy(context, item, isThisMonth),
                     sourceTransactionIds: item.sourceTransactionIds,
                   )),
                   visual: _MonthlyReportMiniBarChart(
@@ -4590,6 +4615,23 @@ String _formatSignedCurrency(double value, String currencyCode) {
   return '$sign${formatCurrency(value, currencyCode)}';
 }
 
+/// Only the current month is compared with last month; a week, a year or an
+/// earlier month is compared with the period before it.
+bool _isThisMonth(MonthlyReportQuery query, bool isCompletedPeriod) =>
+    query.range == MonthlyReportRange.month && !isCompletedPeriod;
+
+String _spendingComparison(
+  BuildContext context,
+  MonthlyFinancialReport report,
+  bool isThisMonth,
+) {
+  final change = _formatSignedCurrency(
+      report.trendSummary.spendingChange, report.currencyCode);
+  return isThisMonth
+      ? context.l10n.vsLastMonth(change)
+      : context.l10n.vsPreviousPeriod(change);
+}
+
 String _formatShortDate(BuildContext context, DateTime date) {
   return MaterialLocalizations.of(context)
       .formatMediumDate(date)
@@ -4598,9 +4640,12 @@ String _formatShortDate(BuildContext context, DateTime date) {
 }
 
 String _detailCategoryCopy(
-    BuildContext context, MonthlyCategoryTrendItem item) {
+  BuildContext context,
+  MonthlyCategoryTrendItem item,
+  bool isThisMonth,
+) {
   final change = item.previousChangePercent ?? item.baselineChangePercent;
-  if (change == null) return _localizedCategoryTrendInsight(context, item);
+  if (change == null) return _localizedCategoryTrendInsight(context, item, isThisMonth);
   final direction = change >= 0 ? context.l10n.higher : context.l10n.lower;
   return context.l10n
       .percentDirectionThanComparison(_formatPercent(change.abs()), direction);
@@ -4692,7 +4737,7 @@ List<_HealthRingMetric> _buildDetailHealthRingMetrics(
       _HealthRingMetric(
         label: context.l10n.income,
         value: formatCurrency(report.overview.income, report.currencyCode),
-        status: context.l10n.vsLastMonth(_formatSignedCurrency(
+        status: context.l10n.vsPreviousPeriod(_formatSignedCurrency(
           report.trendSummary.incomeChange,
           report.currencyCode,
         )),

@@ -326,6 +326,7 @@ class _FakeHouseholdRepository implements HouseholdRepository {
     int expiresInDays = 7,
     bool isReusable = false,
     HouseholdRole invitedRole = HouseholdRole.admin,
+    void Function()? onEmailNotSent,
   }) => throw UnimplementedError();
 
   @override
@@ -2445,6 +2446,49 @@ void main() {
     // The type was not touched, so the save leaves it to the server.
     expect(saveNotifier().lastUpdateArgs?['isRecurringReminder'], isNull);
   });
+
+  for (final isStoredThatWay in [false, true]) {
+    testWidgets('a series cannot start after its end (stored: '
+        '$isStoredThatWay)', (tester) async {
+      final saveNotifier = await pumpPersonalEditor(
+        tester,
+        _recurringExpense(
+          id: 'exp_dates',
+          recurrenceRule: RecurrenceRule(
+            frequency: 'monthly',
+            anchorDate: DateTime(2026, 1, 1),
+            endDate: isStoredThatWay
+                ? DateTime(2025, 12, 31)
+                : DateTime(2026, 3, 1),
+          ),
+        ),
+      );
+      if (!isStoredThatWay) {
+        final start = find.text('Start Date');
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        Navigator.of(
+          tester.element(find.byType(DatePickerDialog)),
+        ).pop(DateTime(2026, 3, 2));
+        await tester.pumpAndSettle();
+      }
+      await _tapUpdateRecurringButton(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      // Like the server, dates stored before the check stay editable.
+      expect(
+        find.text('The end date is before the start date.'),
+        isStoredThatWay ? findsNothing : findsOneWidget,
+      );
+      if (isStoredThatWay) {
+        expect(saveNotifier().updateCalled, isTrue);
+      } else {
+        // Nothing asked for the notifier that saves.
+        expect(saveNotifier, throwsA(isA<TypeError>()));
+      }
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
 
   testWidgets('Ends swaps the date and count fields and hides both on Never', (
     tester,

@@ -700,8 +700,8 @@ class WalletDetailsPage extends HookConsumerWidget {
       }
       final confirmation = await MonekoAlertDialog.show(
         context: context,
-        title: context.l10n.delete,
-        description: context.l10n.confirmDeleteExpense,
+        title: context.l10n.deleteTransactionsTitle(1),
+        description: context.l10n.thisActionCannotBeUndone,
         confirmLabel: context.l10n.delete,
         isDestructive: true,
       );
@@ -914,11 +914,13 @@ class WalletDetailsPage extends HookConsumerWidget {
         ) !=
         false;
     final walletMenuItems = <AdaptivePopupMenuEntry>[
-      AdaptivePopupMenuItem<String>(
-        label: context.l10n.edit,
-        icon: PlatformInfo.isIOS26OrHigher() ? 'pencil' : Icons.edit,
-        value: 'edit',
-      ),
+      // The server changes no archived wallet.
+      if (!latestWallet.isArchived)
+        AdaptivePopupMenuItem<String>(
+          label: context.l10n.edit,
+          icon: PlatformInfo.isIOS26OrHigher() ? 'pencil' : Icons.edit,
+          value: 'edit',
+        ),
       // Any wallet may be archived, the default included (it stops being the
       // default; owner decision 2026-12-22).
       if (!latestWallet.isArchived && canManageWallet)
@@ -1063,7 +1065,10 @@ class WalletDetailsPage extends HookConsumerWidget {
                     icon: Icon(Icons.arrow_back_ios_new, color: textColor),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
-                  actions: [walletOverflowMenu, const SizedBox(width: 8)],
+                  actions: [
+                    if (walletMenuItems.isNotEmpty) walletOverflowMenu,
+                    const SizedBox(width: 8),
+                  ],
                   flexibleSpace: FlexibleSpaceBar(
                     stretchModes: const [
                       StretchMode.zoomBackground,

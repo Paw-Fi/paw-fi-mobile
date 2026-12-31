@@ -103,7 +103,7 @@
   "canceledStatus": "Отменена",
   "pastDueStatus": "Просрочена",
   "trialStatus": "Пробный период активен",
-  "trialEndsInDays": "Пробный период закончится через {days} дн.",
+  "trialEndsInDays": "{days, plural, one {Пробный период закончится через {days} день} few {Пробный период закончится через {days} дня} many {Пробный период закончится через {days} дней} other {Пробный период закончится через {days} дня}}",
   "@trialEndsInDays": {
     "placeholders": {
       "days": {
@@ -113,7 +113,7 @@
     "plural": "days"
   },
   "trialEnded": "Пробный период закончился",
-  "renewsInDays": "Продление через {days} дн.",
+  "renewsInDays": "{days, plural, one{Продление через {days} день} few{Продление через {days} дня} many{Продление через {days} дней} other{Продление через {days} дня}}",
   "@renewsInDays": {
     "placeholders": {
       "days": {
@@ -122,7 +122,7 @@
     },
     "plural": "days"
   },
-  "accessEndsInDays": "Членство закончится через {days} дн.",
+  "accessEndsInDays": "{days, plural, one {Членство закончится через {days} день} few {Членство закончится через {days} дня} many {Членство закончится через {days} дней} other {Членство закончится через {days} дня}}",
   "@accessEndsInDays": {
     "placeholders": {
       "days": {
@@ -675,14 +675,6 @@
   "thisYear": "В этом году",
   "allTime": "За всё время",
   "@householdCreate": {},
-  "nameMinLength": "Название должно быть не менее {min} символов",
-  "@nameMinLength": {
-    "placeholders": {
-      "min": {
-        "type": "int"
-      }
-    }
-  },
   "@customSplitSheet": {},
   "splitExpense": "Разделить расход",
   "percent": "Процент",
@@ -903,7 +895,7 @@
   "setReminder": "Установить напоминание",
   "updateRecurringTransaction": "Обновить Периодическую Транзакцию",
   "addRecurringTransaction": "Добавить Периодическую Транзакцию",
-  "youWillBeNotifiedBeforeEachOccurrence": "Вы будете уведомлены за {value} {unit} до каждого события",
+  "youWillBeNotifiedBeforeEachOccurrence": "Каждый раз будем напоминать за {unit, select, hours {{value, plural, one {{value} час} few {{value} часа} many {{value} часов} other {{value} часа}}} other {{value, plural, one {{value} день} few {{value} дня} many {{value} дней} other {{value} дня}}}}",
   "@youWillBeNotifiedBeforeEachOccurrence": {
     "placeholders": {
       "value": {
@@ -1854,9 +1846,10 @@
   "importStepSelect": "Выбор",
   "importStepMap": "Сопоставление",
   "importStepPreview": "Предпросмотр",
-  "importSelectFileHint": "Выберите файл CSV или TXT для импорта",
+  "importSelectFileHint": "Выберите файл для импорта",
+  "importColumnNumber": "Столбец {number}",
   "noFileSelected": "Файл не выбран",
-  "csvTxtSupported": "Поддерживаются CSV, PDF, XLSX и XLS",
+  "csvTxtSupported": "Поддерживаются CSV, TSV, TXT, PDF, XLSX и XLS",
   "importNoTable": "Данные еще не загружены",
   "selectColumn": "Выберите столбец",
   "importMapHint": "Сопоставьте столбцы с полями",
@@ -2057,7 +2050,7 @@
   "attachAScreenshot": "Прикрепить скриншот",
   "chooseFromLibrary": "Выбрать из галереи",
   "pleaseDescribeTheIssueBeforeSubmitting": "Пожалуйста, опишите проблему перед отправкой.",
-  "pleaseIncludeAtLeast10Characters": "Пожалуйста, введите не менее 10 символов, чтобы мы могли корректно обработать запрос.",
+  "supportMessageTooShort": "Напишите чуть подробнее: не менее {count, plural, one {{count} символа} few {{count} символов} many {{count} символов} other {{count} символа}}.",
   "ticketSubmittedWeWillFollowUpSoon": "Заявка отправлена. Скоро мы свяжемся с вами.",
   "somethingWentWrongWhileSubmittingTicket": "При отправке заявки что-то пошло не так. Пожалуйста, попробуйте ещё раз.",
   "submit": "Отправить",
@@ -2780,6 +2773,7 @@
   "balanceMayGoNegative": "Баланс может уйти в минус",
   "daysRemainingLabel": "Осталось {count} дн.",
   "vsLastMonth": "{amount} к прошлому месяцу",
+  "vsPreviousPeriod": "{amount} к предыдущему периоду",
   "categoryNeedsAttention": "{category} требует внимания.",
   "categoriesNeedAttention": "{count} категорий требуют внимания.",
   "rateLabel": "Показатель {value}",
@@ -2850,6 +2844,7 @@
   "and": "и",
   "recentAverage": "недавнее среднее",
   "samePointLastMonth": "тот же момент прошлого месяца",
+  "previousPeriodComparator": "в предыдущем периоде",
   "categoryChangeThanComparator": "{category} на {change} {direction}, чем {comparator}.",
   "categoryPercentChangeThanComparator": "{category} на {percent}% {direction}, чем {comparator}.",
   "monthlyReportSummaryWatch": "В этом месяце ваш статус: {status}. Безопасная сумма для трат — {safeToSpend} {currencyCode}/день, а прогноз баланса на конец месяца — {forecastedBalance} {currencyCode}. Следите за {watchItems}, потому что показатель растёт быстрее ожидаемого.",
@@ -2972,7 +2967,6 @@
   "biometricUnlock": "Биометрическая разблокировка",
   "useBiometricMethod": "Использовать {method}",
   "useBiometricMethodQuestion": "Использовать {method}?",
-  "unlockMonekoWithBiometricMethod": "Разблокировать Moneko с помощью {method}",
   "unlockMonekoFasterWithBiometricMethod": "Разблокируйте Moneko быстрее с помощью {method}. Вы по-прежнему можете использовать код-пароль в любое время.",
   "or": "или",
   "deviceBiometrics": "биометрия устройства",
@@ -3439,9 +3433,9 @@
   "leaveWithoutSavingChanges": "Выйти без сохранения изменений?",
   "leave": "Выйти",
   "replaceReceiptPhoto": "Заменить фото чека",
-  "expiresInDays": "Истекает через {count, plural, =1 {1 день} other {{count} дней}}",
-  "expiresInHours": "Истекает через {count, plural, =1 {1 час} other {{count} часов}}",
-  "expiredDaysAgo": "Истекло {count, plural, =1 {1 день} other {{count} дней}} назад",
+  "expiresInDays": "Истекает через {count, plural, one {{count} день} few {{count} дня} many {{count} дней} other {{count} дня}}",
+  "expiresInHours": "Истекает через {count, plural, one {{count} час} few {{count} часа} many {{count} часов} other {{count} часа}}",
+  "expiredDaysAgo": "Истекло {count, plural, one {{count} день} few {{count} дня} many {{count} дней} other {{count} дня}} назад",
   "noInternetWhilePayingWithApplePay": "Нет интернета при оплате через Apple Pay?",
   "applePayOfflineSyncDescription": "Не волнуйтесь. Moneko сохранит транзакцию на вашем iPhone и автоматически синхронизирует ее, когда вы в следующий раз откроете приложение с подключением к интернету.",
   "dayOfTotal": "День {current} из {total}",
@@ -4488,5 +4482,39 @@
   "capturePrivacyNote": "ИИ читает уведомления только выбранных вами приложений. Moneko никогда не продаёт ваши данные.",
   "notificationCaptureMissingAttribution": "Moneko не удалось подтвердить получателя или источник. Проверьте свои транзакции, прежде чем добавлять эту вручную.",
   "notificationCaptureUnresolvedCurrency": "Moneko не удалось подтвердить валюту. Проверьте свои транзакции, прежде чем добавлять эту вручную.",
-  "notificationCaptureUnverified": "Moneko не удалось подтвердить детали. Проверьте свои транзакции, прежде чем добавлять эту вручную."
+  "notificationCaptureUnverified": "Moneko не удалось подтвердить детали. Проверьте свои транзакции, прежде чем добавлять эту вручную.",
+  "recurringEndsBeforeStart": "Дата окончания раньше даты начала.",
+  "invitationEmailNotSent": "Приглашение создано, но отправить письмо не удалось. Поделитесь ссылкой ниже.",
+  "sharedBudgetExists": "Для этой валюты и этого периода уже есть бюджет.",
+  "deleteTransactionsTitle": "{count, plural, one {Удалить {count} транзакцию?} few {Удалить {count} транзакции?} many {Удалить {count} транзакций?} other {Удалить {count} транзакции?}}",
+  "categoryRuleFrom": "Вместо",
+  "categoryRuleTo": "Использовать",
+  "exportedAt": "Экспортировано",
+  "exportRecordedBy": "Кто добавил",
+  "exportFinancialActivity": "Характер операции",
+  "exportBankStatus": "Статус в банке",
+  "exportItems": "Позиции",
+  "exportPosted": "Проведено",
+  "exportRecordedPayment": "Записанный платёж",
+  "exportBankRecurring": "Определено банком",
+  "plaidCashMovement": "Движение наличных",
+  "allTransactions": "Все транзакции",
+  "categoryEmergencyFund": "Резервный фонд",
+  "categoryKitchenSupplies": "Товары для кухни",
+  "categoryPropertyTax": "Налог на недвижимость",
+  "categoryTools": "Инструменты",
+  "categoryGarden": "Сад",
+  "categoryFamilyOutings": "Семейный отдых",
+  "categoryParks": "Парки",
+  "categoryLibrary": "Библиотека",
+  "categorySpecialists": "Врачи-специалисты",
+  "categoryHealthyFood": "Здоровое питание",
+  "categoryAlcohol": "Алкоголь",
+  "categorySoda": "Газировка",
+  "categoryCleaningServices": "Услуги уборки",
+  "categoryToiletries": "Средства гигиены",
+  "categoryCarWash": "Автомойка",
+  "categoryWearables": "Носимые гаджеты",
+  "categoryCoaching": "Коучинг",
+  "categoryMealPrep": "Заготовка еды"
 }

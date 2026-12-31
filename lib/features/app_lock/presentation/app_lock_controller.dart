@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/features/app_lock/data/app_lock_config.dart';
 import 'package:moneko/features/app_lock/data/app_lock_repository.dart';
 import 'package:moneko/features/app_lock/domain/app_lock_passcode_hasher.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/l10n/app_localizations.dart';
-import 'package:moneko/l10n/app_localizations_en.dart';
 
 enum AppLockStatus {
   disabled,
@@ -100,13 +100,6 @@ class AppLockBiometricAvailability {
         ? l10n.deviceBiometrics
         : displayName(l10n);
     return l10n.unlockMonekoFasterWithBiometricMethod(method);
-  }
-
-  String localizedReason(AppLocalizations l10n) {
-    final method = displayName(l10n) == l10n.biometrics
-        ? l10n.biometrics.toLowerCase()
-        : displayName(l10n);
-    return l10n.unlockMonekoWithBiometricMethod(method);
   }
 }
 
@@ -209,7 +202,7 @@ class LocalAuthAppLockBiometricService implements AppLockBiometricService {
     }
     try {
       return await _localAuthentication.authenticate(
-        localizedReason: availability.localizedReason(AppLocalizationsEn()),
+        localizedReason: currentAppLocalizations().unlockMoneko,
         options: const AuthenticationOptions(
           biometricOnly: true,
           sensitiveTransaction: true,

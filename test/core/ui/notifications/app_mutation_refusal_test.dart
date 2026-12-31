@@ -22,15 +22,37 @@ class _Listener extends ConsumerWidget {
 }
 
 void main() {
-  for (final (code, expected) in [
-    (settledExpenseLockedCode, 'recorded settlement'),
-    (spaceRoleRequiredCode, 'Space admin'),
-    (recurringHasHistoryCode, 'Stop it instead'),
-    (recurringSpaceRoleRequiredCode, 'added this recurring payment'),
-    (recurringSharedSplitReviewCode, 'series editor'),
-    (occurrenceNotConfirmedCode, 'already removed'),
-    (walletUnavailableCode, 'This wallet is archived. Choose another wallet.'),
-    (savedNotAccessibleCode, 'Already saved in the Space before you left'),
+  for (final (code, expected, feature) in [
+    (settledExpenseLockedCode, 'recorded settlement', 'transaction'),
+    (spaceRoleRequiredCode, 'Space admin', 'transaction'),
+    (recurringHasHistoryCode, 'Stop it instead', 'transaction'),
+    (
+      recurringSpaceRoleRequiredCode,
+      'added this recurring payment',
+      'transaction',
+    ),
+    (recurringSharedSplitReviewCode, 'series editor', 'transaction'),
+    (occurrenceNotConfirmedCode, 'already removed', 'transaction'),
+    (
+      walletUnavailableCode,
+      'This wallet is archived. Choose another wallet.',
+      'transaction',
+    ),
+    (
+      savedNotAccessibleCode,
+      'Already saved in the Space before you left',
+      'transaction',
+    ),
+    (
+      sharedBudgetExistsCode,
+      'already a budget for this currency and period',
+      sharedBudgetErrorFeature,
+    ),
+    (
+      sharedBudgetNotPermittedCode,
+      "don't have permission",
+      sharedBudgetErrorFeature,
+    ),
   ]) {
     testWidgets('a queued write refused with $code says why it was undone', (
       tester,
@@ -53,7 +75,7 @@ void main() {
           .read(appMutationErrorProvider.notifier)
           .state = AppMutationErrorEvent(
         id: 'delete:$code',
-        feature: 'transaction',
+        feature: feature,
         code: code,
         ownerId: 'owner',
       );

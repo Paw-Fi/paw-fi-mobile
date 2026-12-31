@@ -18,6 +18,15 @@ void main() {
       expect(parseManualPreauthBudgetAmount('1.234,56'), 1234.56);
     });
 
+    test('reads grouping spaces and the app language', () {
+      expect(parseManualPreauthBudgetAmount('1 234,56'), 1234.56);
+      expect(parseManualPreauthBudgetAmount('1\u202f500', locale: 'fr'), 1500);
+      expect(parseManualPreauthBudgetAmount('1.500'), 1500);
+      expect(parseManualPreauthBudgetAmount('1,500', locale: 'de'), 1500);
+      expect(parseManualPreauthBudgetAmount('12,50', locale: 'ja'), 12.5);
+      expect(parseManualPreauthBudgetAmount('۱۲۰۰', locale: 'ur'), 1200);
+    });
+
     test('rejects non-positive and malformed input', () {
       expect(parseManualPreauthBudgetAmount('0'), isNull);
       expect(parseManualPreauthBudgetAmount('-1'), isNull);

@@ -103,7 +103,7 @@
   "canceledStatus": "Geannuleerd",
   "pastDueStatus": "Achterstallig",
   "trialStatus": "In proefperiode",
-  "trialEndsInDays": "Proefperiode eindigt over {days} dagen",
+  "trialEndsInDays": "{days, plural, one {Proefperiode eindigt over {days} dag} other {Proefperiode eindigt over {days} dagen}}",
   "@trialEndsInDays": {
     "placeholders": {
       "days": {
@@ -112,7 +112,7 @@
     }
   },
   "trialEnded": "Proefperiode beëindigd",
-  "renewsInDays": "Wordt verlengd over {days} dagen",
+  "renewsInDays": "{days, plural, one{Wordt verlengd over {days} dag} other{Wordt verlengd over {days} dagen}}",
   "@renewsInDays": {
     "placeholders": {
       "days": {
@@ -120,7 +120,7 @@
       }
     }
   },
-  "accessEndsInDays": "Lidmaatschap eindigt over {days} dagen",
+  "accessEndsInDays": "{days, plural, one {Lidmaatschap eindigt over {days} dag} other {Lidmaatschap eindigt over {days} dagen}}",
   "@accessEndsInDays": {
     "placeholders": {
       "days": {
@@ -673,14 +673,6 @@
   "thisYear": "Dit jaar",
   "allTime": "Altijd",
   "@householdCreate": {},
-  "nameMinLength": "Naam moet minimaal {min} tekens bevatten",
-  "@nameMinLength": {
-    "placeholders": {
-      "min": {
-        "type": "int"
-      }
-    }
-  },
   "@customSplitSheet": {},
   "splitExpense": "Uitgave splitsen",
   "percent": "Procent",
@@ -1032,7 +1024,7 @@
   "setReminder": "Herinnering instellen",
   "updateRecurringTransaction": "Periodieke Transactie Bijwerken",
   "addRecurringTransaction": "Periodieke Transactie Toevoegen",
-  "youWillBeNotifiedBeforeEachOccurrence": "U wordt {value} {unit} voor elke gebeurtenis geïnformeerd",
+  "youWillBeNotifiedBeforeEachOccurrence": "Je krijgt elke keer {unit, select, hours {{value, plural, =1 {1 uur} other {{value} uur}}} other {{value, plural, =1 {1 dag} other {{value} dagen}}}} van tevoren een melding",
   "@youWillBeNotifiedBeforeEachOccurrence": {
     "placeholders": {
       "value": {
@@ -1851,9 +1843,10 @@
   "importStepSelect": "Selecteren",
   "importStepMap": "Toewijzen",
   "importStepPreview": "Voorbeeld",
-  "importSelectFileHint": "Kies een CSV- of TXT-bestand om te importeren",
+  "importSelectFileHint": "Kies een bestand om te importeren",
+  "importColumnNumber": "Kolom {number}",
   "noFileSelected": "Geen bestand geselecteerd",
-  "csvTxtSupported": "CSV, PDF, XLSX en XLS ondersteund",
+  "csvTxtSupported": "CSV, TSV, TXT, PDF, XLSX en XLS ondersteund",
   "importNoTable": "Nog geen gegevens geladen",
   "selectColumn": "Selecteer kolom",
   "importMapHint": "Koppel uw kolommen aan velden",
@@ -2054,7 +2047,7 @@
   "attachAScreenshot": "Screenshot toevoegen",
   "chooseFromLibrary": "Kies uit bibliotheek",
   "pleaseDescribeTheIssueBeforeSubmitting": "Beschrijf het probleem voordat je verzendt.",
-  "pleaseIncludeAtLeast10Characters": "Vul minstens 10 tekens in, zodat we het goed kunnen beoordelen.",
+  "supportMessageTooShort": "Schrijf iets meer: minstens {count} tekens.",
   "ticketSubmittedWeWillFollowUpSoon": "Ticket verzonden. We nemen snel contact met je op.",
   "somethingWentWrongWhileSubmittingTicket": "Er ging iets mis bij het verzenden van je ticket. Probeer het opnieuw.",
   "submit": "Verzenden",
@@ -2777,6 +2770,7 @@
   "balanceMayGoNegative": "Saldo kan negatief worden",
   "daysRemainingLabel": "Nog {count} dagen",
   "vsLastMonth": "{amount} t.o.v. vorige maand",
+  "vsPreviousPeriod": "{amount} t.o.v. vorige periode",
   "categoryNeedsAttention": "{category} heeft aandacht nodig.",
   "categoriesNeedAttention": "{count} categorieën hebben aandacht nodig.",
   "rateLabel": "{value}-percentage",
@@ -2847,6 +2841,7 @@
   "and": "en",
   "recentAverage": "recent gemiddelde",
   "samePointLastMonth": "hetzelfde moment vorige maand",
+  "previousPeriodComparator": "vorige periode",
   "categoryChangeThanComparator": "{category} is {change} {direction} dan de {comparator}.",
   "categoryPercentChangeThanComparator": "{category} is {percent}% {direction} dan de {comparator}.",
   "monthlyReportSummaryWatch": "Je bent deze maand {status}. Veilig te besteden is {safeToSpend} {currencyCode}/dag en het saldo aan het einde van de maand wordt geraamd op {forecastedBalance} {currencyCode}. Houd {watchItems} in de gaten, omdat dit sneller beweegt dan verwacht.",
@@ -2969,7 +2964,6 @@
   "biometricUnlock": "Biometrische ontgrendeling",
   "useBiometricMethod": "{method} gebruiken",
   "useBiometricMethodQuestion": "{method} gebruiken?",
-  "unlockMonekoWithBiometricMethod": "Moneko ontgrendelen met {method}",
   "unlockMonekoFasterWithBiometricMethod": "Ontgrendel Moneko sneller met {method}. Je kunt je toegangscode altijd blijven gebruiken.",
   "or": "of",
   "deviceBiometrics": "de biometrie van je apparaat",
@@ -4485,5 +4479,39 @@
   "capturePrivacyNote": "AI leest alleen meldingen van de apps die je kiest. Moneko verkoopt je gegevens nooit.",
   "notificationCaptureMissingAttribution": "Moneko kon de ontvanger of afzender niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt.",
   "notificationCaptureUnresolvedCurrency": "Moneko kon de valuta niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt.",
-  "notificationCaptureUnverified": "Moneko kon de gegevens niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt."
+  "notificationCaptureUnverified": "Moneko kon de gegevens niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt.",
+  "recurringEndsBeforeStart": "De einddatum ligt vóór de startdatum.",
+  "invitationEmailNotSent": "De uitnodiging staat klaar, maar we konden de e-mail niet versturen. Deel in plaats daarvan de link hieronder.",
+  "sharedBudgetExists": "Er is al een budget voor deze valuta en periode.",
+  "deleteTransactionsTitle": "{count, plural, =1 {Transactie verwijderen?} other {{count} transacties verwijderen?}}",
+  "categoryRuleFrom": "In plaats van",
+  "categoryRuleTo": "Gebruik",
+  "exportedAt": "Geëxporteerd op",
+  "exportRecordedBy": "Toegevoegd door",
+  "exportFinancialActivity": "Soort transactie",
+  "exportBankStatus": "Status bij de bank",
+  "exportItems": "Artikelen",
+  "exportPosted": "Geboekt",
+  "exportRecordedPayment": "Vastgelegde betaling",
+  "exportBankRecurring": "Herkend door de bank",
+  "plaidCashMovement": "Contante transactie",
+  "allTransactions": "Alle transacties",
+  "categoryEmergencyFund": "Noodfonds",
+  "categoryKitchenSupplies": "Keukenspullen",
+  "categoryPropertyTax": "Vastgoedbelasting",
+  "categoryTools": "Gereedschap",
+  "categoryGarden": "Tuin",
+  "categoryFamilyOutings": "Gezinsuitjes",
+  "categoryParks": "Parken",
+  "categoryLibrary": "Bibliotheek",
+  "categorySpecialists": "Medisch specialisten",
+  "categoryHealthyFood": "Gezonde voeding",
+  "categoryAlcohol": "Alcohol",
+  "categorySoda": "Frisdrank",
+  "categoryCleaningServices": "Schoonmaakhulp",
+  "categoryToiletries": "Toiletartikelen",
+  "categoryCarWash": "Autowassen",
+  "categoryWearables": "Wearables",
+  "categoryCoaching": "Coaching",
+  "categoryMealPrep": "Meal prep"
 }

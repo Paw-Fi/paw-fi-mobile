@@ -56,28 +56,33 @@ class _Members extends HouseholdMembersNotifier {
   }
 }
 
+SharedBudget _budget(
+  String name,
+  BudgetPeriod period,
+  int amountCents, {
+  String? owner,
+}) => SharedBudget(
+  id: '$name $period $owner',
+  householdId: _space,
+  name: name,
+  period: period,
+  currency: 'EUR',
+  amountCents: amountCents,
+  warnThreshold: .8,
+  alertThreshold: 1,
+  isActive: true,
+  budgetType: owner == null ? BudgetType.household : BudgetType.personal,
+  userId: owner,
+  countSplitPortionOnly: false,
+  createdAt: _stamp,
+  updatedAt: _stamp,
+);
+
 class _Budgets extends HouseholdBudgetsNotifier {
-  _Budgets() : super(_Repository(), _space);
+  _Budgets(this.budgets) : super(_Repository(), _space);
+  final List<SharedBudget> budgets;
   @override
-  Future<void> load() async {
-    state = AsyncData([
-      SharedBudget(
-        id: 'budget',
-        householdId: _space,
-        name: 'Together',
-        period: BudgetPeriod.monthly,
-        currency: 'EUR',
-        amountCents: 100000,
-        warnThreshold: .8,
-        alertThreshold: 1,
-        isActive: true,
-        budgetType: BudgetType.household,
-        countSplitPortionOnly: false,
-        createdAt: _stamp,
-        updatedAt: _stamp,
-      ),
-    ]);
-  }
+  Future<void> load() async => state = AsyncData(budgets);
 }
 
 class _Recurring extends RecurringTransactionsNotifier {
@@ -128,6 +133,7 @@ ExpenseEntry _row(
 // The financial month starts on the 17th and runs until 16 May.
 const _sharedLater = '00000000-0000-0000-0000-0000000000aa';
 final _rows = [
+  _row('january', '2026-01-05', 30000),
   _row('past', '2026-04-18', 10000),
   _row('today', '2026-04-20', 5000, user: 'u2'),
   _row('tomorrow', '2026-04-21', 2000, user: 'u2'),
@@ -163,10 +169,12 @@ final _splits = [
 List<Override> _overrides(
   DateTime Function() clock, {
   List<ExpenseEntry> unsent = const [],
+  List<SharedBudget>? budgets,
 }) => [
   currentUserIdProvider.overrideWithValue('u1'),
   homePeriodClockProvider.overrideWithValue(clock),
   appPreferredTimezoneProvider.overrideWithValue(null),
+  homePeriodFinancialMonthStartDayProvider.overrideWithValue(17),
   homeFilterProvider.overrideWith(
     (ref) => HomeFilterNotifier()..setSelectedCurrency('EUR'),
   ),
@@ -186,7 +194,11 @@ List<Override> _overrides(
   dashboardLocalOverlayTransactionsProvider.overrideWith((ref, q) => unsent),
   householdDashboardSplitsProvider.overrideWith((ref, q) => AsyncData(_splits)),
   householdMembersProvider.overrideWith((ref, id) => _Members()),
-  householdBudgetsProvider.overrideWith((ref, id) => _Budgets()),
+  householdBudgetsProvider.overrideWith(
+    (ref, id) => _Budgets(
+      budgets ?? [_budget('Together', BudgetPeriod.monthly, 100000)],
+    ),
+  ),
   recurringTransactionsProvider.overrideWith((ref, id) => _Recurring(ref, id)),
   recurringOccurrenceProjectionResolutionProvider.overrideWith(
     (ref, q) => const RecurringOccurrenceProjectionResolution(),
@@ -293,6 +305,44 @@ void main() {
     expect(_figures(await read(container)).spent, 15700);
   });
 
+  test(
+    'every budget counts its own period, by type, name and period',
+    () async {
+      final container = ProviderContainer(
+        overrides: _overrides(
+          // A Monday.
+          () => DateTime(2026, 4, 20, 12),
+          budgets: [
+            _budget('外食', BudgetPeriod.weekly, 20000),
+            _budget('外食', BudgetPeriod.monthly, 100000),
+            _budget('Trips', BudgetPeriod.yearly, 500000),
+            _budget('Mine', BudgetPeriod.daily, 1000, owner: 'u1'),
+            _budget('Trips', BudgetPeriod.yearly, 1000, owner: 'u1'),
+            _budget('Not mine', BudgetPeriod.monthly, 1000, owner: 'u2'),
+          ],
+        ),
+      );
+      addTearDown(container.dispose);
+      final summary = await read(container);
+      expect(
+        [for (final b in summary.budgets) (b.name, b.period, b.amountCents)],
+        [
+          ('外食', BudgetPeriod.weekly, 20000),
+          ('外食', BudgetPeriod.monthly, 100000),
+          ('Trips', BudgetPeriod.yearly, 500000),
+          ('Mine', BudgetPeriod.daily, 1000),
+          ('Trips', BudgetPeriod.yearly, 1000),
+        ],
+      );
+      expect(
+        [for (final b in summary.budgets.take(4)) b.spentCents],
+        [5000, 15000, 45000, 0],
+      );
+      // Home's own figure keeps its range.
+      expect(summary.totals.totalExpensesCents, 15000);
+    },
+  );
+
   testWidgets('the Space cards show and open the days they count', (
     tester,
   ) async {
@@ -320,7 +370,6 @@ void main() {
         overrides: [
           ..._overrides(() => now),
           homePeriodSelectionStoreProvider.overrideWithValue(_Store()),
-          homePeriodFinancialMonthStartDayProvider.overrideWithValue(17),
           financialMonthStartDayStateProvider.overrideWithValue(
             const AsyncData(17),
           ),
@@ -364,6 +413,7 @@ void main() {
 
     // Total and budget spent, budget left, then both members.
     expect(shownAmounts(tester), ['€150', '€150', '€850', '€100', '€50']);
+    expect(find.text('Together · Monthly'), findsOneWidget);
     expect(
       {
         for (final member

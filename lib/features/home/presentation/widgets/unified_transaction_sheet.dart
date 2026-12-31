@@ -4111,7 +4111,6 @@ class _UnifiedTransactionSheetV2State
                 context,
                 double.parse(formatAmount(totalAmount)),
               ),
-              symbol,
             ),
     );
     return true;
@@ -5068,8 +5067,8 @@ class _UnifiedTransactionSheetV2State
     final toastContext = rootNavigator.context;
     final confirmedResult = await MonekoAlertDialog.show(
       context: context,
-      title: context.l10n.deleteExpense,
-      description: context.l10n.confirmDeleteExpense,
+      title: context.l10n.deleteTransactionsTitle(1),
+      description: context.l10n.thisActionCannotBeUndone,
       confirmLabel: context.l10n.delete,
       cancelLabel: context.l10n.cancel,
       barrierDismissible: true,
@@ -5102,7 +5101,7 @@ class _UnifiedTransactionSheetV2State
 
       AppToast.success(
         toastContext,
-        toastContext.l10n.expenseDeletedSuccessfully,
+        toastContext.l10n.transactionDeleted,
         duration: const Duration(seconds: 4),
       );
     } catch (error) {

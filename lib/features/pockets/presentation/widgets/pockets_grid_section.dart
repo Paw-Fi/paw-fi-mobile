@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 
@@ -33,6 +34,10 @@ import 'package:moneko/shared/widgets/spotlight/spotlight_controller.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_step.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/shared/widgets/moneko_tab_bar_view.dart';
+
+/// A Pocket's row is new every month; its group stays the same.
+String _pocketOrderId(PocketEnvelope pocket) =>
+    pocket.rolloverGroupId ?? pocket.id;
 
 class PocketsGridSection extends HookConsumerWidget {
   const PocketsGridSection({
@@ -256,24 +261,16 @@ class PocketsGridSection extends HookConsumerWidget {
     final totalSpent = state.totalSpent;
     final uncategorized = state.uncategorized;
 
-    // Sort pockets based on orderedIds
+    // Sort pockets based on orderedIds; one without a place comes last.
     final sortedPockets = useMemoized(() {
-      if (orderedIds.value.isEmpty) return state.editing;
-
-      final pocketsMap = {for (var p in state.editing) p.id: p};
-      final result = <PocketEnvelope>[];
-
-      // Add existing pockets in order
-      for (var id in orderedIds.value) {
-        if (pocketsMap.containsKey(id)) {
-          result.add(pocketsMap[id]!);
-          pocketsMap.remove(id);
-        }
-      }
-
-      // Add remaining new pockets
-      result.addAll(pocketsMap.values);
-
+      final places = {
+        for (final (index, id) in orderedIds.value.indexed) id: index,
+      };
+      // Orders stored before used the row id, which is new every month.
+      int place(PocketEnvelope pocket) =>
+          places[_pocketOrderId(pocket)] ?? places[pocket.id] ?? places.length;
+      final result = [...state.editing];
+      mergeSort(result, compare: (a, b) => place(a).compareTo(place(b)));
       return result;
     }, [state.editing, orderedIds.value]);
 
@@ -300,7 +297,14 @@ class PocketsGridSection extends HookConsumerWidget {
       final item = newSorted.removeAt(oldIndex);
       newSorted.insert(newIndex, item);
 
-      orderedIds.value = newSorted.map((e) => e.id).toList();
+      final shownIds = {
+        for (final pocket in newSorted) ...[_pocketOrderId(pocket), pocket.id],
+      };
+      orderedIds.value = [
+        ...newSorted.map(_pocketOrderId),
+        // The one list also holds the order of other Spaces and currencies.
+        ...orderedIds.value.where((id) => !shownIds.contains(id)),
+      ];
 
       SharedPreferences.getInstance().then((prefs) {
         prefs.setStringList('pockets_order', orderedIds.value);

@@ -2603,11 +2603,18 @@ class MonekoDatabase {
     final originalEntries = confirmedEntries.isEmpty
         ? settled['originalEntries']
         : confirmedEntries.map((entry) => entry.toJson()).toList();
+    // The reply has the rate as a JSON number, which cuts the 24 decimals of a
+    // calculated one. The rate that was sent is the one stored.
+    final sentRate = switch (settled['requestBody']) {
+      {'exchangeRate': final Object rate} => rate,
+      _ => null,
+    };
     final rebased = next['functionName'] == 'update-wallet-transfer'
         ? _withWalletTransferBaseline(
             next,
-            baseline:
-                confirmedBaseline ?? _walletTransferEditBaseline(settled),
+            baseline: confirmedBaseline == null
+                ? _walletTransferEditBaseline(settled)
+                : {...confirmedBaseline, 'exchange_rate': ?sentRate},
             originalEntries: originalEntries,
           )
         : {

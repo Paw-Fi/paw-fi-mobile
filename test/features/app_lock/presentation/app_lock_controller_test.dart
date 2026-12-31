@@ -1,13 +1,18 @@
 import 'dart:async';
+import 'dart:ui' show Locale;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:moneko/core/app/locale_provider.dart';
 import 'package:moneko/features/app_lock/data/app_lock_repository.dart';
 import 'package:moneko/features/app_lock/domain/app_lock_passcode_hasher.dart';
 import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
+import 'package:moneko/l10n/app_localizations_de.dart';
 import 'package:moneko/l10n/app_localizations_en.dart';
+import 'package:moneko/l10n/app_localizations_ur.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   final l10n = AppLocalizationsEn();
@@ -32,6 +37,44 @@ void main() {
       localAuthentication: authentication,
     );
     expect(await service.authenticate(), isFalse);
+  });
+
+  test('the system prompt is in the language of the app', () async {
+    SharedPreferences.setMockInitialValues({});
+    final locale = LocaleNotifier();
+    await pumpEventQueue();
+    addTearDown(locale.dispose);
+    addTearDown(locale.setSystem);
+    final authentication = _LocalAuthentication();
+    when(authentication.isDeviceSupported).thenAnswer((_) async => true);
+    when(() => authentication.canCheckBiometrics).thenAnswer((_) async => true);
+    when(authentication.getAvailableBiometrics)
+        .thenAnswer((_) async => [BiometricType.face]);
+    final reasons = <Object?>[];
+    when(() => authentication.authenticate(
+          localizedReason: any(named: 'localizedReason'),
+          options: const AuthenticationOptions(
+            biometricOnly: true,
+            sensitiveTransaction: true,
+            stickyAuth: false,
+          ),
+        )).thenAnswer((call) async {
+      reasons.add(call.namedArguments[#localizedReason]);
+      return true;
+    });
+    final service = LocalAuthAppLockBiometricService(
+      localAuthentication: authentication,
+    );
+
+    for (final code in ['de', 'ur']) {
+      await locale.setLocale(Locale(code));
+      expect(await service.authenticate(), isTrue);
+    }
+
+    expect(reasons, [
+      AppLocalizationsDe().unlockMoneko,
+      AppLocalizationsUr().unlockMoneko,
+    ]);
   });
 
   group('AppLockBiometricAvailability', () {

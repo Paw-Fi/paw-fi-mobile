@@ -1,10 +1,16 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
-import 'package:flutter/material.dart' show DateTimeRange;
+import 'package:flutter/material.dart' show DateTimeRange, Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
 import 'package:moneko/features/home/presentation/utils/transaction_exporter.dart';
+import 'package:moneko/features/import/data/import_excel_parser.dart';
+import 'package:moneko/features/import/data/import_mapping.dart';
+import 'package:moneko/features/import/data/import_parser.dart';
+import 'package:moneko/l10n/app_localizations.dart';
 
 void main() {
   group('Excel financial report', () {
@@ -36,20 +42,20 @@ void main() {
         expect(row['Date'], '2026-07-13');
         expect(row['Time'], '17:30:15');
         expect(row['Space'], 'Family');
-        expect(row['Recorded By'], 'Nguyễn An');
+        expect(row['Added by'], 'Nguyễn An');
         expect(row['Wallet'], 'Ví tiền mặt');
-        expect(row['Description / Notes'], 'Mua thực phẩm — ghi chú');
+        expect(row['Description'], 'Mua thực phẩm — ghi chú');
         expect(row['Merchant'], 'Cửa hàng Hà Nội');
-        expect(row['Category'], 'groceries');
+        expect(row['Category'], 'Groceries');
         expect(row['Amount'], '1234.56');
         expect(row['Currency'], 'VND');
-        expect(row['Type'], 'expense');
-        expect(row['Financial Activity'], 'Spending');
-        expect(row['Bank Status'], 'Posted');
-        expect(row['Item Breakdown'], 'Rau: 200\n米: 1,034.56');
+        expect(row['Type'], 'Expense');
+        expect(row['Financial activity'], 'Spending');
+        expect(row['Bank status'], 'Posted');
+        expect(row['Items'], 'Rau: 200\n米: 1,034.56');
         expect(row['Recurring'], 'Recorded payment');
-        expect(row['Scheduled Date'], '2026-07-10');
-        expect(row['Receipt Link'], 'https://example.test/receipt.jpg');
+        expect(row['Scheduled date'], '2026-07-10');
+        expect(row['Receipt'], 'https://example.test/receipt.jpg');
       }
       final cells = workbook.tables.values
           .expand((sheet) => sheet.rows)
@@ -75,11 +81,11 @@ void main() {
       for (final column in [
         'Time',
         'Wallet',
-        'Recorded By',
-        'Bank Status',
+        'Added by',
+        'Bank status',
         'Recurring',
-        'Scheduled Date',
-        'Receipt Link',
+        'Scheduled date',
+        'Receipt',
       ]) {
         expect(row[column], '', reason: column);
       }
@@ -136,12 +142,12 @@ void main() {
       expect(summary[3]?.value, const IntCellValue(500));
       expect(summary[4]?.value, const DoubleCellValue(170.01));
       expect(summary[5]?.value, const DoubleCellValue(329.99));
-      expect(summary[9]?.value, TextCellValue('dining'));
+      expect(summary[9]?.value, TextCellValue('Restaurants'));
       expect(summary[10]?.value, const IntCellValue(90));
       final rows = _transactionRows(workbook['All Transactions']);
       expect(rows, hasLength(7));
       expect(
-          rows.singleWhere((row) => row['Bank Status'] == 'Pending')['Amount'],
+          rows.singleWhere((row) => row['Bank status'] == 'Pending')['Amount'],
           '100');
     });
 
@@ -180,15 +186,55 @@ void main() {
             end: DateTime(2026, 7, 31),
           ));
       expect(workbook['Overview'].rows[1][1]?.value.toString(),
-          '2026-07-01 to 2026-07-31');
+          '2026-07-01 – 2026-07-31');
       final row = _transactionRows(workbook['All Transactions']).single;
       expect(row['Date'], '2026-07-13');
       expect(row['Time'], '06:30:00');
       final summary = workbook['Overview'].rows[4];
       expect(summary[6]?.value.toString(), '31');
       expect(num.parse(summary[8]!.value.toString()), closeTo(100 / 31, 0.001));
-      expect(summary[9]?.value.toString(), 'groceries');
+      expect(summary[9]?.value.toString(), 'Groceries');
       expect(num.parse(summary[10]!.value.toString()), 100);
+    });
+
+    test('writes everything but the user\'s own words in the app language',
+        () async {
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = lookupAppLocalizations(locale);
+        final workbook = await _workbook([
+          _entry(
+            id: 'transfer:example:out',
+            category: 'transfers',
+            rawText: 'Transfer out',
+            analyticsClass: 'transfer_out',
+          ),
+          _entry(rawText: 'Groceries', bankAccountId: 'bank'),
+          _entry(id: 'space', householdId: 'gone', type: 'income'),
+        ], locale: locale);
+
+        expect(workbook.tables.keys, [
+          l10n.overview,
+          l10n.allTransactions,
+          l10n.personal,
+          l10n.sharedSpace,
+        ]);
+        final overview = workbook[l10n.overview];
+        expect(overview.rows[0][0]?.value.toString(), l10n.exportedAt);
+        expect(overview.rows[1][0]?.value.toString(), l10n.dateRange);
+        expect(overview.rows[3][4]?.value.toString(), l10n.totalSpent);
+        final rows = _transactionRows(workbook[l10n.allTransactions]);
+        final transfer = rows.singleWhere(
+            (row) => row[l10n.description] == l10n.plaidTransferOut);
+        expect(transfer[l10n.exportFinancialActivity], l10n.plaidTransferOut);
+        final purchase =
+            rows.singleWhere((row) => row[l10n.description] == 'Groceries');
+        expect(purchase[l10n.category],
+            localizedCategoryName(l10n, 'groceries'));
+        expect(purchase[l10n.type], l10n.expense);
+        expect(purchase[l10n.exportFinancialActivity], l10n.spending);
+        expect(purchase[l10n.exportBankStatus], l10n.exportPosted);
+        expect(purchase[l10n.space], l10n.personal);
+      }
     });
 
     test('labels scheduled and bank-detected recurrence separately', () async {
@@ -197,9 +243,9 @@ void main() {
         _entry(id: 'bank-recurring', providerRecurring: true),
       ]);
       final rows = _transactionRows(workbook['All Transactions']);
-      expect(rows[0]['Recurring'], 'Scheduled');
+      expect(rows[0]['Recurring'], 'scheduled');
       expect(rows[0]['Time'], '');
-      expect(rows[1]['Recurring'], 'Bank-detected recurring');
+      expect(rows[1]['Recurring'], 'Detected by the bank');
     });
 
     test('preserves a transfer wall time instead of its insertion timestamp',
@@ -209,7 +255,7 @@ void main() {
       ]);
       final row = _transactionRows(workbook['All Transactions']).single;
       expect(row['Time'], '09:15:30');
-      expect(row['Financial Activity'], 'Transfer out');
+      expect(row['Financial activity'], 'Transfer out');
     });
 
     test('writes formula-like user input as text and disambiguates sheet names',
@@ -233,7 +279,7 @@ void main() {
       expect(workbook['Overview'].rows.skip(4).length, 3);
       final sheet = workbook['overview (2)'];
       final descriptionIndex = sheet.rows.first.indexWhere(
-          (cell) => cell?.value.toString() == 'Description / Notes');
+          (cell) => cell?.value.toString() == 'Description');
       expect(sheet.rows[1][descriptionIndex]?.value, isA<TextCellValue>());
       expect(sheet.rows[1][descriptionIndex]?.value.toString(), '=1+1');
     });
@@ -283,6 +329,61 @@ void main() {
 
     expect(bytes, isNull);
   });
+
+  test('an exported file can be imported again in every language', () async {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final bytes = await buildTransactionExportWorkbook(
+        [
+          _entry(
+            category: 'groceries',
+            merchant: 'Lidl',
+            rawText: 'Weekly shop',
+          ),
+          _entry(
+            id: 'income',
+            type: 'income',
+            category: 'salary',
+            amountCents: 420050,
+            currency: 'USD',
+            merchant: 'Acme',
+          ),
+          _entry(id: 'dinner', category: 'transportation', merchant: 'Metro'),
+        ],
+        l10n: lookupAppLocalizations(locale),
+        includeSpaceSheets: false,
+      );
+      final table = parseImportExcelTable(Uint8List.fromList(bytes!));
+      final mapping = autoMapFieldsWithConfidence(table.headers,
+              sampleRows: table.rows)
+          .mapping;
+      final read = [
+        for (final (index, row) in table.rows.indexed)
+          parseRow(row, mapping, index: index),
+      ];
+      expect(
+        [
+          for (final row in read)
+            (
+              row.type,
+              row.amountCents,
+              row.currency,
+              row.category,
+              row.merchant,
+            )
+        ],
+        unorderedEquals([
+          ('expense', 10000, 'EUR', 'groceries', 'Lidl'),
+          ('income', 420050, 'USD', 'salary', 'Acme'),
+          ('expense', 10000, 'EUR', 'transportation', 'Metro'),
+        ]),
+        reason: '$locale',
+      );
+      expect(read.map((row) => row.description), contains('Weekly shop'),
+          reason: '$locale');
+      expect(read.map((row) => row.date).toSet(), {DateTime(2026, 7, 13)},
+          reason: '$locale');
+    }
+  });
 }
 
 const _pngHeader = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -292,9 +393,11 @@ Future<Excel> _workbook(
   bool includeSpaceSheets = true,
   DateTimeRange? selectedDateRange,
   Map<String, String> householdNames = const {'household-1': 'Family'},
+  Locale locale = const Locale('en'),
 }) async =>
     Excel.decodeBytes((await buildTransactionExportWorkbook(
       expenses,
+      l10n: lookupAppLocalizations(locale),
       householdNames: householdNames,
       preferredTimezone: 'UTC+07:00',
       includeSpaceSheets: includeSpaceSheets,

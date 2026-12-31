@@ -332,4 +332,40 @@ void main() {
       );
     },
   );
+
+  test('an edit behind a stored one compares with the exact rate', () async {
+    final db = MonekoDatabase.inMemory();
+    addTearDown(db.close);
+    const rate = '1.082514285714285714285714';
+    final stored = _rows(_transfer());
+    await db.upsertTransactions(stored);
+    for (final id in ['edit-1', 'edit-2']) {
+      await db.writeOptimisticWalletTransferUpdate(
+        originalEntries: stored,
+        updatedEntries: stored,
+        clientMutationId: id,
+        transferId: _canonical,
+        payload: _payload('update-wallet-transfer', {
+          'transferId': _canonical,
+          'exchangeRate': id == 'edit-1' ? rate : '1.1',
+          'baseline': {'exchange_rate': '1.0825'},
+        }),
+      );
+    }
+
+    // The reply has the rate as a JSON number.
+    await db.markOptimisticWalletTransferMutationSynced(
+      clientMutationId: 'edit-1',
+      isDelete: false,
+      savedEntries: stored,
+      confirmedTransfer: {..._transfer(), 'exchange_rate': double.parse(rate)},
+    );
+
+    final next = (await db.getOutboxMutations()).singleWhere(
+      (mutation) => mutation.clientMutationId == 'edit-2',
+    );
+    final body = (jsonDecode(next.payloadJson) as Map)['requestBody'] as Map;
+    expect((body['baseline'] as Map)['exchange_rate'], rate);
+    expect((body['baseline'] as Map)['amount_cents'], 10000);
+  });
 }

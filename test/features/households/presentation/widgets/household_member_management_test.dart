@@ -5,6 +5,7 @@ import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
+import 'package:moneko/features/households/presentation/pages/household_invites_page.dart';
 import 'package:moneko/features/households/presentation/pages/household_members_page.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/widgets/household_members_section.dart';
@@ -24,9 +25,10 @@ Future<_MembersRepository> _pump(
   WidgetTester tester,
   Widget child, {
   Object roleError = const HouseholdMemberRoleNotChangedException(),
+  List<HouseholdInvite> invites = const [],
 }) async {
   SharedPreferences.setMockInitialValues({});
-  final repository = _MembersRepository(roleError);
+  final repository = _MembersRepository(roleError, invites);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -75,6 +77,41 @@ Future<void> _openMemberActions(WidgetTester tester, Widget surface) async {
 }
 
 void main() {
+  for (final (name, surface) in [
+    ('Space settings', _section),
+    (
+      'the invitations page',
+      const HouseholdInvitesPage(householdId: _householdId),
+    ),
+  ]) {
+    testWidgets('$name says how long an invitation is still valid', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        surface,
+        invites: [
+          // Sent a minute ago, valid for 7 days.
+          _invite('new', const Duration(days: 6, hours: 23, minutes: 59)),
+          _invite('later', const Duration(days: 3, hours: 2)),
+          _invite('today', const Duration(hours: 5, minutes: 30)),
+          _invite('soon', const Duration(minutes: 20)),
+        ],
+      );
+      for (final label in [
+        _english.expiresInDays(7),
+        _english.expiresInDays(3),
+        _english.expiresInHours(5),
+        _english.expiresSoon,
+      ]) {
+        expect(find.textContaining(label), findsOneWidget, reason: label);
+      }
+    });
+  }
+
   for (final (name, surface) in [
     ('Space settings', _section),
     ('the members page', _page),
@@ -146,6 +183,21 @@ void main() {
   }
 }
 
+HouseholdInvite _invite(String id, Duration left) {
+  final now = DateTime.now();
+  return HouseholdInvite(
+    id: id,
+    token: 'token-$id',
+    householdId: _householdId,
+    inviterId: 'owner',
+    invitedEmail: '$id@example.test',
+    status: InviteStatus.pending,
+    expiresAt: now.add(left),
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
 HouseholdMember _member(String userId, String name, HouseholdRole role) {
   final joined = DateTime(2026, 1, 1);
   return HouseholdMember(
@@ -161,9 +213,10 @@ HouseholdMember _member(String userId, String name, HouseholdRole role) {
 }
 
 class _MembersRepository implements HouseholdRepository {
-  _MembersRepository(this.roleError);
+  _MembersRepository(this.roleError, this.invites);
 
   final Object roleError;
+  final List<HouseholdInvite> invites;
   int memberReads = 0;
   final roleRequests = <String>[];
 
@@ -181,7 +234,7 @@ class _MembersRepository implements HouseholdRepository {
 
   @override
   Future<List<HouseholdInvite>> getHouseholdInvites(String householdId) async =>
-      [];
+      invites;
 
   @override
   Future<void> removeMember(String memberId) async =>

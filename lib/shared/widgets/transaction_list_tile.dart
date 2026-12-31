@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/utils/calendar_days.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
 import 'package:moneko/features/home/presentation/models/expense_entry.dart';
@@ -13,6 +15,7 @@ import 'package:moneko/features/home/presentation/state/state.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/features/utils/currency_flags.dart';
+import 'package:moneko/features/wallets/presentation/utils/wallet_transfer_feed_entries.dart';
 import 'package:moneko/core/utils/intl_locale.dart';
 import 'package:moneko/features/home/presentation/utils/transactions_amounts.dart';
 import 'package:moneko/shared/widgets/transaction_category_avatar.dart';
@@ -76,9 +79,13 @@ class TransactionListTile extends StatelessWidget {
     this.transactionId,
   });
 
-  String? _formatDate(BuildContext context, DateTime date) {
+  String? _formatDate(
+    BuildContext context,
+    DateTime date,
+    String? preferredTimezone,
+  ) {
     final localeName = intlSafeLocaleName(Localizations.localeOf(context));
-    final now = DateTime.now();
+    final now = effectiveNow(preferredTimezone: preferredTimezone);
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = calendarDay(today, -1);
     final localDate = date.toLocal();
@@ -96,22 +103,13 @@ class TransactionListTile extends StatelessWidget {
     return DateFormat.yMMMd(localeName).format(localDate);
   }
 
-  /// A transfer without a note is stored as 'Transfer in' or 'Transfer out'.
-  String _transferText(BuildContext context, String text) =>
-      category != 'transfers'
-      ? text
-      : switch (text) {
-          'Transfer in' => context.l10n.plaidTransferIn,
-          'Transfer out' => context.l10n.plaidTransferOut,
-          _ => text,
-        };
-
   @override
   Widget build(BuildContext context) {
     final explicitCurrencyFlag = showCurrencyFlag;
     final id = transactionId;
-    if (explicitCurrencyFlag != null && id == null) {
-      return _buildContent(context, explicitCurrencyFlag, null);
+    final showsDate = date != null && subtitleWidget == null;
+    if (explicitCurrencyFlag != null && id == null && !showsDate) {
+      return _buildContent(context, explicitCurrencyFlag, null, null);
     }
 
     return Consumer(
@@ -131,7 +129,16 @@ class TransactionListTile extends StatelessWidget {
                   (states) => states.valueOrNull?[id],
                 ),
               );
-        return _buildContent(context, shouldShowCurrencyFlag, syncState);
+        // The profile's zone decides which day is today.
+        final preferredTimezone = showsDate
+            ? ref.watch(appPreferredTimezoneProvider)
+            : null;
+        return _buildContent(
+          context,
+          shouldShowCurrencyFlag,
+          syncState,
+          preferredTimezone,
+        );
       },
     );
   }
@@ -140,14 +147,24 @@ class TransactionListTile extends StatelessWidget {
     BuildContext context,
     bool shouldShowCurrencyFlag,
     TransactionSyncState? syncState,
+    String? preferredTimezone,
   ) {
     if (!useCustomCategoryStyleOverrides) {
-      return _buildStyledContent(context, shouldShowCurrencyFlag, syncState);
+      return _buildStyledContent(
+        context,
+        shouldShowCurrencyFlag,
+        syncState,
+        preferredTimezone,
+      );
     }
     return ValueListenableBuilder<Map<String, CustomCategoryStyle>>(
       valueListenable: customCategoryStyleOverridesNotifier,
-      builder: (context, _, __) =>
-          _buildStyledContent(context, shouldShowCurrencyFlag, syncState),
+      builder: (context, _, __) => _buildStyledContent(
+        context,
+        shouldShowCurrencyFlag,
+        syncState,
+        preferredTimezone,
+      ),
     );
   }
 
@@ -155,6 +172,7 @@ class TransactionListTile extends StatelessWidget {
     BuildContext context,
     bool shouldShowCurrencyFlag,
     TransactionSyncState? syncState,
+    String? preferredTimezone,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final sign = isIncome ? '+' : '-';
@@ -165,11 +183,12 @@ class TransactionListTile extends StatelessWidget {
     final formattedAmount = useLocalizedAmount
         ? '${isIncome && nativeAmount != 0 ? '+' : ''}${formatTransactionsAmount(context, nativeAmount, currency)}'
         : '$sign$currencySymbol$localizedNumber';
-    final trimmedDescription = _transferText(
-      context,
+    final trimmedDescription = transferText(
+      context.l10n,
+      category,
       description?.trim() ?? '',
     );
-    final trimmedTitle = _transferText(context, title.trim());
+    final trimmedTitle = transferText(context.l10n, category, title.trim());
     final displayTitle = trimmedDescription.isNotEmpty
         ? trimmedDescription
         : (trimmedTitle.isNotEmpty ? trimmedTitle : category);
@@ -286,7 +305,7 @@ class TransactionListTile extends StatelessWidget {
         ],
       );
     } else if (date != null) {
-      final base = _formatDate(context, date!);
+      final base = _formatDate(context, date!, preferredTimezone);
       if (base != null && base.isNotEmpty) {
         if (chips.isNotEmpty) {
           subtitleNode = Row(

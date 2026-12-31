@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:moneko/core/app/app_user_context_provider.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/utils/calendar_days.dart';
+import 'package:moneko/core/utils/user_timezone.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/home/presentation/constants/category_constants.dart';
 import 'package:moneko/features/home/presentation/constants/custom_category_style_overrides.dart';
@@ -63,6 +66,44 @@ void main() {
     // Only a transfer's own text is translated, never what a user wrote.
     expect(find.text('Transfer out'), findsOneWidget);
   });
+
+  // 25 hours apart, the two zones never share a day, so whatever the clock of
+  // the device says it is wrong for at least one of them.
+  for (final timezone in ['UTC+14:00', 'UTC-11:00']) {
+    testWidgets('today is the day of the profile in $timezone', (tester) async {
+      final now = effectiveNow(preferredTimezone: timezone);
+      final today = DateTime(now.year, now.month, now.day, 12);
+      Widget tile(DateTime date) => TransactionListTile(
+        category: 'groceries',
+        title: 'Rice',
+        date: date,
+        amount: 5,
+        currency: 'EUR',
+        isIncome: false,
+        showCurrencyFlag: false,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appPreferredTimezoneProvider.overrideWithValue(timezone)],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  tile(today),
+                  tile(calendarDay(today, -1).add(const Duration(hours: 12))),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Today, '), findsOneWidget);
+      expect(find.textContaining('Yesterday, '), findsOneWidget);
+    });
+  }
 
   testWidgets('a queued edit stays visible without a pending sync badge', (
     tester,

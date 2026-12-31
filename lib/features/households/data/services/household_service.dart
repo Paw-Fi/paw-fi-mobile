@@ -245,6 +245,7 @@ class HouseholdService {
     int expiresInDays = 7,
     bool isReusable = false,
     HouseholdRole invitedRole = HouseholdRole.admin,
+    void Function()? onEmailNotSent,
     Duration timeout = const Duration(seconds: 20),
   }) async {
     try {
@@ -302,6 +303,10 @@ class HouseholdService {
           throw StateError(
               'The server did not confirm the requested invitation settings. Please try again.');
         }
+      }
+      // The invitation exists; only its email did not go out.
+      if (invitedEmail != null && data['email_sent'] == false) {
+        onEmailNotSent?.call();
       }
       final token = data['token'] as String?;
 

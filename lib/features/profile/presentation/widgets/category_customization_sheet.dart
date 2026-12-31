@@ -193,6 +193,7 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
       String? initialFromCategory,
       String? initialToCategory,
       String initialType = 'expense',
+      required List<String> sourceCategories,
       required List<String> targetCategories,
       required String title,
     }) async {
@@ -207,6 +208,7 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
             initialFromCategory: initialFromCategory,
             initialToCategory: initialToCategory,
             initialType: initialType,
+            sourceCategories: sourceCategories,
             targetCategories: targetCategories,
             onSubmit: (fromCategory, toCategory, transactionType) async {
               final saved = await saveUserCategoryRemapPreference(
@@ -362,6 +364,13 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                     .where(
                         (category) => category.trim().toLowerCase() != 'other')
                     .toList(growable: false);
+                // A hidden category can still be replaced.
+                final sourceCategories = <String>[
+                  ...targetCategories,
+                  ...(isExpense
+                      ? config.hiddenExpenseCategories
+                      : config.hiddenIncomeCategories),
+                ];
 
                 final groupsToDisplay = <String, List<String>>{};
 
@@ -566,6 +575,7 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                                                 remap.fromCategory,
                                             initialToCategory: remap.toCategory,
                                             initialType: remap.transactionType,
+                                            sourceCategories: sourceCategories,
                                             targetCategories: targetCategories,
                                           );
                                         } else if (action == 'delete') {
@@ -626,6 +636,7 @@ class CategoryCustomizationSheet extends HookConsumerWidget {
                                 await showRemapSheet(
                                   title: context.l10n.addMapping,
                                   initialType: type,
+                                  sourceCategories: sourceCategories,
                                   targetCategories: targetCategories,
                                 );
                               },
@@ -916,6 +927,7 @@ class _CategoryRemapUpsertSheet extends HookWidget {
     this.initialFromCategory,
     this.initialToCategory,
     required this.initialType,
+    required this.sourceCategories,
     required this.targetCategories,
     required this.onSubmit,
   });
@@ -924,6 +936,7 @@ class _CategoryRemapUpsertSheet extends HookWidget {
   final String? initialFromCategory;
   final String? initialToCategory;
   final String initialType;
+  final List<String> sourceCategories;
   final List<String> targetCategories;
   final Future<bool> Function(
     String fromCategory,
@@ -931,26 +944,13 @@ class _CategoryRemapUpsertSheet extends HookWidget {
     String transactionType,
   ) onSubmit;
 
-  String? _validateSource(BuildContext context, String source) {
-    final normalized = source.trim().toLowerCase();
-    if (normalized.isEmpty) return context.l10n.customCategoryNameRequired;
-    if (normalized.length > 96) return context.l10n.customCategoryNameTooLong;
-    if (normalized.contains('`')) {
-      return context.l10n.customCategoryNameBackticksNotAllowed;
-    }
-    if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(normalized)) {
-      return context.l10n.customCategoryNameControlCharsNotAllowed;
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final sourceController = useTextEditingController(
-      text: initialFromCategory ?? '',
+    // Chosen, not typed: a name in another language matches no category.
+    final selectedSource = useState(
+      initialFromCategory?.trim().toLowerCase() ?? '',
     );
-    useListenable(sourceController);
 
     final transactionType = initialType;
     final normalizedTargets = targetCategories
@@ -971,7 +971,7 @@ class _CategoryRemapUpsertSheet extends HookWidget {
     );
     final isSaving = useState(false);
 
-    final canSave = sourceController.text.trim().isNotEmpty &&
+    final canSave = selectedSource.value.isNotEmpty &&
         selectedTarget.value.trim().isNotEmpty &&
         !isSaving.value;
 
@@ -998,28 +998,25 @@ class _CategoryRemapUpsertSheet extends HookWidget {
                 children: [
                   _SectionCard(
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        child: TextField(
-                          controller: sourceController,
-                          decoration: InputDecoration(
-                            labelText:
-                                '${context.l10n.source} ${context.l10n.category}',
-                            labelStyle: TextStyle(
-                              color: colorScheme.mutedForeground,
-                            ),
-                            border: InputBorder.none,
-                          ),
-                          style: TextStyle(
-                            color: colorScheme.foreground,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                          ),
-                          textInputAction: TextInputAction.done,
-                        ),
+                      MonekoDisclosureRow(
+                        label: context.l10n.categoryRuleFrom,
+                        value: selectedSource.value.isEmpty
+                            ? context.l10n.selectCategory
+                            : getCategoryTranslation(
+                                context,
+                                selectedSource.value,
+                              ),
+                        isLast: true,
+                        isValuePlaceholder: selectedSource.value.isEmpty,
+                        onTap: () async {
+                          final result = await showCategoryPicker(
+                            context: context,
+                            currentCategory: selectedSource.value,
+                            isIncome: transactionType == 'income',
+                            allCategories: sourceCategories,
+                          );
+                          if (result != null) selectedSource.value = result;
+                        },
                       ),
                       _indentedDivider(context),
                       Padding(
@@ -1050,8 +1047,7 @@ class _CategoryRemapUpsertSheet extends HookWidget {
                       ),
                       _indentedDivider(context),
                       MonekoDisclosureRow(
-                        label:
-                            '${context.l10n.target} ${context.l10n.category}',
+                        label: context.l10n.categoryRuleTo,
                         value: selectedTarget.value.isEmpty
                             ? context.l10n.selectCategory
                             : getCategoryTranslation(
@@ -1084,18 +1080,9 @@ class _CategoryRemapUpsertSheet extends HookWidget {
                 onPressed: !canSave
                     ? null
                     : () async {
-                        final validationMessage = _validateSource(
-                          context,
-                          sourceController.text,
-                        );
-                        if (validationMessage != null) {
-                          AppToast.error(context, validationMessage);
-                          return;
-                        }
-
-                        final source = sourceController.text.trim();
+                        final source = selectedSource.value;
                         final target = selectedTarget.value.trim();
-                        if (source.toLowerCase() == target.toLowerCase()) {
+                        if (source == target.toLowerCase()) {
                           AppToast.error(
                             context,
                             context.l10n.customCategoryUpdateFailed,

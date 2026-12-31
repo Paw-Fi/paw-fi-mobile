@@ -642,6 +642,7 @@ class HouseholdInvitesNotifier
     int expiresInDays = 7,
     bool isReusable = false,
     HouseholdRole invitedRole = HouseholdRole.admin,
+    void Function()? onEmailNotSent,
   }) async {
     final token = await _repository.createInvite(
       householdId: _householdId,
@@ -652,6 +653,7 @@ class HouseholdInvitesNotifier
       expiresInDays: expiresInDays,
       isReusable: isReusable,
       invitedRole: invitedRole,
+      onEmailNotSent: onEmailNotSent,
     );
     if (!mounted) return token;
     await load();

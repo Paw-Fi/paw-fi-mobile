@@ -1,3 +1,5 @@
+import 'package:moneko/features/households/domain/entities/shared_budget.dart';
+
 /// Member contribution entity
 class MemberContribution {
   final String userId;
@@ -17,12 +19,18 @@ class MemberContribution {
 
 /// Budget status entity
 class BudgetStatus {
+  final String name;
+
+  /// What [spentCents] covers: the budget's own day, week, month or year.
+  final BudgetPeriod period;
   final int amountCents;
   final int spentCents;
   final int remainingCents;
   final bool isOverBudget;
 
   const BudgetStatus({
+    required this.name,
+    required this.period,
     required this.amountCents,
     required this.spentCents,
     required this.remainingCents,

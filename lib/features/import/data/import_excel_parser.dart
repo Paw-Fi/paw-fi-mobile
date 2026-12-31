@@ -232,6 +232,7 @@ ImportTable importExcelRowsToTable(List<List<Object>> cells) {
     headers: headers,
     rows: trimmedRows,
     numericCells: numericCells,
+    hasHeader: headerLine != null,
   );
 }
 

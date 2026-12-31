@@ -13,6 +13,7 @@ class MonekoAlertDialogInputConfig {
     this.placeholder,
     this.isRequired = false,
     this.validationPattern,
+    this.validator,
     this.validationMessage,
     this.keyboardType = TextInputType.text,
     this.inputFormatters,
@@ -22,6 +23,9 @@ class MonekoAlertDialogInputConfig {
   final String? placeholder;
   final bool isRequired;
   final RegExp? validationPattern;
+
+  /// Whether the typed text can be confirmed.
+  final bool Function(String text)? validator;
   final String? validationMessage;
   final TextInputType keyboardType;
   final List<TextInputFormatter>? inputFormatters;
@@ -198,6 +202,9 @@ class _MonekoAlertDialogWidgetState extends State<_MonekoAlertDialogWidget> {
       if (!cfg.validationPattern!.hasMatch(trimmed)) {
         return cfg.validationMessage ?? context.l10n.pleaseEnterAValidValue;
       }
+    }
+    if (trimmed.isNotEmpty && cfg.validator?.call(trimmed) == false) {
+      return cfg.validationMessage ?? context.l10n.pleaseEnterAValidValue;
     }
     return null;
   }

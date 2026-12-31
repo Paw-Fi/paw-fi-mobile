@@ -650,20 +650,12 @@
   "thisYear": "Năm nay",
   "allTime": "Tất cả",
   "@householdCreate": {},
-  "nameMinLength": "Tên phải có ít nhất {min} ký tự",
-  "@nameMinLength": {
-    "placeholders": {
-      "min": {
-        "type": "int"
-      }
-    }
-  },
   "@customSplitSheet": {},
   "splitExpense": "Chia sẻ Chi tiêu",
   "percent": "Phần trăm",
   "splitShare": "Phần",
   "owes": "Nợ",
-  "splitAmountsMustEqual": "Tổng số tiền chia phải bằng {currencySymbol}{amount}",
+  "splitAmountsMustEqual": "Tổng số tiền chia phải bằng {currency}{amount}",
   "@splitAmountsMustEqual": {
     "placeholders": {
       "currency": {
@@ -1084,7 +1076,7 @@
   "setReminder": "Đặt nhắc nhở",
   "updateRecurringTransaction": "Cập nhật Giao dịch Định kỳ",
   "addRecurringTransaction": "Thêm Giao dịch Định kỳ",
-  "youWillBeNotifiedBeforeEachOccurrence": "Bạn sẽ được thông báo {value} {unit} trước mỗi lần diễn ra",
+  "youWillBeNotifiedBeforeEachOccurrence": "Mỗi lần, bạn sẽ được nhắc trước {unit, select, hours {{value, plural, other {{value} giờ}}} other {{value, plural, other {{value} ngày}}}}",
   "@youWillBeNotifiedBeforeEachOccurrence": {
     "placeholders": {
       "value": {
@@ -1903,9 +1895,10 @@
   "importStepSelect": "Chọn",
   "importStepMap": "Khớp dữ liệu",
   "importStepPreview": "Xem trước",
-  "importSelectFileHint": "Chọn tệp CSV hoặc TXT để nhập",
+  "importSelectFileHint": "Chọn tệp để nhập",
+  "importColumnNumber": "Cột {number}",
   "noFileSelected": "Chưa chọn tệp",
-  "csvTxtSupported": "Hỗ trợ CSV, PDF, XLSX và XLS",
+  "csvTxtSupported": "Hỗ trợ CSV, TSV, TXT, PDF, XLSX và XLS",
   "importNoTable": "Chưa có dữ liệu nào được tải",
   "selectColumn": "Chọn cột",
   "importMapHint": "Khớp các cột với các trường",
@@ -2106,7 +2099,7 @@
   "attachAScreenshot": "Đính kèm ảnh chụp màn hình",
   "chooseFromLibrary": "Chọn từ thư viện",
   "pleaseDescribeTheIssueBeforeSubmitting": "Vui lòng mô tả sự cố trước khi gửi.",
-  "pleaseIncludeAtLeast10Characters": "Vui lòng nhập ít nhất 10 ký tự để chúng tôi có thể phân loại và xử lý chính xác.",
+  "supportMessageTooShort": "Vui lòng viết thêm một chút: ít nhất {count} ký tự.",
   "ticketSubmittedWeWillFollowUpSoon": "Yêu cầu đã được gửi. Chúng tôi sẽ phản hồi sớm.",
   "somethingWentWrongWhileSubmittingTicket": "Có lỗi xảy ra khi gửi yêu cầu. Vui lòng thử lại.",
   "submit": "Gửi",
@@ -2829,6 +2822,7 @@
   "balanceMayGoNegative": "Số dư có thể bị âm",
   "daysRemainingLabel": "Còn {count} ngày",
   "vsLastMonth": "{amount} so với tháng trước",
+  "vsPreviousPeriod": "{amount} so với kỳ trước",
   "categoryNeedsAttention": "{category} cần được chú ý.",
   "categoriesNeedAttention": "{count} danh mục cần được chú ý.",
   "rateLabel": "Tỷ lệ {value}",
@@ -2899,6 +2893,7 @@
   "and": "và",
   "recentAverage": "mức trung bình gần đây",
   "samePointLastMonth": "cùng thời điểm tháng trước",
+  "previousPeriodComparator": "kỳ trước",
   "categoryChangeThanComparator": "{category} {direction} {change} so với {comparator}.",
   "categoryPercentChangeThanComparator": "{category} {direction} {percent}% so với {comparator}.",
   "monthlyReportSummaryWatch": "Tháng này bạn đang {status}. Số tiền an toàn để chi là {safeToSpend} {currencyCode}/ngày và số dư cuối tháng được dự báo là {forecastedBalance} {currencyCode}. Hãy theo dõi {watchItems} vì mục này đang tăng nhanh hơn dự kiến.",
@@ -3021,7 +3016,6 @@
   "biometricUnlock": "Mở khóa bằng sinh trắc học",
   "useBiometricMethod": "Dùng {method}",
   "useBiometricMethodQuestion": "Dùng {method}?",
-  "unlockMonekoWithBiometricMethod": "Mở khóa Moneko bằng {method}",
   "unlockMonekoFasterWithBiometricMethod": "Mở khóa Moneko nhanh hơn bằng {method}. Bạn vẫn có thể dùng mã khóa bất cứ lúc nào.",
   "or": "hoặc",
   "deviceBiometrics": "sinh trắc học của thiết bị",
@@ -4537,5 +4531,39 @@
   "capturePrivacyNote": "AI chỉ đọc thông báo của những ứng dụng bạn chọn. Moneko không bao giờ bán dữ liệu của bạn.",
   "notificationCaptureMissingAttribution": "Moneko chưa xác nhận được người nhận hoặc nguồn tiền. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này.",
   "notificationCaptureUnresolvedCurrency": "Moneko chưa xác nhận được loại tiền. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này.",
-  "notificationCaptureUnverified": "Moneko chưa xác nhận được chi tiết giao dịch. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này."
+  "notificationCaptureUnverified": "Moneko chưa xác nhận được chi tiết giao dịch. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này.",
+  "recurringEndsBeforeStart": "Ngày kết thúc trước ngày bắt đầu.",
+  "invitationEmailNotSent": "Lời mời đã sẵn sàng, nhưng chúng tôi không thể gửi email. Hãy chia sẻ liên kết bên dưới.",
+  "sharedBudgetExists": "Đã có ngân sách cho loại tiền tệ và kỳ này.",
+  "deleteTransactionsTitle": "{count, plural, =1 {Xóa giao dịch?} other {Xóa {count} giao dịch?}}",
+  "categoryRuleFrom": "Thay cho",
+  "categoryRuleTo": "Dùng",
+  "exportedAt": "Xuất lúc",
+  "exportRecordedBy": "Người thêm",
+  "exportFinancialActivity": "Tính chất giao dịch",
+  "exportBankStatus": "Trạng thái tại ngân hàng",
+  "exportItems": "Mặt hàng",
+  "exportPosted": "Đã ghi sổ",
+  "exportRecordedPayment": "Khoản đã ghi",
+  "exportBankRecurring": "Ngân hàng phát hiện",
+  "plaidCashMovement": "Giao dịch tiền mặt",
+  "allTransactions": "Tất cả giao dịch",
+  "categoryEmergencyFund": "Quỹ dự phòng",
+  "categoryKitchenSupplies": "Đồ dùng nhà bếp",
+  "categoryPropertyTax": "Thuế nhà đất",
+  "categoryTools": "Dụng cụ",
+  "categoryGarden": "Sân vườn",
+  "categoryFamilyOutings": "Gia đình đi chơi",
+  "categoryParks": "Công viên",
+  "categoryLibrary": "Thư viện",
+  "categorySpecialists": "Bác sĩ chuyên khoa",
+  "categoryHealthyFood": "Đồ ăn lành mạnh",
+  "categoryAlcohol": "Rượu bia",
+  "categorySoda": "Nước ngọt",
+  "categoryCleaningServices": "Dịch vụ dọn dẹp",
+  "categoryToiletries": "Đồ vệ sinh cá nhân",
+  "categoryCarWash": "Rửa xe",
+  "categoryWearables": "Thiết bị đeo thông minh",
+  "categoryCoaching": "Huấn luyện cá nhân",
+  "categoryMealPrep": "Chuẩn bị bữa ăn"
 }

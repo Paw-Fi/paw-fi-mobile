@@ -289,7 +289,7 @@ class _HouseholdMembersSectionState
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text('${householdRoleLabel(context, invite.invitedRole)} · '
-                '${invite.expiresAt == null ? context.l10n.inviteNeverExpires : _formatExpiryDate(invite.expiresAt, context)}'),
+                '${invite.expiresAt == null ? context.l10n.inviteNeverExpires : householdInviteExpiryLabel(context, invite.expiresAt!)}'),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -401,21 +401,6 @@ class _HouseholdMembersSectionState
         ),
       ),
     );
-  }
-
-  String _formatExpiryDate(DateTime? date, BuildContext context) {
-    if (date == null) return context.l10n.noExpiry;
-    final now = DateTime.now();
-    final difference = date.difference(now);
-
-    if (difference.inDays > 0) {
-      return context.l10n.expiresInDays(difference.inDays);
-    } else if (difference.inHours > 0) {
-      return context.l10n.expiresInHours(difference.inHours);
-    } else if (difference.inDays < 0) {
-      return context.l10n.expiredDaysAgo(difference.inDays.abs());
-    }
-    return context.l10n.expiresSoon;
   }
 
   // --- Actions ---

@@ -431,8 +431,8 @@ class PocketDetailsPage extends HookConsumerWidget {
       }
       final confirmation = await MonekoAlertDialog.show(
         context: context,
-        title: context.l10n.delete,
-        description: context.l10n.confirmDeleteExpense,
+        title: context.l10n.deleteTransactionsTitle(1),
+        description: context.l10n.thisActionCannotBeUndone,
         confirmLabel: context.l10n.delete,
         isDestructive: true,
       );

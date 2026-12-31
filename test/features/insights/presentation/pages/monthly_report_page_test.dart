@@ -306,4 +306,99 @@ void main() {
     expect(expense, findsOneWidget);
     expect(tester.widget<Text>(expense).data, startsWith('\u200e-'));
   });
+
+  testWidgets('only the current month is compared with last month',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final today = DateTime.now();
+    final month = DateTime(today.year, today.month);
+    MonthlyReportTransactionInput food(DateTime date, double amount) =>
+        MonthlyReportTransactionInput(
+          id: 'food-${date.month}',
+          date: date,
+          amount: amount,
+          type: 'expense',
+          category: 'groceries',
+          currencyCode: 'EUR',
+        );
+
+    Future<void> pump(MonthlyReportDetailKind kind, MonthlyReportQuery query) =>
+        tester.pumpWidget(ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            authProvider.overrideWith(_FakeAuthNotifier.new),
+            householdScopeProvider.overrideWith(
+              (ref) => const HouseholdScope(
+                viewMode: ViewMode.personal,
+                selected: SelectedHouseholdState(),
+                portfolioHouseholdIds: <String>{},
+              ),
+            ),
+            subscriptionNotifierProvider
+                .overrideWith(_TestSubscriptionNotifier.new),
+            financialMonthStartDayProvider.overrideWithValue(1),
+            monthlyFinancialReportProvider.overrideWith(
+              () => _LoadedMonthlyReportNotifier(
+                buildMonthlyFinancialReport(MonthlyReportInput(
+                  monthStart: DateTime(2026, 7),
+                  now: DateTime(2026, 7, 10),
+                  currencyCode: 'EUR',
+                  currentBalance: 1000,
+                  currentMonthTransactions: [food(DateTime(2026, 7), 300)],
+                  previousMonthTransactions: [food(DateTime(2026, 6), 100)],
+                  budgetItems: const [],
+                  recurringItems: const [],
+                  futureTransactions: const [],
+                )),
+              ),
+            ),
+          ],
+          child: buildTestApp(MonthlyReportDetailPage(
+            kind: kind,
+            query: query,
+          )),
+        ));
+
+    for (final kind in [
+      MonthlyReportDetailKind.spending,
+      MonthlyReportDetailKind.categories,
+    ]) {
+      for (final (query, isThisMonth) in [
+        (MonthlyReportQuery(monthStart: month), true),
+        (
+          MonthlyReportQuery(
+            monthStart: month,
+            range: MonthlyReportRange.week,
+          ),
+          false
+        ),
+        (
+          MonthlyReportQuery(
+            monthStart: month,
+            range: MonthlyReportRange.year,
+          ),
+          false
+        ),
+        (
+          MonthlyReportQuery(monthStart: DateTime(today.year, today.month - 2)),
+          false
+        ),
+      ]) {
+        await pump(kind, query);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        Finder shown(String text) => find.textContaining(
+              RegExp(text, caseSensitive: false),
+              skipOffstage: false,
+            );
+        expect(shown('last month'), isThisMonth ? findsWidgets : findsNothing,
+            reason: '$kind $query');
+        expect(
+            shown('previous period'), isThisMonth ? findsNothing : findsWidgets,
+            reason: '$kind $query');
+      }
+    }
+  });
 }

@@ -159,6 +159,7 @@ List<ExpenseEntry> projectRecurringTransactionsAsExpenseEntries({
     }
 
     if (rule?.projectionEnabled == false || rule?.isReminder == true) return;
+    if (rule?.unusableInterval != null) return;
     final anchor = (rule?.anchorDate ?? r.date).toLocal();
     final endLocal = rule?.endDate?.toLocal();
     if (endLocal != null && endLocal.isBefore(startDay)) return;

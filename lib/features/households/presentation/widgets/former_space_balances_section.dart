@@ -28,7 +28,8 @@ typedef _OpenSettlement = ({
 /// Balances with people in Spaces the user left or was removed from. Each one
 /// can be marked as settled; nothing else of those Spaces is shown. Below
 /// them, payments of any Space that were not recorded, until the user
-/// dismisses them. Hidden while there is nothing to show (or known yet).
+/// dismisses them. Hidden while there is nothing to show (or known yet); a
+/// failed read says so.
 class FormerSpaceBalancesSection extends ConsumerStatefulWidget {
   const FormerSpaceBalancesSection({super.key});
 
@@ -43,9 +44,8 @@ class _FormerSpaceBalancesSectionState
 
   @override
   Widget build(BuildContext context) {
-    final balances =
-        ref.watch(formerSpaceBalancesProvider).valueOrNull ??
-        const <FormerSpaceBalance>[];
+    final read = ref.watch(formerSpaceBalancesProvider);
+    final balances = read.valueOrNull ?? const <FormerSpaceBalance>[];
     final open = <_OpenSettlement>[
       for (final mutation
           in ref.watch(openSettlementsProvider).valueOrNull ??
@@ -70,15 +70,20 @@ class _FormerSpaceBalancesSectionState
       alignment: Alignment.topCenter,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 200),
-        child: balances.isEmpty && held.isEmpty && withoutOwner.isEmpty
+        child:
+            balances.isEmpty &&
+                !read.hasError &&
+                held.isEmpty &&
+                withoutOwner.isEmpty
             ? const SizedBox(width: double.infinity)
-            : _buildList(context, balances, waiting, held, withoutOwner),
+            : _buildList(context, read, balances, waiting, held, withoutOwner),
       ),
     );
   }
 
   Widget _buildList(
     BuildContext context,
+    AsyncValue<List<FormerSpaceBalance>> read,
     List<FormerSpaceBalance> balances,
     Iterable<_OpenSettlement> waiting,
     List<_OpenSettlement> held,
@@ -100,8 +105,26 @@ class _FormerSpaceBalancesSectionState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (balances.isNotEmpty) ...[
+          if (balances.isNotEmpty || read.hasError)
             heading(l10n.formerSpaceBalancesTitle),
+          if (read.hasError)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.errorLoadingData,
+                    style: TextStyle(color: colorScheme.destructive),
+                  ),
+                ),
+                TextButton(
+                  onPressed: read.isLoading
+                      ? null
+                      : () => ref.invalidate(formerSpaceBalancesProvider),
+                  child: Text(l10n.retry),
+                ),
+              ],
+            ),
+          if (balances.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               l10n.formerSpaceBalancesDescription,
@@ -127,7 +150,7 @@ class _FormerSpaceBalancesSectionState
               onSettle: () => _settle(balance),
             ),
           if (held.isNotEmpty || withoutOwner.isNotEmpty) ...[
-            if (balances.isNotEmpty) const SizedBox(height: 8),
+            if (balances.isNotEmpty || read.hasError) const SizedBox(height: 8),
             heading(l10n.heldSettlementsHeading),
           ],
           for (final settlement in held)

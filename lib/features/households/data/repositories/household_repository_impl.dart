@@ -108,6 +108,7 @@ class HouseholdRepositoryImpl implements HouseholdRepository {
     int expiresInDays = 7,
     bool isReusable = false,
     HouseholdRole invitedRole = HouseholdRole.admin,
+    void Function()? onEmailNotSent,
   }) async {
     return await _service.createInvite(
       householdId: householdId,
@@ -118,6 +119,7 @@ class HouseholdRepositoryImpl implements HouseholdRepository {
       expiresInDays: expiresInDays,
       isReusable: isReusable,
       invitedRole: invitedRole,
+      onEmailNotSent: onEmailNotSent,
     );
   }
 

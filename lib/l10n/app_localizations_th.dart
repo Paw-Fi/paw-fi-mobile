@@ -2061,11 +2061,6 @@ class AppLocalizationsTh extends AppLocalizations {
   String get allTime => 'ทั้งหมด';
 
   @override
-  String nameMinLength(int min) {
-    return 'ชื่อต้องมีอย่างน้อย $min ตัวอักษร';
-  }
-
-  @override
   String get splitExpense => 'หารบิล';
 
   @override
@@ -2078,7 +2073,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get owes => 'ต้องจ่าย';
 
   @override
-  String splitAmountsMustEqual(String currency, String amount, Object currencySymbol) {
+  String splitAmountsMustEqual(String currency, String amount) {
     return 'ยอดที่หารต้องรวมกันได้ $currency$amount';
   }
 
@@ -2941,7 +2936,24 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String youWillBeNotifiedBeforeEachOccurrence(int value, String unit) {
-    return 'จะมีการแจ้งเตือนล่วงหน้า $value $unit';
+    String _temp0 = intl.Intl.pluralLogic(
+      value,
+      locale: localeName,
+      other: '$value ชั่วโมง',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      value,
+      locale: localeName,
+      other: '$value วัน',
+    );
+    String _temp2 = intl.Intl.selectLogic(
+      unit,
+      {
+        'hours': '$_temp0',
+        'other': '$_temp1',
+      },
+    );
+    return 'จะแจ้งเตือนล่วงหน้า $_temp2 ทุกครั้ง';
   }
 
   @override
@@ -4732,13 +4744,18 @@ class AppLocalizationsTh extends AppLocalizations {
   String get importStepPreview => 'ตรวจสอบ';
 
   @override
-  String get importSelectFileHint => 'เลือกไฟล์ CSV หรือ TXT เพื่อนำเข้า';
+  String get importSelectFileHint => 'เลือกไฟล์ที่จะนำเข้า';
+
+  @override
+  String importColumnNumber(int number) {
+    return 'คอลัมน์ที่ $number';
+  }
 
   @override
   String get noFileSelected => 'ยังไม่ได้เลือกไฟล์';
 
   @override
-  String get csvTxtSupported => 'รองรับไฟล์ CSV, PDF, XLSX และ XLS';
+  String get csvTxtSupported => 'รองรับไฟล์ CSV, TSV, TXT, PDF, XLSX และ XLS';
 
   @override
   String get importNoTable => 'ยังไม่มีข้อมูลที่จะแสดง';
@@ -5344,7 +5361,9 @@ class AppLocalizationsTh extends AppLocalizations {
   String get pleaseDescribeTheIssueBeforeSubmitting => 'โปรดอธิบายปัญหาของคุณก่อนส่ง';
 
   @override
-  String get pleaseIncludeAtLeast10Characters => 'โปรดระบุรายละเอียดอย่างน้อย 10 ตัวอักษร เพื่อให้เราตรวจสอบได้แม่นยำขึ้น';
+  String supportMessageTooShort(int count) {
+    return 'ช่วยเล่าเพิ่มอีกนิด อย่างน้อย $count ตัวอักษร';
+  }
 
   @override
   String get ticketSubmittedWeWillFollowUpSoon => 'ส่งข้อมูลเรียบร้อยแล้ว เราจะรีบดำเนินการให้เร็วที่สุด';
@@ -7588,6 +7607,11 @@ class AppLocalizationsTh extends AppLocalizations {
   }
 
   @override
+  String vsPreviousPeriod(Object amount) {
+    return '$amount เทียบกับช่วงก่อนหน้า';
+  }
+
+  @override
   String categoryNeedsAttention(Object category) {
     return '$category ต้องตรวจสอบ';
   }
@@ -7850,6 +7874,9 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get samePointLastMonth => 'ช่วงเดียวกันของเดือนที่แล้ว';
+
+  @override
+  String get previousPeriodComparator => 'ช่วงก่อนหน้า';
 
   @override
   String categoryChangeThanComparator(Object category, Object change, Object comparator, Object direction) {
@@ -8249,11 +8276,6 @@ class AppLocalizationsTh extends AppLocalizations {
   @override
   String useBiometricMethodQuestion(Object method) {
     return 'ใช้ $method ไหม';
-  }
-
-  @override
-  String unlockMonekoWithBiometricMethod(Object method) {
-    return 'ปลดล็อก Moneko ด้วย $method';
   }
 
   @override
@@ -13261,4 +13283,114 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get notificationCaptureUnverified => 'Moneko ยืนยันรายละเอียดไม่ได้ ตรวจรายการของคุณก่อนเพิ่มรายการนี้เอง';
+
+  @override
+  String get recurringEndsBeforeStart => 'วันจบอยู่ก่อนวันเริ่ม';
+
+  @override
+  String get invitationEmailNotSent => 'สร้างคำเชิญแล้ว แต่ส่งอีเมลไม่ได้ แชร์ลิงก์ด้านล่างแทนได้เลย';
+
+  @override
+  String get sharedBudgetExists => 'มีงบสำหรับสกุลเงินและรอบเวลานี้อยู่แล้ว';
+
+  @override
+  String deleteTransactionsTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'ลบ $count รายการไหม?',
+      one: 'ลบรายการนี้ไหม?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get categoryRuleFrom => 'แทนที่';
+
+  @override
+  String get categoryRuleTo => 'ใช้';
+
+  @override
+  String get exportedAt => 'ส่งออกเมื่อ';
+
+  @override
+  String get exportRecordedBy => 'เพิ่มโดย';
+
+  @override
+  String get exportFinancialActivity => 'ลักษณะธุรกรรม';
+
+  @override
+  String get exportBankStatus => 'สถานะที่ธนาคาร';
+
+  @override
+  String get exportItems => 'รายการสินค้า';
+
+  @override
+  String get exportPosted => 'ลงบัญชีแล้ว';
+
+  @override
+  String get exportRecordedPayment => 'บันทึกการจ่ายแล้ว';
+
+  @override
+  String get exportBankRecurring => 'ธนาคารตรวจพบ';
+
+  @override
+  String get plaidCashMovement => 'การเคลื่อนไหวของเงินสด';
+
+  @override
+  String get allTransactions => 'ธุรกรรมทั้งหมด';
+
+  @override
+  String get categoryEmergencyFund => 'เงินสำรองฉุกเฉิน';
+
+  @override
+  String get categoryKitchenSupplies => 'ของใช้ในครัว';
+
+  @override
+  String get categoryPropertyTax => 'ภาษีที่ดินและบ้าน';
+
+  @override
+  String get categoryTools => 'เครื่องมือช่าง';
+
+  @override
+  String get categoryGarden => 'สวน';
+
+  @override
+  String get categoryFamilyOutings => 'เที่ยวกับครอบครัว';
+
+  @override
+  String get categoryParks => 'สวนสาธารณะ';
+
+  @override
+  String get categoryLibrary => 'ห้องสมุด';
+
+  @override
+  String get categorySpecialists => 'แพทย์เฉพาะทาง';
+
+  @override
+  String get categoryHealthyFood => 'อาหารเพื่อสุขภาพ';
+
+  @override
+  String get categoryAlcohol => 'เครื่องดื่มแอลกอฮอล์';
+
+  @override
+  String get categorySoda => 'น้ำอัดลม';
+
+  @override
+  String get categoryCleaningServices => 'บริการทำความสะอาด';
+
+  @override
+  String get categoryToiletries => 'ของใช้ในห้องน้ำ';
+
+  @override
+  String get categoryCarWash => 'ล้างรถ';
+
+  @override
+  String get categoryWearables => 'อุปกรณ์สวมใส่อัจฉริยะ';
+
+  @override
+  String get categoryCoaching => 'โค้ชส่วนตัว';
+
+  @override
+  String get categoryMealPrep => 'เตรียมอาหารล่วงหน้า';
 }

@@ -261,6 +261,11 @@ class HouseholdInviteComposer extends ConsumerWidget {
                     key: const ValueKey('invite-link-actions'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                        if (state.isEmailNotSent) ...[
+                          Text(context.l10n.invitationEmailNotSent,
+                              style: TextStyle(color: scheme.destructive)),
+                          const SizedBox(height: 12),
+                        ],
                         SelectableText(link,
                             style: Theme.of(context).textTheme.bodySmall),
                         const SizedBox(height: 16),

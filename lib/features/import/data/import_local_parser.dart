@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:moneko/features/import/data/import_excel_parser.dart';
+import 'package:moneko/features/import/data/import_mapping.dart';
 import 'package:moneko/features/import/data/import_parser.dart';
 import 'package:moneko/features/import/domain/import_models.dart';
 
@@ -29,6 +30,36 @@ Future<ImportTable> parseLocalImportTable(
     },
   );
 }
+
+/// Whether the import wizard reads the file with nobody mapping its columns.
+/// It opens one sheet: a file with payments on several is not for it.
+Future<bool> isReadableImportSpreadsheet(ImportSpreadsheet file) async {
+  try {
+    if (file.extension != 'csv') {
+      final sheets = await compute(parseImportExcelSheets, file.bytes)
+        ..sort((a, b) => b.table.rows.length.compareTo(a.table.rows.length));
+      return countReadableImportSheets(sheets) == 1 &&
+          _isReadable(sheets.first.table);
+    }
+    return _isReadable(
+      await parseLocalImportTable(
+        LocalImportParseRequest(bytes: file.bytes, extension: file.extension),
+      ),
+    );
+  } catch (_) {
+    // What it cannot read, such as an old .xls, is not its file.
+    return false;
+  }
+}
+
+/// How many sheets hold payments, such as one for each month.
+int countReadableImportSheets(List<ImportSheetResult> sheets) =>
+    sheets.where((sheet) => _isReadable(sheet.table)).length;
+
+bool _isReadable(ImportTable table) => autoMapFieldsWithConfidence(
+      table.headers,
+      sampleRows: table.rows.take(10).toList(),
+    ).isReady;
 
 ImportTable _parseLocalImportTableSync(LocalImportParseRequest request) {
   final extension = request.extension?.toLowerCase();
