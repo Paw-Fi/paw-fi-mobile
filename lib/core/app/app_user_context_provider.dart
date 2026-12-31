@@ -25,8 +25,13 @@ final appUserContactProvider = Provider<UserContact?>((ref) {
 /// the device's zone decides. A loaded profile always gives a usable zone, UTC
 /// when it has none (as on the server). A user without a profile row counts as
 /// not loaded: the row, with the device's zone, is created after sign-in.
+///
+/// The preview's entries are dated by the device's clock, so its zone decides
+/// there too. In another zone they could be dated later than today.
 final appPreferredTimezoneProvider = Provider<String?>(
-  (ref) => ref.watch(appUserContactProvider)?.resolvedTimezone,
+  (ref) => ref.watch(previewModeProvider).isActive
+      ? null
+      : ref.watch(appUserContactProvider)?.resolvedTimezone,
 );
 
 final appPreferredCurrencyProvider = Provider<String?>((ref) {
