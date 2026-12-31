@@ -4098,8 +4098,8 @@
   "importAlreadyRecorded": "Déjà enregistré",
   "importStillQueued": "L'importation est enregistrée sur cet appareil et se terminera automatiquement.",
   "importRowsNotSavedMessage": "Certaines transactions importées n'ont pas pu être enregistrées. Vous pouvez réessayer ou les écarter.",
-  "deleteSpaceDescription": "Supprimer {space} ? L'espace sera supprimé pour tous les membres : ses portefeuilles, ses enveloppes, ses virements, ses répartitions et l'historique des règlements. Les transactions propres à chaque membre seront déplacées vers son espace personnel. Cette action est irréversible.",
-  "deleteWalletWarning": "Le portefeuille sera définitivement supprimé avec toutes ses transactions et tous ses virements, et son compte bancaire lié sera déconnecté. Ses virements disparaîtront aussi de vos autres portefeuilles, ce qui modifiera leurs soldes. Vous voulez les conserver ? Utilisez plutôt « Archiver ». Cette action est irréversible.",
+  "deleteSpaceDescription": "Supprimer {space} ? L'espace sera supprimé pour tous les membres : ses portefeuilles, ses enveloppes, ses transferts, ses répartitions et l'historique des règlements. Les transactions propres à chaque membre seront déplacées vers son espace personnel. Cette action est irréversible.",
+  "deleteWalletWarning": "Le portefeuille sera définitivement supprimé avec toutes ses transactions et tous ses transferts, et son compte bancaire lié sera déconnecté. Ses transferts disparaîtront aussi de vos autres portefeuilles, ce qui modifiera leurs soldes. Vous voulez les conserver ? Utilisez plutôt « Archiver ». Cette action est irréversible.",
   "onboardingIntentTitle": "Qu'est-ce qui vous amène sur Moneko ?",
   "onboardingIntentBudget": "Faire un budget",
   "onboardingIntentBudgetHint": "Décidez de ce que vous pouvez dépenser ce mois-ci",
@@ -4221,7 +4221,7 @@
   "deleteAccountWarning": "Cela supprimera définitivement votre compte et toutes vos données, y compris les entrées que vous avez enregistrées dans des espaces. Si vous êtes propriétaire d'un espace partagé, son membre le plus ancien en deviendra propriétaire. Vos plans d'enveloppes dans les espaces partagés reviendront au propriétaire de l'espace. Cette action est irréversible. Tapez DELETE pour confirmer.",
   "deleteAccountStoreSubscriptionWarning": "La suppression de votre compte n'annule pas un abonnement souscrit via l'App Store ou Google Play. Annulez-le d'abord dans la boutique, sinon vous continuerez à être facturé.",
   "deleteAccountSubscriptionEndsWarning": "La suppression de votre compte met fin immédiatement à votre abonnement, sans remboursement.",
-  "walletTransferDateInFuture": "Un virement ne peut pas avoir une date future. Choisissez aujourd'hui ou une date antérieure.",
+  "walletTransferDateInFuture": "Un transfert ne peut pas avoir une date future. Choisissez aujourd'hui ou une date antérieure.",
   "importDateOrderQuestion": "Quelle date est {date} ?",
   "importDateOrderHint": "Ce fichier n'indique pas si le jour ou le mois vient en premier. Votre réponse s'applique à toutes ses dates.",
   "importTypeQuestion": "S'agit-il de dépenses ou de revenus ?",
@@ -4520,7 +4520,7 @@
   "bankPaymentLetMonekoDecide": "Laisser Moneko décider",
   "bankConnectedTitle": "Connexion à {bank} réussie",
   "bankConnectedTitleUnnamed": "Votre banque est connectée",
-  "bankImportRunning": "Vos paiements arrivent. Inutile d'attendre, tout continue tout seul.",
+  "bankImportRunning": "Vos paiements arrivent. Inutile d'attendre, l'importation continue toute seule.",
   "bankImportHistory": "Vos derniers paiements sont là. Les plus anciens suivront tout seuls.",
   "bankImportDone": "Vos paiements sont là.",
   "bankImportDelayed": "Votre banque prend un peu plus de temps. Vos paiements arriveront tout seuls.",
@@ -4535,5 +4535,8 @@
   "aiConsentDeny": "Ne pas autoriser",
   "aiProcessingOff": "L'IA est désactivée dans Moneko. Pour utiliser cette fonction, activez le traitement par IA dans les paramètres de Moneko.",
   "captureNeedsAi": "Moneko lit les notifications avec l'IA. Tant que le traitement par IA est désactivé, rien n'est ajouté.",
-  "capturePrivacyNote": "L'IA ne lit que les notifications des applis que vous choisissez. Moneko ne vend jamais vos données."
+  "capturePrivacyNote": "L'IA ne lit que les notifications des applis que vous choisissez. Moneko ne vend jamais vos données.",
+  "notificationCaptureMissingAttribution": "Moneko n’a pas pu confirmer le bénéficiaire ou l’origine. Vérifiez vos transactions avant d’ajouter celle-ci vous-même.",
+  "notificationCaptureUnresolvedCurrency": "Moneko n’a pas pu confirmer la devise. Vérifiez vos transactions avant d’ajouter celle-ci vous-même.",
+  "notificationCaptureUnverified": "Moneko n’a pas pu confirmer les détails. Vérifiez vos transactions avant d’ajouter celle-ci vous-même."
 }

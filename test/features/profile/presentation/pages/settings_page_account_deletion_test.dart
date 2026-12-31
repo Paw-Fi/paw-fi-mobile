@@ -278,7 +278,7 @@ void main() {
     await confirm(tester, 'LÖSCHEN');
     expect(deletions, 0);
     expect(
-      find.text('Geben Sie DELETE ein, um die Löschung zu bestätigen'),
+      find.text('Gib DELETE ein, um die Löschung zu bestätigen'),
       findsOneWidget,
     );
   });

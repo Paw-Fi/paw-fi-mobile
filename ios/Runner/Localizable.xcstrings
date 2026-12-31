@@ -124,7 +124,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Moneko konnte Empfänger oder Quelle nicht bestätigen. Prüfe deine Transaktionen, bevor du diese selbst einträgst."
+            "value" : "Moneko konnte Empfänger oder Quelle nicht bestätigen. Prüfe deine Transaktionen, bevor du diese Transaktion selbst einträgst."
           }
         },
         "en" : {
@@ -166,7 +166,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Moneko kon de ontvanger of afzender niet bevestigen. Bekijk je transacties voordat je deze zelf toevoegt."
+            "value" : "Moneko kon de ontvanger of afzender niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt."
           }
         },
         "ru" : {
@@ -219,7 +219,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Moneko konnte die Währung nicht bestätigen. Prüfe deine Transaktionen, bevor du diese selbst einträgst."
+            "value" : "Moneko konnte die Währung nicht bestätigen. Prüfe deine Transaktionen, bevor du diese Transaktion selbst einträgst."
           }
         },
         "en" : {
@@ -261,7 +261,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Moneko kon de valuta niet bevestigen. Bekijk je transacties voordat je deze zelf toevoegt."
+            "value" : "Moneko kon de valuta niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt."
           }
         },
         "ru" : {
@@ -314,7 +314,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Moneko konnte die Details nicht bestätigen. Prüfe deine Transaktionen, bevor du diese selbst einträgst."
+            "value" : "Moneko konnte die Details nicht bestätigen. Prüfe deine Transaktionen, bevor du diese Transaktion selbst einträgst."
           }
         },
         "en" : {
@@ -356,7 +356,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Moneko kon de gegevens niet bevestigen. Bekijk je transacties voordat je deze zelf toevoegt."
+            "value" : "Moneko kon de gegevens niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt."
           }
         },
         "ru" : {

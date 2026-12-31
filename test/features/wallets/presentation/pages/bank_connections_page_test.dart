@@ -232,8 +232,8 @@ void main() {
     tester,
   ) async {
     const kinds = [
-      ('depository', 'checking', 'CAD · 当座預金'),
-      ('depository', 'savings', 'CAD · 普通預金'),
+      ('depository', 'checking', 'CAD · 普通預金'),
+      ('depository', 'savings', 'CAD · 貯蓄口座'),
       ('credit', 'credit card', 'CAD · クレジットカード'),
       ('loan', 'mortgage', 'CAD · ローン'),
       ('depository', 'hsa', 'CAD'),

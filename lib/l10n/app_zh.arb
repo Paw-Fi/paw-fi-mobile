@@ -4531,5 +4531,8 @@
   "aiConsentDeny": "不允许",
   "aiProcessingOff": "Moneko 的 AI 已关闭。要使用此功能，请在 Moneko 设置中开启 AI 处理。",
   "captureNeedsAi": "Moneko 使用 AI 读取通知。AI 处理关闭时，不会添加任何内容。",
-  "capturePrivacyNote": "AI 只读取你所选应用的通知。Moneko 绝不会出售你的数据。"
+  "capturePrivacyNote": "AI 只读取你所选应用的通知。Moneko 绝不会出售你的数据。",
+  "notificationCaptureMissingAttribution": "Moneko 无法确认收款方或来源。手动添加前，请先查看你的交易记录。",
+  "notificationCaptureUnresolvedCurrency": "Moneko 无法确认货币。手动添加前，请先查看你的交易记录。",
+  "notificationCaptureUnverified": "Moneko 无法确认交易详情。手动添加前，请先查看你的交易记录。"
 }

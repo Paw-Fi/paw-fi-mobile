@@ -4046,7 +4046,7 @@
   "importStillQueued": "Deze import is opgeslagen op dit apparaat en wordt automatisch afgerond.",
   "importRowsNotSavedMessage": "Sommige geïmporteerde transacties konden niet worden opgeslagen. Probeer het opnieuw of gooi die transacties weg.",
   "deleteSpaceDescription": "{space} verwijderen? Hiermee wordt de ruimte voor alle leden verwijderd: de wallets, pockets, overboekingen, verdelingen en verrekeningsgeschiedenis. De eigen transacties van elk lid gaan naar hun persoonlijke ruimte. Dit kan niet ongedaan worden gemaakt.",
-  "deleteWalletWarning": "Hiermee worden de wallet en alle transacties en overboekingen erin definitief verwijderd en wordt de gekoppelde bankrekening ontkoppeld. De overboekingen verdwijnen ook uit je andere wallets, waardoor de saldi daarvan veranderen. Wil je ze bewaren? Gebruik dan Archiveren. Dit kan niet ongedaan worden gemaakt.",
+  "deleteWalletWarning": "Hiermee worden de wallet en alle transacties en overboekingen erin definitief verwijderd en wordt de gekoppelde bankrekening ontkoppeld. De overboekingen verdwijnen ook uit je andere wallets, waardoor de saldi daarvan veranderen. Wil je ze bewaren? Gebruik dan 'Archiveren'. Dit kan niet ongedaan worden gemaakt.",
   "onboardingIntentTitle": "Wat brengt je bij Moneko?",
   "onboardingIntentBudget": "Een budget maken",
   "onboardingIntentBudgetHint": "Bepaal wat je deze maand kunt uitgeven",
@@ -4482,5 +4482,8 @@
   "aiConsentDeny": "Niet toestaan",
   "aiProcessingOff": "AI staat uit in Moneko. Zet AI-verwerking aan in de instellingen van Moneko om dit te gebruiken.",
   "captureNeedsAi": "Moneko leest meldingen met AI. Zolang AI-verwerking uitstaat, wordt er niets toegevoegd.",
-  "capturePrivacyNote": "AI leest alleen meldingen van de apps die je kiest. Moneko verkoopt je gegevens nooit."
+  "capturePrivacyNote": "AI leest alleen meldingen van de apps die je kiest. Moneko verkoopt je gegevens nooit.",
+  "notificationCaptureMissingAttribution": "Moneko kon de ontvanger of afzender niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt.",
+  "notificationCaptureUnresolvedCurrency": "Moneko kon de valuta niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt.",
+  "notificationCaptureUnverified": "Moneko kon de gegevens niet bevestigen. Bekijk je transacties voordat je deze transactie zelf toevoegt."
 }

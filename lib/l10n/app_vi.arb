@@ -4216,7 +4216,7 @@
   "nextActionNotificationsReturningHint": "Nhận lời nhắc hóa đơn và cập nhật từ không gian trên điện thoại này.",
   "pocketNameTakenError": "Tháng này bạn đã có một Hũ trùng tên. Hãy chọn tên khác.",
   "pocketPlanUpdateExisting": "Cập nhật mục hiện có",
-  "resetDataWarning": "Thao tác này sẽ xóa vĩnh viễn các giao dịch, ngân sách, ví và lịch sử phân tích cá nhân của bạn, cùng các giao dịch và kế hoạch hũ của bạn trong những không gian không còn ai khác. Trong không gian riêng, ví và kết nối ngân hàng của bạn cũng bị xóa. Các giao dịch bạn đã chia với người khác vẫn được giữ, nên số tiền hai bên nợ nhau không thay đổi. Những không gian bạn đang chia sẻ với người khác vẫn giữ nguyên. Nhập RESET để tiếp tục.",
+  "resetDataWarning": "Thao tác này sẽ xóa vĩnh viễn các giao dịch, ngân sách, ví và lịch sử phân tích cá nhân của bạn, cùng các giao dịch và kế hoạch hũ của bạn trong những không gian không có ai khác. Trong không gian riêng, ví và kết nối ngân hàng của bạn cũng bị xóa. Các giao dịch bạn đã chia với người khác vẫn được giữ, nên số tiền hai bên nợ nhau không thay đổi. Những không gian bạn đang chia sẻ với người khác vẫn giữ nguyên. Nhập RESET để tiếp tục.",
   "deleteAccountWarning": "Thao tác này sẽ xóa vĩnh viễn tài khoản và tất cả dữ liệu của bạn, kể cả các mục bạn đã ghi trong các không gian. Nếu bạn sở hữu một không gian chia sẻ, thành viên tham gia lâu nhất sẽ trở thành chủ sở hữu. Các kế hoạch hũ của bạn trong không gian chia sẻ sẽ chuyển cho chủ sở hữu không gian. Không thể hoàn tác hành động này. Nhập DELETE để xác nhận.",
   "deleteAccountStoreSubscriptionWarning": "Xóa tài khoản không hủy gói đăng ký đã mua trên App Store hoặc Google Play. Hãy hủy gói ở đó trước, nếu không bạn sẽ tiếp tục bị tính phí.",
   "deleteAccountSubscriptionEndsWarning": "Khi bạn xóa tài khoản, gói đăng ký sẽ kết thúc ngay và không được hoàn tiền.",
@@ -4534,5 +4534,8 @@
   "aiConsentDeny": "Không cho phép",
   "aiProcessingOff": "AI đang tắt trong Moneko. Để dùng tính năng này, hãy bật xử lý bằng AI trong phần cài đặt của Moneko.",
   "captureNeedsAi": "Moneko dùng AI để đọc thông báo. Khi tắt xử lý bằng AI, sẽ không có gì được thêm vào.",
-  "capturePrivacyNote": "AI chỉ đọc thông báo của những ứng dụng bạn chọn. Moneko không bao giờ bán dữ liệu của bạn."
+  "capturePrivacyNote": "AI chỉ đọc thông báo của những ứng dụng bạn chọn. Moneko không bao giờ bán dữ liệu của bạn.",
+  "notificationCaptureMissingAttribution": "Moneko chưa xác nhận được người nhận hoặc nguồn tiền. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này.",
+  "notificationCaptureUnresolvedCurrency": "Moneko chưa xác nhận được loại tiền. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này.",
+  "notificationCaptureUnverified": "Moneko chưa xác nhận được chi tiết giao dịch. Hãy kiểm tra các giao dịch trước khi tự thêm giao dịch này."
 }

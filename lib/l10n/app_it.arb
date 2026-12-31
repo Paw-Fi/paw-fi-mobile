@@ -4046,7 +4046,7 @@
   "importStillQueued": "L'importazione è salvata su questo dispositivo e verrà completata automaticamente.",
   "importRowsNotSavedMessage": "Non è stato possibile salvare alcune transazioni importate. Puoi riprovare o scartarle.",
   "deleteSpaceDescription": "Eliminare {space}? Lo spazio verrà eliminato per tutti i membri: portafogli, buste, trasferimenti, divisioni e storico delle regolazioni. Le transazioni proprie di ciascun membro passeranno al suo spazio personale. L'azione non può essere annullata.",
-  "deleteWalletWarning": "Il portafoglio verrà eliminato definitivamente con tutte le sue transazioni e i suoi trasferimenti, e il conto bancario collegato verrà scollegato. I suoi trasferimenti spariranno anche dagli altri tuoi portafogli, modificandone i saldi. Vuoi conservarli? Usa invece “Archivia”. L'azione non può essere annullata.",
+  "deleteWalletWarning": "Il portafoglio verrà eliminato definitivamente con tutte le sue transazioni e i suoi trasferimenti, e il conto bancario collegato verrà scollegato. I suoi trasferimenti spariranno anche dagli altri tuoi portafogli, modificandone i saldi. Vuoi conservarli? Usa invece «Archivia». L'azione non può essere annullata.",
   "onboardingIntentTitle": "Cosa ti porta su Moneko?",
   "onboardingIntentBudget": "Creare un budget",
   "onboardingIntentBudgetHint": "Decidi quanto puoi spendere questo mese",
@@ -4164,7 +4164,7 @@
   "nextActionNotificationsReturningHint": "Ricevi promemoria delle bollette e aggiornamenti degli spazi su questo telefono.",
   "pocketNameTakenError": "Hai già una Busta con questo nome questo mese. Scegli un altro nome.",
   "pocketPlanUpdateExisting": "Aggiorna quelle esistenti",
-  "resetDataWarning": "Verranno eliminati definitivamente le tue transazioni personali, i budget, i portafogli e lo storico delle statistiche, oltre alle tue transazioni e ai piani delle buste negli spazi in cui non c'è nessun altro. Negli spazi privati verranno eliminati anche i tuoi portafogli e i collegamenti bancari. Le transazioni che hai diviso con qualcuno restano, così quello che vi dovete non cambia. Gli spazi che condividi con altri restano come sono. Digita RESET per continuare.",
+  "resetDataWarning": "Verranno eliminati definitivamente le transazioni, i budget, i portafogli e lo storico delle statistiche del tuo spazio personale, oltre alle tue transazioni e ai piani delle buste negli spazi in cui non c'è nessun altro. Negli spazi privati verranno eliminati anche i tuoi portafogli e i collegamenti bancari. Le transazioni che hai diviso con qualcuno restano, così quello che vi dovete non cambia. Gli spazi che condividi con altri restano come sono. Digita RESET per continuare.",
   "deleteAccountWarning": "Verranno eliminati definitivamente il tuo account e tutti i tuoi dati, comprese le voci che hai registrato negli spazi. Se sei proprietario di uno spazio condiviso, il membro che ne fa parte da più tempo diventerà il proprietario. I tuoi piani delle buste negli spazi condivisi passeranno al proprietario dello spazio. L'azione non può essere annullata. Digita DELETE per confermare.",
   "deleteAccountStoreSubscriptionWarning": "L'eliminazione dell'account non annulla un abbonamento acquistato nell'App Store o su Google Play. Annullalo prima lì, altrimenti continuerai a ricevere addebiti.",
   "deleteAccountSubscriptionEndsWarning": "Con l'eliminazione dell'account il tuo abbonamento termina subito, senza rimborso.",
@@ -4482,5 +4482,8 @@
   "aiConsentDeny": "Non consentire",
   "aiProcessingOff": "L'IA è disattivata in Moneko. Per usare questa funzione, attiva l'elaborazione tramite IA nelle impostazioni di Moneko.",
   "captureNeedsAi": "Moneko legge le notifiche con l'IA. Finché l'elaborazione tramite IA è disattivata, non viene aggiunto nulla.",
-  "capturePrivacyNote": "L'IA legge solo le notifiche delle app che scegli. Moneko non vende mai i tuoi dati."
+  "capturePrivacyNote": "L'IA legge solo le notifiche delle app che scegli. Moneko non vende mai i tuoi dati.",
+  "notificationCaptureMissingAttribution": "Moneko non ha potuto confermare il beneficiario o la provenienza. Controlla le tue transazioni prima di aggiungere questa a mano.",
+  "notificationCaptureUnresolvedCurrency": "Moneko non ha potuto confermare la valuta. Controlla le tue transazioni prima di aggiungere questa a mano.",
+  "notificationCaptureUnverified": "Moneko non ha potuto confermare i dettagli. Controlla le tue transazioni prima di aggiungere questa a mano."
 }

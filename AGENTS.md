@@ -1,167 +1,74 @@
-# Repository Guidelines
+# Moneko Mobile Guidelines
 
-## Project Structure & Module Organization
+Mobile-only rules. `../AGENTS.md` applies in full (principles, invariants, business rules, async UI, safeguards, verification). Paths here are relative to `moneko-mobile/`.
 
-- Flutter app root: `lib/` (feature-first: `core/`, `features/`, `widgets/`), entry: `lib/main.dart`.
-- Tests in `test/` with `*_test.dart` naming. Assets in `assets/` (declare in `pubspec.yaml`).
-- Platform folders: `android/`, `ios/`, web configs: `web/`. Project config: `pubspec.yaml`, `analysis_options.yaml`.
+## Layout and commands
 
-## Build, Test, and Development Commands
+- `lib/`: `main.dart` (entry, `ProviderScope`), `core/` (theme, routing, logging, exceptions, helpers), `features/<feature>/{data,domain,presentation}`, `shared/widgets/` (reusable UI).
+- Also `test/`, `assets/` (declare in `pubspec.yaml`), `android/`, `ios/`, `web/`, `analysis_options.yaml`.
+- `flutter pub get`, `flutter analyze`, `dart format .`, `flutter test` (`--coverage`), `flutter run -d ios|android|chrome`.
+- Release builds: `flutter build apk`, `flutter build ios --release` (needs signing), `flutter build web`.
 
-- Install deps: `flutter pub get`
-- Analyze & format: `flutter analyze`, `dart format .`
-- Run tests: `flutter test` (coverage: `flutter test --coverage`)
-- Run app: `flutter run -d ios | android | chrome`
-- Build release: `flutter build apk`, `flutter build ios --release` (requires signing), `flutter build web`
+## Code
 
-## Coding Style & Naming Conventions
+- Data flow: `SupabaseClient` → repository → Riverpod provider → widget. Check Context7 for Flutter, Riverpod, Supabase or `adaptive_platform_ui` APIs not already used here.
+- One `SupabaseClient` (initialized in `main.dart` or `supabase_provider.dart`); a repository interface per domain; RPC or REST where available; no direct table calls in widgets. Keep the URL and anon key in environment files.
+- 2-space indent; small, mostly pure functions; arrow syntax for short ones. Keep widget trees shallow by composing small widgets instead of nested builders; prefer `StatelessWidget`, `ConsumerWidget` and `HookWidget`.
+- `lowercase_with_underscores.dart` files, `PascalCase` widgets, `Provider`-suffixed providers, expressive unabbreviated names (`hasSession`, `isSubmitting`).
+- Never use `setState`; no state or business logic in widgets. `ref.watch` for reactive reads, `ref.read` for imperative ones; `AsyncNotifier` for async work; group providers in the feature's `*_providers.dart`; watch narrowly.
+- All navigation goes through the central `GoRouter` (`lib/core/app/router.dart`).
+- `const` wherever possible; cache images and heavy widgets; `ListView.builder` or `SliverList` for large collections.
 
-- Dart style with 2-space indent; keep methods small, prefer pure functions.
-- Filenames `lowercase_with_underscores.dart`; Widgets use `PascalCase`.
-- Providers suffixed with `Provider` (e.g., `authControllerProvider`).
-- Keep UI in widgets; move logic to providers/repositories. Avoid `setState` in favor of Riverpod.
+## UI and theming
 
-## Testing Guidelines
+- Reuse `lib/shared/widgets` before creating widgets. All UI uses `adaptive_platform_ui` components or extensions of them ([usage](docs/adaptive_platform_ui_widgets.md), [examples](docs/adaptive_platform_ui_widgets_example.md)).
+- Use `ThemeData` and app typography; `LayoutBuilder`/`MediaQuery` for responsiveness; always support light and dark.
+- The light theme is final: do not change it. Only the dark theme is being redesigned. In theming or redesign tasks, change UI only (no logic, behavior or layout semantics) unless asked.
+- All colors live in `lib/core/theme/app_theme.dart` as semantic `ColorScheme` extension tokens with light and dark values. No `isDark ? a : b`, no new `Colors.*` or `Color(0x...)` in UI files. For transparency use `colorScheme.surface.withValues(alpha: 0.0)`, not `Colors.transparent`.
+- Bottom sheets stand out from the background (`sheetBackground`, `sheetBorder`) and share one style (e.g. `unified_transaction_sheet`, `add_recurring_sheet`).
+- Tab bars and segmented controls are full width, with theme tokens for selected and unselected text. Borders, dividers and inactive labels stay legible in dark mode.
+- Auditing a page includes every child, imported and skeleton widget. "All pages" means every `*page.dart` and `*screen.dart`, folder by folder, all moved to theme tokens.
 
-- Use `flutter_test` for unit/widget tests; mock external services (e.g., Supabase) for isolation.
-- Place tests mirroring `lib/` paths: `test/<feature>/<file>_test.dart`.
-- Aim for critical path coverage; include tests for providers and repositories.
-- For changes to shared transaction read/write or sync contracts, also exercise the
-  real Mobile service using `../moneko-web/supabase/tests/local/README.md`.
-  The opt-in suite uses a disposable database and is separate from `flutter test`.
+## Motion
 
-## Commit & Pull Request Guidelines
+- Every component shows, hides, expands, collapses and swaps state smoothly, including banners, sheets, cards, lists, loading, empty, error and inline states.
+- Prefer implicit animations (`AnimatedSwitcher`, `AnimatedSize`, `AnimatedOpacity`, `AnimatedContainer`, `AnimatedCrossFade`), about 150–300 ms ease-in/out. Animate without layout jumps.
+
+## Data flow
+
+Keep this map accurate when local-first, sync or provider flows change.
+
+**Core files:** `lib/core/local_data/moneko_database.dart` (cached and optimistic transactions, monthly summaries, outbox), `lib/core/sync/mobile_outbox_sync_provider.dart` (dispatcher), `lib/core/navigation/main_shell.dart` (sync orchestration).
+
+**Transaction writes**
+
+- Every transaction mutation writes SQLite and the outbox, updates providers and bumps `transactionsFeedRefreshSignalProvider` and `dashboardRefreshSignalProvider` before awaiting the backend, then invalidates or bypasses derived caches. Widgets read providers, never remote services.
+- AI entry `lib/features/home/presentation/widgets/home_ai_fab.dart`: `_persistAiTransactions` calls `writeOptimisticTransaction` (`sync_status = local`, outbox holds target function and body), bumps both signals and invalidates `pocketsProvider`. Success replaces the row with the server row (synced), retryable failure stays queued, non-retryable rolls back.
+- Manual income uses the same SQLite-first `create` outbox contract and returns an optimistic row before `save-income` completes; retryable failures keep the optimistic row.
+- Each local mutation must reach home totals and recent rows, Pockets, wallets, calendar, household aggregates, reports and any other transaction view. Coalesce paired signals for one mutation so it reloads once.
+
+**Sync:** the outbox drains transaction, wallet, Pocket, recurring and household mutations, then maps optimistic IDs to server IDs and marks rows synced. `MainShell` silently resyncs on auth readiness, app resume and tab switches: drain, pull deltas (`lib/core/sync/server_changes_provider.dart`), then refresh what can have changed on active/deferred tabs without blocking cached UI.
+
+**Surfaces**
+
+- Home: watches `dashboardCalendarTransactionsProvider`, `dashboardRecentTransactionsProvider` and `dashboardLocalOverlayTransactionsProvider`; reads through the local-first `transactionsFeedServiceProvider`; personal overlays also merge optimistic analytics state. `dashboardRefreshSignalProvider` and explicit invalidation providers clear its caches.
+- Household: the same provider family with a household `DashboardScopeQuery`. Cards in `household_dashboard_lazy_widgets.dart` merge the local overlay; split-aware widgets also watch `householdSplitsProvider` and optimistic splits (`attachOptimisticSplitsForSavedExpenses` after AI save success). Its persisted caches must not self-invalidate inside their own provider body.
+- Pockets: `PocketsPage` watches `pocketsProvider(currentScopeParams)`; `pockets_providers.dart` listens to both signals, invalidates or bypasses the active user's in-memory and persisted caches, and recomputes from RPC plus local transactions. Budget/envelope saves are optimistic and queued as `save_pockets_month`. Monthly totals preserve valid RPC spend when the local feed is empty, overlay pending rows, exclude recurring income, count only confirmed occurrences in the selected financial cycle, and convert aggregates while cards stay native.
+- Wallets: `WalletsPage` reads `walletsPageStateProvider`, `walletsHistoryProvider` and `walletsMonthSnapshotProvider`, which bypass stale caches after wallet, dashboard or transaction signals and overlay pending local rows onto RPC results. Pending rows update month income/spending, plus their own wallet's balance and net worth; a row without a listed wallet changes no balance or net worth. Wallet mutations queue through outbox `invoke_function` with persisted optimistic cache entries.
+
+**Common faults**
+
+- Provider-family keys must match at every read, override, invalidation and refresh site: user ID, scope, selected currencies, display currency, financial-cycle dates, bootstrap flags.
+- Trace each user-facing value from storage through overlay, remote response, keys, cache and aggregate to widget. An empty source must never erase a valid value from another.
+
+## Tests
+
+- `flutter_test` unit and widget tests under `test/<feature>/<file>_test.dart`, mirroring `lib/`; mock external services, including Supabase, with local fakes. Cover critical paths, providers and repositories; every Riverpod provider has at least one test.
+- Widget tests interact like a user: `ensureVisible` or scroll before tapping, settle navigation and animations, and separate harness visibility problems from real regressions.
+- When a text assertion fails, first find whether runtime uses generated localization, an extension or hardcoded copy. Remove obsolete expectations only after confirming the runtime source; ask if intent is ambiguous.
+- For shared transaction read/write or sync contracts, also exercise the real Mobile service through `../moneko-web/supabase/tests/local/README.md` (disposable database, separate from `flutter test`).
+
+## Commits and pull requests
 
 - Prefer Conventional Commits: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`.
-- PRs must include: clear description, linked issue, test updates, and screenshots for UI changes.
-- Ensure `flutter analyze` and `flutter test` pass before requesting review.
-
-## Security & Configuration Tips
-
-- Never commit secrets. Keep Supabase URL/anon key in environment files; provide `.env.example`.
-- Validate auth flows and input handling. Review third-party updates before bumping versions.
-
----
-
-Flutter, Dart, Riverpod, Supabase and adaptive_ui conventions for the Moneko app. Data flow: SupabaseClient → repository → Riverpod provider → widget. Check current docs (Context7) when using a Flutter, Riverpod, Supabase or adaptive_ui API not already used in this codebase.
-
-Code Architecture Rules
-• Follow Clean Architecture:
-• /lib/features → feature-specific logic (each with data, domain, presentation).
-• /lib/core → app-wide helpers, themes, and services.
-• /lib/shared/widgets → reusable UI components.
-• /lib/main.dart → entry point with ProviderScope.
-
-Naming and Syntax
-• Use lowercase_with_underscores for filenames.
-• Widgets: PascalCase (e.g., LoginForm, ProfileCard).
-• Providers: suffix with Provider (e.g., authControllerProvider).
-• Avoid abbreviations; use expressive names like hasSession, isSubmitting.
-
-Dart Style
-• Use concise arrow syntax for short methods.
-• Avoid nested builders; compose small widgets instead.
-• Favor pure functions and StatelessWidget where possible.
-• Keep widget trees shallow using helper widgets.
-
-Riverpod Rules
-• Use ref.watch() for reactive rebuilds, ref.read() for imperative access.
-• Prefer AsyncNotifier for async operations (Supabase queries, network calls).
-• Do not store state in UI components; delegate logic to providers.
-• Group providers in the feature's \*\_providers.dart.
-
-Supabase Integration
-• Use a single SupabaseClient initialized in main.dart or a dedicated supabase_provider.dart.
-• Implement repository interfaces for each domain (e.g., AuthRepository, ProfileRepository).
-• Use RPC or REST where available; avoid direct table calls in widgets.
-• Store keys securely using .env.
-
-adaptive_platform_ui UI Rules
-• All UI must use adaptive_platform_ui components or extend from them.
-• Maintain theme consistency using ThemeData and app-wide typography.
-• For responsive design, use LayoutBuilder or MediaQuery.
-• Always support light and dark modes.
-
-⸻
-
-Performance & Optimization
-• Use const constructors everywhere possible.
-• Cache images and heavy widgets.
-• Use ListView.builder or SliverList for large collections.
-• Avoid redundant rebuilds by watching specific providers.
-
-⸻
-
-Testing & Validation
-• Write widget tests with flutter_test.
-• Mock Supabase with local data classes for isolation.
-• Ensure all Riverpod providers are covered by at least one test.
-• Run flutter analyze and flutter test in the final verification phase.
-
-⸻
-
-Project Conventions
-• /lib/core for cross-cutting concerns (logging, exceptions, routing).
-• /lib/shared/widgets for shared UI.
-• /lib/features for modular domains.
-• Use Functional Widgets (HookWidget, ConsumerWidget).
-• Never use setState for stateful updates; rely entirely on providers.
-• All navigation must go through a central router (GoRouter or custom Navigator).
-
-⸻
-
-Moneko Mobile UI/Theming Addendum
-
-Scope and Intent
-• UI-only changes unless explicitly asked otherwise. Do not modify logic, behavior, or layout semantics.
-• Light theme is final and must not be changed. Dark theme is the only theme to be redesigned.
-• When asked to audit a page, drill into all child widgets and skeleton/loading states.
-
-Theme and Color Rules (Strict)
-• All colors must be centralized in `moneko-mobile/lib/core/theme/app_theme.dart`.
-• Use semantic tokens via the `ColorScheme` extension (e.g., sheetBackground, mutedForeground, successSurface).
-• Avoid `isDark ? a : b` branches. Use tokens so theme changes apply automatically.
-• Never introduce new `Colors.*` or `Color(0x...)` in UI files.
-• For transparency, use `colorScheme.surface.withValues(alpha: 0.0)` instead of `Colors.transparent`.
-• When adding a new token, define both light and dark values and expose via the extension.
-
-Bottom Sheets and Surfaces
-• Bottom sheets must be visually distinct from the app background, especially in dark mode.
-• Use `sheetBackground` and `sheetBorder` for sheets to avoid merging with the black background.
-• Unify sheet styling across features (e.g., unified_transaction_sheet and add_recurring_sheet).
-
-Widgets and Adaptive UI
-• Reuse shared components from `moneko-mobile/lib/shared/widgets` before creating new ones.
-• Prefer Adaptive Platform UI widgets: - `moneko-mobile/docs/adaptive_platform_ui_widgets_example.md` - `moneko-mobile/docs/adaptive_platform_ui_widgets.md`
-• Tab bars and segmented controls must be full width and use theme tokens for selected/unselected text.
-
-Translations (Strict)
-• Follow "Global User and Localization Principle" and "Localization" in `../AGENTS.md`.
-• Write every new or changed string in all 15 languages, in `translations.json` and `lib/l10n/app_*.arb`, in the same change.
-
-Thoroughness Expectations
-• When asked to scan all pages, search by suffix (`*page.dart`, `*screen.dart`) and iterate folder-by-folder.
-• Do not skip components or imported widgets; update all to use theme tokens.
-• Ensure borders, dividers, and inactive labels are legible in dark mode.
-
-⸻
-
-Async UI And Loading Rules (Strict)
-
-    •	Read `../docs/async-ui-and-optimistic-mutation-contract.md` before changing any async UI, provider refresh, local cache, repository mutation, or outbox flow.
-    •	When no trustworthy cached value exists, use a layout-matched skeleton that reserves the final content geometry.
-    •	Never present temporary zeroes, false flags, empty collections, placeholder labels, or default amounts as authoritative data while a read is unresolved.
-    •	When cached or previously loaded data exists, retain it during refresh and use stale-while-revalidate. Do not replace it with a skeleton, spinner-only page, or blank state.
-    •	Reserve stable space for unknown badges, counts, totals, cards, and list rows so loading resolution cannot cause a visible jump or false-value flip.
-    •	Use a progress indicator only for an indeterminate action without a predictable content layout. Data-shaped loading surfaces require skeletons.
-
-Optimistic Mutation Rules (Strict)
-
-    •	Every deterministic app-data mutation must update SQLite, provider state, and visible derived state immediately before backend dispatch.
-    •	Persist an idempotent outbox operation whenever the mutation supports offline retry.
-    •	Retryable and offline failures remain optimistic, visibly pending, and queued for reconciliation.
-    •	A non-retryable backend rejection must restore the exact pre-mutation snapshot and emit an app-level error toast even if the originating route or sheet has closed.
-    •	Track a mutation ID and per-entity revision. Roll back only when the rejected mutation still owns the current revision; stale failures must trigger reconciliation rather than overwrite newer state.
-    •	Refresh signals and derived caches must preserve optimistic overlays until the backend confirms or terminally rejects them.
-    •	Authentication, subscription purchase, bank transfer, and externally authoritative operations must enter a visible pending state immediately but must not claim success before external confirmation.
-    •	Tests are mandatory for immediate projection, success reconciliation, retryable queuing, terminal rollback, and overlapping mutations.
+- PRs include a clear description, linked issue, test updates and screenshots for UI changes. `flutter analyze` and `flutter test` pass before requesting review.
