@@ -40,8 +40,10 @@ void _expectSummary(String spent, String budget) {
 BudgetCompanionData _data({
   double spent = 1842,
   double? budget = 3000,
+  double income = 4200,
   bool categories = true,
 }) => BudgetCompanionData(
+  income: AsyncData(income),
   summary: AsyncData(BudgetCompanionSummary(spent: spent, budget: budget)),
   categories: AsyncData(
     categories
@@ -101,6 +103,7 @@ Future<void> _pump(
                     mode: mode,
                     selectedDate: DateTime(2026, 10, 9),
                     onBudgetTap: onBudgetTap ?? () {},
+                    income: const AsyncData(4200),
                     onRetry: onRetry ?? () {},
                   ),
                   const SizedBox(height: 20),
@@ -369,6 +372,10 @@ void main() {
           summary: _data().summary,
           categories: const AsyncLoading<List<BudgetCompanionCategory>>()
               .copyWithPrevious(cached.categories, isRefresh: false),
+          income: const AsyncLoading<double>().copyWithPrevious(
+            cached.income,
+            isRefresh: false,
+          ),
           isRefreshing: true,
         );
         await tester.pump();
@@ -389,12 +396,17 @@ void main() {
           isRefresh: false,
         ),
         categories: cached.categories,
+        income: const AsyncError<double>(
+          'offline',
+          StackTrace.empty,
+        ).copyWithPrevious(cached.income),
         isRefreshing: true,
       );
       await tester.pump();
       final refreshing = tester.widget<DashboardBudgetHeader>(finder).summary;
       expect(refreshing.isLoading, isTrue);
       expect(refreshing.requireValue, cached.summary.requireValue);
+      expect(find.text(r'$4,200'), findsOneWidget);
       expect(tester.element(finder), same(initialElement));
       expect(find.byType(DashboardBudgetHeaderSkeleton), findsNothing);
       expect(
@@ -404,11 +416,12 @@ void main() {
         ),
         findsNothing,
       );
-      container.read(data.notifier).state = _data(spent: 1900);
+      container.read(data.notifier).state = _data(spent: 1900, income: 4300);
       await tester.pumpAndSettle();
       final refreshed = tester.widget<DashboardBudgetHeader>(finder).summary;
       expect(refreshed.isLoading, isFalse);
       expect(refreshed.requireValue.spent, 1900);
+      expect(find.text(r'$4,300'), findsOneWidget);
       expect(tester.element(finder), same(initialElement));
       expect(tester.takeException(), isNull);
     },
@@ -420,52 +433,53 @@ void main() {
     (const Locale('zh', 'TW'), 'TWD'),
     (const Locale('ur'), 'PKR'),
   ]) {
-    testWidgets('compact ${sample.$1} bar reveals the exact amount on long press', (
-      tester,
-    ) async {
-      final semantics = tester.ensureSemantics();
-      const amount = 12345.67;
-      final data = BudgetCompanionData(
-        summary: _data(spent: amount + 5000, budget: 20000).summary,
-        categories: AsyncData(
-          budgetCompanionCategories({'food': amount, 'shopping': 5000}),
-        ),
-      );
-      await _pump(tester, data, locale: sample.$1, currency: sample.$2);
-      final cell = find.byKey(const ValueKey('food'));
-      final context = tester.element(cell);
-      final full = formatCurrency(amount, sample.$2, context: context);
-      final compact = formatCompactCurrency(
-        amount,
-        sample.$2,
-        context: context,
-      );
-      expect(
-        find.descendant(of: cell, matching: find.text(compact)),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: cell, matching: find.text(full)),
-        findsNothing,
-      );
-      final tooltip = tester.widget<Tooltip>(
-        find.descendant(of: cell, matching: find.byType(Tooltip)),
-      );
-      expect(tooltip.message, endsWith(full));
-      expect(
-        find.bySemanticsLabel(RegExp(RegExp.escape(tooltip.message!))),
-        findsWidgets,
-      );
-      final bar = find.byKey(const ValueKey('budget-bar-food'));
-      await tester.ensureVisible(bar);
-      await tester.longPress(bar);
-      await tester.pumpAndSettle();
-      expect(find.text(tooltip.message!), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.tapAt(const Offset(4, 4));
-      await tester.pumpAndSettle();
-      semantics.dispose();
-    });
+    testWidgets(
+      'compact ${sample.$1} bar reveals the exact amount on long press',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        const amount = 12345.67;
+        final data = BudgetCompanionData(
+          summary: _data(spent: amount + 5000, budget: 20000).summary,
+          categories: AsyncData(
+            budgetCompanionCategories({'food': amount, 'shopping': 5000}),
+          ),
+        );
+        await _pump(tester, data, locale: sample.$1, currency: sample.$2);
+        final cell = find.byKey(const ValueKey('food'));
+        final context = tester.element(cell);
+        final full = formatCurrency(amount, sample.$2, context: context);
+        final compact = formatCompactCurrency(
+          amount,
+          sample.$2,
+          context: context,
+        );
+        expect(
+          find.descendant(of: cell, matching: find.text(compact)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: cell, matching: find.text(full)),
+          findsNothing,
+        );
+        final tooltip = tester.widget<Tooltip>(
+          find.descendant(of: cell, matching: find.byType(Tooltip)),
+        );
+        expect(tooltip.message, endsWith(full));
+        expect(
+          find.bySemanticsLabel(RegExp(RegExp.escape(tooltip.message!))),
+          findsWidgets,
+        );
+        final bar = find.byKey(const ValueKey('budget-bar-food'));
+        await tester.ensureVisible(bar);
+        await tester.longPress(bar);
+        await tester.pumpAndSettle();
+        expect(find.text(tooltip.message!), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+        semantics.dispose();
+      },
+    );
   }
 
   testWidgets('page header renders independently of the category card', (

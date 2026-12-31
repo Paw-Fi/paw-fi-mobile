@@ -1,23 +1,27 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
+import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 
 class RecurringPageCommand {
   const RecurringPageCommand({
     required this.recurringId,
     this.recurringType,
     this.scheduledOccurrenceDate,
+    this.classification = RecurringClassification.all,
     this.requestId = 0,
   });
 
-  /// Null shows the list with every kind of series.
+  /// Null shows the list of [classification].
   final String? recurringId;
   final String? recurringType;
   final DateTime? scheduledOccurrenceDate;
+  final RecurringClassification classification;
   final int requestId;
 }
 
-final recurringPageCommandProvider =
-    StateProvider<RecurringPageCommand?>((ref) => null);
+final recurringPageCommandProvider = StateProvider<RecurringPageCommand?>(
+  (ref) => null,
+);
 
 /// A push about several late payments, which can be in any currency.
 class RecurringPushVisit {

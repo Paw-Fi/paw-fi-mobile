@@ -277,9 +277,14 @@ class BudgetCompanionData {
   const BudgetCompanionData({
     required this.summary,
     required this.categories,
+    this.income = const AsyncLoading(),
     this.isRefreshing = false,
   });
   final AsyncValue<BudgetCompanionSummary> summary;
+
+  /// Income recorded in the period, from the same entries and up to the same
+  /// day as [categories]. Expected income that has not arrived is not in it.
+  final AsyncValue<double> income;
   final AsyncValue<List<BudgetCompanionCategory>> categories;
   final bool isRefreshing;
 
@@ -355,6 +360,8 @@ final budgetCompanionDataProvider =
             financialDay.error!, financialDay.stackTrace ?? StackTrace.current),
         categories: AsyncError(
             financialDay.error!, financialDay.stackTrace ?? StackTrace.current),
+        income: AsyncError(
+            financialDay.error!, financialDay.stackTrace ?? StackTrace.current),
       );
     }
 
@@ -367,11 +374,13 @@ final budgetCompanionDataProvider =
             for (final item in summary.categorySummaries)
               item.category: item.amount,
           }));
+  final income = period.whenDataWithPrevious((summary) => summary.incomeTotal);
   if (request.mode == HomePeriodMode.daily) {
     return BudgetCompanionData(
       summary: period.whenDataWithPrevious(
           (value) => BudgetCompanionSummary(spent: value.expenseTotal)),
       categories: categories,
+      income: income,
       isRefreshing: period.isLoading && period.hasValue,
     );
   }
@@ -383,6 +392,7 @@ final budgetCompanionDataProvider =
   return BudgetCompanionData(
     summary: current,
     categories: categories,
+    income: income,
     isRefreshing: (current.isLoading && current.hasValue) ||
         (categories.isLoading && categories.hasValue),
   );

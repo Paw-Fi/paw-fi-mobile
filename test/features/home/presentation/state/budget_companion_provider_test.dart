@@ -103,6 +103,7 @@ void main() {
     final changed = container.read(budgetCompanionDataProvider);
     expect(changed.categories.hasValue, isFalse);
     expect(changed.summary.hasValue, isFalse);
+    expect(changed.income.hasValue, isFalse);
     pending.complete([_entry('other', 'rent', 2500, household: 'other-space')]);
     await container.pump();
     expect(
@@ -200,7 +201,10 @@ void main() {
               periodMonth: DateTime(2026, 4),
               currency: 'USD'));
       final loaded = AsyncData(summarizeTransactionsInCurrency(
-          [_entry('one', 'food', 1000)],
+          [
+            _entry('one', 'food', 1000),
+            _entry('pay', 'salary', 5000, type: 'income'),
+          ],
           targetCurrency: 'USD',
           rates: const CurrencyRateTable(
               baseCurrency: 'USD', rates: {'USD': 1}, isStale: false)));
@@ -221,6 +225,7 @@ void main() {
       final data = container.read(budgetCompanionDataProvider);
       expect(data.categories.hasValue, isTrue);
       expect(data.categories.requireValue.single.amount, 10);
+      expect(data.income.requireValue, 50);
       expect(data.summary.requireValue.spent, 10);
       expect(data.isRefreshing, isTrue);
       expect(data.isSummaryRefreshing, mode == HomePeriodMode.daily);
@@ -406,6 +411,10 @@ void main() {
           _entry('refund', 'food', 2000, multiplier: -1),
           _entry('pending-bank', 'food', 99999, finality: false),
           _entry('income', 'salary', 99999, type: 'income'),
+          _entry('foreign-income', 'salary', 1000,
+              currency: 'EUR', type: 'income'),
+          _entry('other-space-income', 'salary', 99999,
+              type: 'income', household: 'other'),
           _entry('transfer:one', 'transfer', 99999, multiplier: 0),
           _entry('other-space', 'food', 99999, household: 'other'),
         ];
@@ -424,15 +433,18 @@ void main() {
         .read(budgetCompanionPeriodSummaryProvider(query))
         .requireValue;
     expect(value.expenseTotal, 100);
+    expect(value.incomeTotal, 1019.99);
     expect(value.categorySummaries.map((item) => item.category),
         ['food & drinks', 'shopping']);
     container.read(pending.notifier).state = [
-      _entry('optimistic_new', 'food', 500)
+      _entry('optimistic_new', 'food', 500),
+      _entry('optimistic_income', 'salary', 500, type: 'income'),
     ];
     final updated = container
         .read(budgetCompanionPeriodSummaryProvider(query))
         .requireValue;
     expect(updated.expenseTotal, 105);
+    expect(updated.incomeTotal, 1024.99);
     expect(loads, 1);
     container.read(pending.notifier).state = [_entry('food', 'food', 12000)];
     expect(

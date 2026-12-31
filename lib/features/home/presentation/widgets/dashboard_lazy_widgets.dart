@@ -35,8 +35,10 @@ import 'package:moneko/features/home/presentation/widgets/dashboard_budget_heade
 import 'package:moneko/features/households/presentation/providers/household_scope_provider.dart';
 import 'package:moneko/features/insights/presentation/widgets/category_guide_dialog.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 import 'package:moneko/features/recurring/domain/utils/recurring_projection.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_page_command_provider.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_providers.dart';
 import 'package:moneko/features/recurring/presentation/widgets/add_recurring_sheet.dart';
 import 'package:skeletonizer/skeletonizer.dart';
@@ -49,6 +51,14 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
     final request = ref.watch(budgetCompanionRequestProvider);
     final summary = ref.watch(
       budgetCompanionDataProvider.select((data) => data.summary),
+    );
+    // A refresh that keeps the amount changes nothing here.
+    final income = ref.watch(
+      budgetCompanionDataProvider.select(
+        (data) => data.income.hasValue
+            ? AsyncData(data.income.requireValue)
+            : data.income,
+      ),
     );
 
     _ensureBudgetCompanionRecurringLoaded(ref);
@@ -66,6 +76,16 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
       mode: request?.mode ?? HomePeriodMode.monthly,
       selectedDate: request?.pocketsScope.periodMonth,
       onBudgetTap: () => ref.read(mainShellTabIndexProvider.notifier).state = 2,
+      income: income,
+      onIncomeTap: () {
+        ref
+            .read(recurringPageCommandProvider.notifier)
+            .state = const RecurringPageCommand(
+          recurringId: null,
+          classification: RecurringClassification.income,
+        );
+        ref.read(mainShellTabIndexProvider.notifier).state = 1;
+      },
       onSpentTap: start == null || end == null
           ? null
           : () => context.pushNamed<void>(

@@ -46,8 +46,9 @@ void main() {
       selected: SelectedHouseholdState(householdId: id),
       portfolioHouseholdIds: {privateId});
   ExpenseEntry row(String id, String? space, String user, int cents, int month,
-          String category) =>
+          String category, {String type = 'expense'}) =>
       ExpenseEntry(
+          type: type,
           id: id,
           householdId: space,
           userId: user,
@@ -63,6 +64,12 @@ void main() {
     row('shared-member', sharedId, 'u2', 12000, 5, 'food'),
     row('other-space', otherId, 'u3', 999999, 5, 'travel'),
     row('other-actor', null, 'u9', 999999, 5, 'travel'),
+    row('pay', null, 'u1', 250000, 5, 'salary', type: 'income'),
+    row('private-pay', privateId, 'u1', 70000, 5, 'salary', type: 'income'),
+    row('shared-pay', sharedId, 'u1', 90000, 5, 'salary', type: 'income'),
+    row('member-pay', sharedId, 'u2', 40000, 5, 'salary', type: 'income'),
+    row('other-space-pay', otherId, 'u3', 999999, 5, 'salary', type: 'income'),
+    row('other-actor-pay', null, 'u9', 999999, 5, 'salary', type: 'income'),
   ];
 
   testWidgets(
@@ -146,13 +153,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     }
 
-    void expectBudgetCards(String spent, String budget) {
+    void expectBudgetCards(String spent, String budget, String income) {
       final spentCard =
           find.byKey(const ValueKey('budget-companion-spent-amount'));
       final budgetCard =
           find.byKey(const ValueKey('budget-companion-budget-amount'));
       expect(tester.widget<Text>(spentCard).data, spent);
       expect(tester.widget<Text>(budgetCard).data, budget);
+      expect(
+          tester
+              .widget<Text>(
+                  find.byKey(const ValueKey('budget-companion-income-amount')))
+              .data,
+          income);
     }
 
     void expectOnlyBar(String category, String spent) {
@@ -167,18 +180,18 @@ void main() {
     }
 
     await settleData();
-    expectBudgetCards('€840', '€3,000');
+    expectBudgetCards('€840', '€3,000', '€2,500');
     expectOnlyBar('shopping', '€840');
 
     container.read(selected.notifier).state = scope(privateId);
     await settleData();
-    expectBudgetCards('€210', '€2,000');
+    expectBudgetCards('€210', '€2,000', '€700');
     expectOnlyBar('rent', '€210');
     expect(find.text('€840'), findsNothing);
 
     container.read(selected.notifier).state = scope(sharedId);
     await settleData();
-    expectBudgetCards('€420', '€1,000');
+    expectBudgetCards('€420', '€1,000', '€1,300');
     expectOnlyBar('food & drinks', '€420');
     expect(find.text('€210'), findsNothing);
     expect(loads.values.every((count) => count == 1), isTrue,
@@ -193,6 +206,7 @@ void main() {
     await settleData();
     expect(find.byType(BudgetCompanionSkeleton), findsOneWidget);
     expect(find.text('€840'), findsNothing);
+    expect(find.text('€1,300'), findsNothing);
     expect(find.byKey(const ValueKey('budget-bar-food & drinks')), findsNothing);
     expect(budgetReads.length, 3);
 

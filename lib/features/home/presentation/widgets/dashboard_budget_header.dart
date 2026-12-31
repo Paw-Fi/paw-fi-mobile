@@ -23,6 +23,14 @@ Duration _motion(BuildContext context) =>
     ? Duration.zero
     : const Duration(milliseconds: 240);
 
+ShimmerEffect _shimmer(BuildContext context) {
+  final colors = Theme.of(context).colorScheme;
+  return ShimmerEffect(
+    baseColor: colors.skeletonBase,
+    highlightColor: colors.skeletonHighlight,
+  );
+}
+
 /// Page header shared by Personal, Private and Shared dashboards.
 class DashboardBudgetHeader extends StatelessWidget {
   const DashboardBudgetHeader({
@@ -33,6 +41,8 @@ class DashboardBudgetHeader extends StatelessWidget {
     required this.selectedDate,
     required this.onBudgetTap,
     required this.onRetry,
+    required this.income,
+    this.onIncomeTap,
     this.onSpentTap,
     this.onBudgetSummaryTap,
   });
@@ -43,6 +53,10 @@ class DashboardBudgetHeader extends StatelessWidget {
   final DateTime? selectedDate;
   final VoidCallback onBudgetTap;
   final VoidCallback onRetry;
+
+  /// Income recorded in the same period, in [currency].
+  final AsyncValue<double> income;
+  final VoidCallback? onIncomeTap;
   final VoidCallback? onSpentTap;
   final VoidCallback? onBudgetSummaryTap;
 
@@ -69,6 +83,8 @@ class DashboardBudgetHeader extends StatelessWidget {
                   selectedDate: selectedDate,
                   accent: accent,
                   onBudgetTap: onBudgetTap,
+                  income: income,
+                  onIncomeTap: onIncomeTap,
                   onSpentTap: onSpentTap,
                   onBudgetSummaryTap: onBudgetSummaryTap,
                 )
@@ -124,6 +140,8 @@ class _SummaryValues extends StatelessWidget {
     required this.selectedDate,
     required this.accent,
     required this.onBudgetTap,
+    required this.income,
+    this.onIncomeTap,
     this.onSpentTap,
     this.onBudgetSummaryTap,
     this.isSkeleton = false,
@@ -135,6 +153,8 @@ class _SummaryValues extends StatelessWidget {
   final DateTime? selectedDate;
   final Color accent;
   final VoidCallback onBudgetTap;
+  final AsyncValue<double> income;
+  final VoidCallback? onIncomeTap;
   final VoidCallback? onSpentTap;
   final VoidCallback? onBudgetSummaryTap;
   final bool isSkeleton;
@@ -263,15 +283,7 @@ class _SummaryValues extends StatelessWidget {
             gaugeWidth - _budgetGaugeArcGeometryStrokeWidth - strokeWidth - 8;
         final isCompactAmount =
             fitsCompactLength && amountSize.width <= amountRoom;
-        final amountHeight = amountSize.width <= cardWidth
-            ? amountSize.height
-            : _measureText(
-                context,
-                primaryAmount,
-                amountStyle,
-                cardWidth,
-                direction: TextDirection.ltr,
-              ).height;
+        final amountHeight = amountSize.height;
         final captionSpaceBelow = isCompactAmount ? amountHeight / 2 + 4 : 0.0;
         final captionTopCeiling = math.max(
           0.0,
@@ -317,6 +329,47 @@ class _SummaryValues extends StatelessWidget {
         final gaugeAccent = summary.reaction.accent(colors);
         final gaugeColor = hasBudget ? gaugeAccent : colors.mutedForeground;
 
+        final incomeAmount = income.valueOrNull;
+        final isIncomeLoading = incomeAmount == null && !income.hasError;
+        final cashflow = <_CashflowItem>[
+          (
+            label: context.l10n.income,
+            // While it loads, the larger known amount sizes the placeholder:
+            // early in a month little is spent, and income is about the budget.
+            amount: incomeAmount != null
+                ? formatCurrency(incomeAmount, currency, context: context)
+                : isIncomeLoading
+                ? formatCurrency(
+                    math.max(summary.spent, summary.budget ?? 0),
+                    currency,
+                    context: context,
+                  )
+                : '—',
+            unknownLabel: incomeAmount != null
+                ? null
+                : isIncomeLoading
+                ? context.l10n.loading
+                : context.l10n.errorLoadingData,
+            isLoading: isIncomeLoading,
+            amountKey: 'budget-companion-income-amount',
+            icon: Icons.trending_up_rounded,
+            color: colors.budgetSuccessForeground,
+            onTap: onIncomeTap,
+          ),
+          // Without a budget the main number already is the spent amount.
+          if (hasBudget)
+            (
+              label: context.l10n.spent,
+              amount: amount,
+              unknownLabel: null,
+              isLoading: false,
+              amountKey: 'budget-companion-spent-amount',
+              icon: Icons.trending_down_rounded,
+              color: colors.budgetDangerForeground,
+              onTap: onSpentTap,
+            ),
+        ];
+
         final content = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -325,23 +378,18 @@ class _SummaryValues extends StatelessWidget {
               amount: primaryAmount,
               semanticLabel: primarySemantics,
             ),
-            if (hasBudget) ...[
-              const SizedBox(height: 12),
+            if (hasBudget)
               Center(
-                child: _BudgetSummaryCards(
-                  spent: amount,
-                  budget: formatCurrency(
+                child: _BudgetLine(
+                  amount: formatCurrency(
                     summary.budget!,
                     currency,
                     context: context,
                   ),
-                  gaugeWidth: gaugeWidth,
-                  onSpentTap: onSpentTap,
-                  onBudgetTap: onBudgetSummaryTap,
-                  showPlaceholderChevrons: isSkeleton,
+                  onTap: onBudgetSummaryTap,
                 ),
-              ),
-            ] else ...[
+              )
+            else ...[
               const SizedBox(height: 4),
               Text(
                 context.l10n.budgetCompanionNoBudget,
@@ -359,6 +407,8 @@ class _SummaryValues extends StatelessWidget {
                 onPressed: onBudgetTap,
               ),
             ],
+            const SizedBox(height: 8),
+            Center(child: _CashflowSummary(items: cashflow)),
           ],
         );
 
@@ -523,202 +573,337 @@ class _BudgetAmount extends StatelessWidget {
     return Semantics(
       label: semanticLabel,
       child: ExcludeSemantics(
-        child: Text(
-          amount,
-          key: const ValueKey('budget-companion-primary-amount'),
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.ltr,
-          style: style,
+        child: _OneLineAmount(
+          child: Text(
+            amount,
+            key: const ValueKey('budget-companion-primary-amount'),
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+            style: style,
+          ),
         ),
       ),
     );
   }
 }
 
-class _BudgetSummaryCards extends StatelessWidget {
-  const _BudgetSummaryCards({
-    required this.spent,
-    required this.budget,
-    required this.gaugeWidth,
-    required this.onSpentTap,
-    required this.onBudgetTap,
-    required this.showPlaceholderChevrons,
+/// Shrinks an amount wider than its space instead of breaking its digits over
+/// two lines. Narrower amounts keep their size.
+class _OneLineAmount extends StatelessWidget {
+  const _OneLineAmount({
+    required this.child,
+    this.alignment = Alignment.center,
   });
-  final String spent;
-  final String budget;
-  final double gaugeWidth;
-  final VoidCallback? onSpentTap;
-  final VoidCallback? onBudgetTap;
-  final bool showPlaceholderChevrons;
+  final Widget child;
+  final AlignmentGeometry alignment;
+
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, alignment: alignment, child: child);
+}
+
+/// The limit the main number is measured against, kept quieter than the
+/// amounts around it.
+class _BudgetLine extends StatelessWidget {
+  const _BudgetLine({required this.amount, required this.onTap});
+  final String amount;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final labelStyle = _periodStyle(theme);
-    final amountStyle = _budgetAmountStyle(context).copyWith(fontSize: 20);
-    final spentLabel = context.l10n.spent;
-    final budgetLabel = context.l10n.budget;
-    final icon = Icon(
-      Directionality.of(context) == TextDirection.rtl
-          ? Icons.chevron_left_rounded
-          : Icons.chevron_right_rounded,
-      size: 16,
-      color: theme.colorScheme.mutedForeground,
-    );
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 384),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          bool showChevron(VoidCallback? onTap) =>
-              onTap != null || showPlaceholderChevrons;
-          const chevronSpace = 18.0;
-          double labelInsets(VoidCallback? onTap) =>
-              showChevron(onTap) ? 2 * chevronSpace : 0;
-          final gap = math.min(16.0, gaugeWidth * .06);
-          final idealCardWidth = [
-            _measureText(
-                  context,
-                  spentLabel,
-                  labelStyle,
-                  double.infinity,
-                ).width +
-                labelInsets(onSpentTap),
-            _measureText(
-                  context,
-                  budgetLabel,
-                  labelStyle,
-                  double.infinity,
-                ).width +
-                labelInsets(onBudgetTap),
-            _measureText(
-              context,
-              spent,
-              amountStyle,
-              double.infinity,
-              direction: TextDirection.ltr,
-            ).width,
-            _measureText(
-              context,
-              budget,
-              amountStyle,
-              double.infinity,
-              direction: TextDirection.ltr,
-            ).width,
-          ].reduce(math.max);
-          final rowWidth = math.min(
-            constraints.maxWidth,
-            math.max(gaugeWidth, 2 * idealCardWidth + gap),
-          );
-          final width = (rowWidth - gap) / 2;
-          double labelWidth(VoidCallback? onTap) =>
-              math.max(0, width - labelInsets(onTap));
-          final labelHeight = math.max(
-            _measureText(
-              context,
-              spentLabel,
-              labelStyle,
-              labelWidth(onSpentTap),
-            ).height,
-            _measureText(
-              context,
-              budgetLabel,
-              labelStyle,
-              labelWidth(onBudgetTap),
-            ).height,
-          );
-
-          Widget card(
-            String label,
-            String amount,
-            String amountKey,
-            VoidCallback? onTap,
-          ) => Expanded(
-            child: Semantics(
-              container: true,
-              label: label,
-              value: amount,
-              button: onTap != null,
-              onTap: onTap,
-              excludeSemantics: true,
-              child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  onTap: onTap,
-                  borderRadius: BorderRadius.circular(12),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final colors = theme.colorScheme;
+    final label = context.l10n.budget;
+    return Semantics(
+      container: true,
+      label: label,
+      value: amount,
+      button: onTap != null,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
                       children: [
-                        SizedBox(
-                          height: math.max(labelHeight, 16),
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (showChevron(onTap))
-                                  const SizedBox(width: chevronSpace),
-                                Flexible(
-                                  child: Text(
-                                    label,
-                                    style: labelStyle,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                                if (showChevron(onTap)) ...[
-                                  const SizedBox(width: 2),
-                                  icon,
-                                ],
-                              ],
+                        Text(label, style: _periodStyle(theme)),
+                        _OneLineAmount(
+                          child: Text(
+                            amount,
+                            key: const ValueKey(
+                              'budget-companion-budget-amount',
+                            ),
+                            textDirection: TextDirection.ltr,
+                            style: _budgetAmountStyle(context).copyWith(
+                              fontSize: 15,
+                              height: 1.3,
+                              letterSpacing: 0,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          amount,
-                          key: ValueKey(amountKey),
-                          style: amountStyle,
-                          textDirection: TextDirection.ltr,
-                          textAlign: TextAlign.center,
                         ),
                       ],
                     ),
                   ),
-                ),
-              ),
-            ),
-          );
-
-          return Center(
-            child: SizedBox(
-              width: rowWidth,
-              child: IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    card(
-                      spentLabel,
-                      spent,
-                      'budget-companion-spent-amount',
-                      onSpentTap,
-                    ),
-                    SizedBox(width: gap),
-                    card(
-                      budgetLabel,
-                      budget,
-                      'budget-companion-budget-amount',
-                      onBudgetTap,
+                  if (onTap != null) ...[
+                    const SizedBox(width: 2),
+                    Icon(
+                      Directionality.of(context) == TextDirection.rtl
+                          ? Icons.chevron_left_rounded
+                          : Icons.chevron_right_rounded,
+                      size: 18,
+                      applyTextScaling: true,
+                      color: colors.mutedForeground,
                     ),
                   ],
-                ),
+                ],
               ),
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
+}
+
+typedef _CashflowItem = ({
+  String label,
+  String amount,
+
+  /// Read out instead of [amount] while there is no amount to read.
+  String? unknownLabel,
+  bool isLoading,
+  String amountKey,
+  IconData icon,
+  Color color,
+  VoidCallback? onTap,
+});
+
+/// Money in and money out side by side. Exact amounts are never shortened: the
+/// pair steps down in size together to stay side by side, and turns into
+/// full-width rows only when the text no longer fits that way.
+class _CashflowSummary extends StatelessWidget {
+  const _CashflowSummary({required this.items});
+  final List<_CashflowItem> items;
+
+  static const _amountSizes = [20.0, 18.0, 16.0, 14.0];
+  static const _cellPadding = 8.0;
+  static const _iconSize = 20.0;
+  static const _iconGap = 6.0;
+  static const _dividerWidth = 1.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final divider = ColoredBox(
+      color: Theme.of(
+        context,
+      ).colorScheme.mutedForeground.withValues(alpha: .28),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: Material(
+        type: MaterialType.transparency,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            if (items.length == 1) {
+              final size =
+                  _fittingSize(context, width - 2 * _cellPadding, _stacked) ??
+                  _amountSizes.last;
+              return _column(context, items.single, size);
+            }
+            final columnSize = _fittingSize(
+              context,
+              (width - _dividerWidth) / 2 - 2 * _cellPadding,
+              _stacked,
+            );
+            if (columnSize != null) {
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: _column(context, items[0], columnSize)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: SizedBox(width: _dividerWidth, child: divider),
+                    ),
+                    Expanded(child: _column(context, items[1], columnSize)),
+                  ],
+                ),
+              );
+            }
+            // Null when a row can't hold its label and amount on one line;
+            // every row then puts the amount below, so the pair still matches.
+            final rowSize = _fittingSize(
+              context,
+              width - 2 * _cellPadding,
+              (label, amount) => label + 12 + amount,
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, item) in items.indexed) ...[
+                  if (index > 0)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _cellPadding,
+                      ),
+                      child: SizedBox(height: _dividerWidth, child: divider),
+                    ),
+                  _row(context, item, rowSize),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  static double _stacked(double label, double amount) =>
+      math.max(label, amount);
+
+  TextStyle _amountStyle(BuildContext context, double size) =>
+      _budgetAmountStyle(context).copyWith(fontSize: size);
+
+  /// Largest size at which every item fits [maxWidth], so the pair always
+  /// matches. [combine] turns a label and amount width into the item's width.
+  double? _fittingSize(
+    BuildContext context,
+    double maxWidth,
+    double Function(double label, double amount) combine,
+  ) {
+    final iconWidth =
+        MediaQuery.textScalerOf(context).scale(_iconSize) + _iconGap;
+    final labelStyle = _periodStyle(Theme.of(context));
+    for (final size in _amountSizes) {
+      final amountStyle = _amountStyle(context, size);
+      if (items.every((item) {
+        final label = _measureText(
+          context,
+          item.label,
+          labelStyle,
+          double.infinity,
+        ).width;
+        final amount = _measureText(
+          context,
+          item.amount,
+          amountStyle,
+          double.infinity,
+          direction: TextDirection.ltr,
+        ).width;
+        return combine(iconWidth + label, amount) <= maxWidth;
+      })) {
+        return size;
+      }
+    }
+    return null;
+  }
+
+  Widget _label(BuildContext context, _CashflowItem item) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(
+        item.icon,
+        size: _iconSize,
+        applyTextScaling: true,
+        color: item.color,
+      ),
+      const SizedBox(width: _iconGap),
+      Flexible(child: Text(item.label, style: _periodStyle(Theme.of(context)))),
+    ],
+  );
+
+  Widget _amount(BuildContext context, _CashflowItem item, double size) =>
+      _OneLineAmount(
+        alignment: AlignmentDirectional.centerStart,
+        child: AnimatedSwitcher(
+          duration: _motion(context),
+          layoutBuilder: (current, previous) => Stack(
+            alignment: AlignmentDirectional.centerStart,
+            children: [...previous, ?current],
+          ),
+          child: item.isLoading
+              ? Skeletonizer(
+                  key: ValueKey('${item.amountKey}-loading'),
+                  effect: _shimmer(context),
+                  child: Text(item.amount, style: _amountStyle(context, size)),
+                )
+              : Text(
+                  item.amount,
+                  key: ValueKey(item.amountKey),
+                  style: _amountStyle(context, size),
+                  textDirection: TextDirection.ltr,
+                ),
+        ),
+      );
+
+  Widget _tappable(_CashflowItem item, Widget child) => Semantics(
+    container: true,
+    label: item.label,
+    value: item.unknownLabel ?? item.amount,
+    button: item.onTap != null,
+    onTap: item.onTap,
+    excludeSemantics: true,
+    child: InkWell(
+      onTap: item.onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: _cellPadding,
+          vertical: 10,
+        ),
+        child: child,
+      ),
+    ),
+  );
+
+  Widget _labelOverAmount(
+    BuildContext context,
+    _CashflowItem item,
+    double size,
+  ) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _label(context, item),
+      const SizedBox(height: 4),
+      _amount(context, item, size),
+    ],
+  );
+
+  /// Centered in its half, so the pair mirrors around the gauge's axis.
+  Widget _column(BuildContext context, _CashflowItem item, double size) =>
+      _tappable(
+        item,
+        Center(heightFactor: 1, child: _labelOverAmount(context, item, size)),
+      );
+
+  Widget _row(BuildContext context, _CashflowItem item, double? size) =>
+      _tappable(
+        item,
+        size == null
+            ? _labelOverAmount(context, item, _amountSizes.last)
+            : Row(
+                children: [
+                  Expanded(child: _label(context, item)),
+                  _amount(context, item, size),
+                ],
+              ),
+      );
 }
 
 /// Choreographs the hero section as one timeline: the gauge rests at 0% for a
@@ -1490,10 +1675,7 @@ class DashboardBudgetHeaderSkeleton extends StatelessWidget {
       child: MediaQuery(
         data: MediaQuery.of(context).copyWith(disableAnimations: true),
         child: Skeletonizer(
-          effect: ShimmerEffect(
-            baseColor: colors.skeletonBase,
-            highlightColor: colors.skeletonHighlight,
-          ),
+          effect: _shimmer(context),
           child: _SummaryValues(
             summary: const BudgetCompanionSummary(
               spent: 1234567,
@@ -1504,6 +1686,7 @@ class DashboardBudgetHeaderSkeleton extends StatelessWidget {
             selectedDate: selectedDate,
             accent: colors.skeletonBase,
             onBudgetTap: () {},
+            income: const AsyncData(3000000),
             isSkeleton: true,
           ),
         ),

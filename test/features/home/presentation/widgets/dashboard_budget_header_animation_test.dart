@@ -47,6 +47,7 @@ Future<void> _pump(
               mode: HomePeriodMode.monthly,
               selectedDate: DateTime(2026, 10),
               onBudgetTap: () {},
+              income: const AsyncData(900),
               onRetry: () {},
             ),
           ),

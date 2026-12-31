@@ -92,6 +92,7 @@ void main() {
         final companion = container.read(budgetCompanionDataProvider);
         expect(companion.summary.hasValue, isTrue);
         expect(companion.categories.hasValue, isTrue);
+        expect(companion.income.hasValue, isTrue);
         expect(companion.isRefreshing, isFalse);
         if (mode == HomePeriodMode.monthly) {
           expect(

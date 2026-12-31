@@ -209,6 +209,62 @@ void main() {
     expect(data.categories.requireValue.single.amount, 100);
   });
 
+  test('income counts from its day on, a refund never', () async {
+    var now = DateTime(2026, 4, 20, 12);
+    final container = _container(
+      clock: () => now,
+      feed: () async => [
+        ..._rows,
+        _row('side-job', '2026-04-18', 30000, 'salary', type: 'income'),
+        _row('interest', '2026-04-20', 1050, 'interest', type: 'income'),
+        _row('salary', '2026-04-21', 200000, 'salary', type: 'income'),
+        _row(
+          'refund',
+          '2026-04-18',
+          4000,
+          'shopping',
+          type: 'income',
+          spendingMultiplier: -1,
+        ),
+      ],
+    );
+    await container.pump();
+    await container.pump();
+    expect(
+      container.read(budgetCompanionDataProvider).income,
+      const AsyncData(310.5),
+    );
+
+    now = DateTime(2026, 4, 21, 0, 1);
+    container.invalidate(homeTodayProvider);
+    expect(
+      container.read(budgetCompanionDataProvider).income.requireValue,
+      2310.5,
+    );
+  });
+
+  test('income stays unknown until the entries are read', () async {
+    final feed = Completer<List<ExpenseEntry>>();
+    final container = _container(
+      clock: () => DateTime(2026, 4, 20, 12),
+      feed: () => feed.future,
+    );
+    await container.pump();
+    var income = container.read(budgetCompanionDataProvider).income;
+    expect(income.isLoading, isTrue);
+    expect(income.hasValue, isFalse);
+
+    feed.completeError(StateError('offline'));
+    await container.pump();
+    await container.pump();
+    final data = container.read(budgetCompanionDataProvider);
+    income = data.income;
+    expect(income.hasError, isTrue);
+    expect(income.hasValue, isFalse);
+    // The Pocket month still tells what was spent.
+    expect(data.summary.requireValue.spent, 970);
+  });
+
   test('today is the day in the profile time zone', () async {
     DateTime instant() => DateTime.utc(2026, 4, 20, 23, 30);
     for (final (timezone, spent) in [('UTC+02:00', 170.0), ('UTC', 150.0)]) {

@@ -366,17 +366,19 @@ class _RecurringTransactionsPageState
   }
 
   Future<void> _handleRecurringCommand(RecurringPageCommand command) async {
+    final recurringId = command.recurringId;
+    if (recurringId == null) {
+      // A guest in the preview has these lists too.
+      ref.read(recurringPageCommandProvider.notifier).state = null;
+      _selectRecurringTab(command.classification.index);
+      return;
+    }
     final user = supabase.auth.currentUser;
     if (user == null) {
       return;
     }
 
     ref.read(recurringPageCommandProvider.notifier).state = null;
-    final recurringId = command.recurringId;
-    if (recurringId == null) {
-      _selectRecurringTab(RecurringClassification.all.index);
-      return;
-    }
     final occurrenceDate = command.scheduledOccurrenceDate;
     if (occurrenceDate != null) {
       unawaited(

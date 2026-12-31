@@ -19,8 +19,11 @@ import 'package:moneko/features/home/presentation/state/home_period_selection.da
 import 'package:moneko/features/home/presentation/widgets/dashboard_budget_header.dart';
 import 'package:moneko/features/home/presentation/widgets/dashboard_lazy_widgets.dart';
 import 'package:moneko/features/pockets/presentation/state/pockets_providers.dart';
+import 'package:moneko/features/recurring/domain/recurring_classification.dart';
+import 'package:moneko/features/recurring/presentation/providers/recurring_page_command_provider.dart';
 import 'package:moneko/features/utils/currency.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 class _Auth extends Auth {
   @override
@@ -38,9 +41,13 @@ Future<void> _pump(
   AsyncValue<BudgetCompanionSummary> summary = const AsyncData(
     BudgetCompanionSummary(spent: 400, budget: 700),
   ),
+  AsyncValue<double> income = const AsyncData(900),
+  VoidCallback? onIncomeTap,
   VoidCallback? onRetry,
   VoidCallback? onBudgetTap,
+  bool realLabelFont = false,
 }) async {
+  final theme = dark ? AppTheme.darkTheme() : AppTheme.lightTheme();
   tester.view.physicalSize = Size(width, 1200);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -48,7 +55,12 @@ Future<void> _pump(
   await tester.pumpWidget(
     MaterialApp(
       locale: locale,
-      theme: dark ? AppTheme.darkTheme() : AppTheme.lightTheme(),
+      // The default test font draws labels far wider than any device font.
+      theme: realLabelFont
+          ? theme.copyWith(
+              textTheme: theme.textTheme.apply(fontFamily: 'Nunito'),
+            )
+          : theme,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: MediaQuery(
@@ -65,6 +77,8 @@ Future<void> _pump(
               mode: mode,
               selectedDate: DateTime(2026, 10, 9),
               onBudgetTap: onBudgetTap ?? () {},
+              income: income,
+              onIncomeTap: onIncomeTap,
               onSpentTap: () {},
               onBudgetSummaryTap: () {},
               onRetry: onRetry ?? () {},
@@ -86,34 +100,176 @@ void main() {
     await font.load();
   });
 
-  testWidgets('spent and budget cards sit below the chart with chevrons', (
+  testWidgets('budget sits under the main number, income beside spent', (
     tester,
   ) async {
-    await _pump(tester);
-    final spent = tester.getRect(find.text(r'$400'));
-    final budget = tester.getRect(find.text(r'$700'));
-    expect(tester.getRect(find.text('Spent')).bottom, lessThan(spent.top));
-    expect(tester.getRect(find.text('Budget')).bottom, lessThan(budget.top));
-    expect(spent.width, budget.width);
-    expect(spent.top, budget.top);
-    expect(spent.right, lessThan(budget.left));
+    var incomeTaps = 0;
+    await _pump(tester, onIncomeTap: () => incomeTaps++);
     final gauge = tester.getRect(find.byType(BudgetGaugeIndicator));
-    expect(spent.left, closeTo(gauge.left, .1));
-    expect(budget.right, closeTo(gauge.right, .1));
-    expect(
-      tester.getRect(find.text('Spent')).center.dx,
-      closeTo(spent.center.dx, .1),
+    final primary = tester.getRect(find.text(r'$300'));
+    final budget = tester.getRect(find.text(r'$700'));
+    final income = tester.getRect(find.text(r'$900'));
+    final spent = tester.getRect(find.text(r'$400'));
+
+    expect(tester.getRect(find.text('Budget')).right, lessThan(budget.left));
+    expect(budget.top, greaterThan(primary.bottom));
+    expect(budget.top, greaterThan(gauge.bottom));
+
+    expect(tester.getRect(find.text('Income')).bottom, lessThan(income.top));
+    expect(tester.getRect(find.text('Spent')).bottom, lessThan(spent.top));
+    expect(income.top, greaterThan(budget.bottom));
+    expect(income.top, spent.top);
+    expect(income.right, lessThan(spent.left));
+    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+
+    await tester.tap(find.text('Income'));
+    expect(incomeTaps, 1);
+  });
+
+  // Whether income and spent stay side by side at each amount, screen and text
+  // size.
+  for (final (currency, locale, width, scale, income, spent, sideBySide) in [
+    ('USD', 'en', 320.0, 1.0, 4200.0, 1840.5, true),
+    ('VND', 'vi', 390.0, 1.0, 32000000.0, 12450000.0, true),
+    ('VND', 'vi', 320.0, 1.0, 1320000000.0, 124500000.0, true),
+    ('IDR', 'en', 320.0, 1.0, 187500000.0, 84500000.0, true),
+    ('KWD', 'ur', 320.0, 1.0, 1234567.89, 987654.32, true),
+    ('USD', 'en', 390.0, 2.0, 4200.0, 1840.0, true),
+    ('VND', 'vi', 390.0, 1.5, 32000000.0, 12450000.0, true),
+    ('EUR', 'de', 390.0, 3.0, 32000.0, 12450.75, false),
+    ('VND', 'vi', 390.0, 3.0, 32000000.0, 12450000.0, false),
+    ('VND', 'vi', 280.0, 3.0, 1320000000000.0, 124500000000.0, false),
+  ]) {
+    testWidgets('$income $currency income at ${width}px ${scale}x is exact', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        width: width,
+        scale: scale,
+        locale: Locale(locale),
+        currency: currency,
+        income: AsyncData(income),
+        realLabelFont: true,
+        summary: AsyncData(
+          BudgetCompanionSummary(spent: spent, budget: spent * 2),
+        ),
+      );
+      final context = tester.element(find.byType(DashboardBudgetHeader));
+      final sizes = <double?>{};
+      final rects = <Rect>[];
+      for (final (key, value) in [
+        ('budget-companion-primary-amount', spent),
+        ('budget-companion-budget-amount', spent * 2),
+        ('budget-companion-income-amount', income),
+        ('budget-companion-spent-amount', spent),
+      ]) {
+        final finder = find.byKey(ValueKey(key));
+        final text = tester.widget<Text>(finder);
+        expect(text.data, formatCurrency(value, currency, context: context));
+        final rect = tester.getRect(finder);
+        expect(rect.left, greaterThanOrEqualTo(16));
+        expect(rect.right, lessThanOrEqualTo(width - 16));
+        // One line: the amount is never broken in the middle of its digits.
+        expect(
+          tester.renderObject<RenderParagraph>(finder).size.height,
+          lessThan(text.style!.fontSize! * scale * 1.3 * 1.5),
+        );
+        sizes.add(text.style!.fontSize);
+        rects.add(rect);
+      }
+      final [_, _, incomeRect, spentRect] = rects;
+      expect(sizes, hasLength(3), reason: 'Income and spent share one size.');
+      expect(incomeRect.top == spentRect.top, sideBySide);
+      expect(incomeRect.overlaps(spentRect), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('without a budget only income joins the spent main number', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      summary: const AsyncData(BudgetCompanionSummary(spent: 400)),
     );
-    expect(
-      tester.getRect(find.text('Budget')).center.dx,
-      closeTo(budget.center.dx, .1),
+    expect(find.text(r'$400'), findsOneWidget);
+    expect(find.text(r'$900'), findsOneWidget);
+    expect(find.text('Income'), findsOneWidget);
+    expect(find.text('Spent'), findsNothing);
+  });
+
+  testWidgets('unknown income is never shown as zero and moves nothing', (
+    tester,
+  ) async {
+    final incomeAmount = find.byKey(
+      const ValueKey('budget-companion-income-amount'),
     );
-    expect(tester.getTopLeft(find.text('Spent')).dy, greaterThan(gauge.bottom));
-    expect(
-      tester.getTopLeft(find.text('Budget')).dy,
-      greaterThan(gauge.bottom),
+    // Skeletonizer builds a private subclass, which find.byType misses.
+    final placeholder = find.bySubtype<Skeletonizer>();
+    Finder incomeRead(String value) => find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.label == 'Income' &&
+          widget.properties.value == value,
     );
-    expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(2));
+
+    await _pump(tester, income: const AsyncLoading());
+    expect(incomeAmount, findsNothing);
+    expect(placeholder, findsOneWidget);
+    expect(incomeRead('Loading...'), findsOneWidget);
+    expect(find.text(r'$0'), findsNothing);
+    final loading = tester.getRect(find.byType(DashboardBudgetHeader));
+
+    await _pump(tester);
+    expect(tester.widget<Text>(incomeAmount).data, r'$900');
+    expect(placeholder, findsNothing);
+    expect(incomeRead(r'$900'), findsOneWidget);
+    expect(tester.getRect(find.byType(DashboardBudgetHeader)), loading);
+
+    await _pump(tester, income: const AsyncError('offline', StackTrace.empty));
+    expect(tester.widget<Text>(incomeAmount).data, '—');
+    expect(incomeRead('Error loading data'), findsOneWidget);
+    expect(tester.getRect(find.byType(DashboardBudgetHeader)), loading);
+
+    // Income that is known to be nothing is a real amount.
+    await _pump(tester, income: const AsyncData(0));
+    expect(tester.widget<Text>(incomeAmount).data, r'$0');
+  });
+
+  testWidgets('long income arriving beside little spending moves nothing', (
+    tester,
+  ) async {
+    for (final scale in [1.0, 1.3, 1.5, 2.0, 3.0]) {
+      final heights = <double>[];
+      for (final income in [
+        const AsyncLoading<double>(),
+        const AsyncData(132000000.0),
+      ]) {
+        await _pump(
+          tester,
+          scale: scale,
+          locale: const Locale('vi'),
+          currency: 'VND',
+          income: income,
+          realLabelFont: true,
+          summary: const AsyncData(
+            BudgetCompanionSummary(spent: 50000, budget: 100000000),
+          ),
+        );
+        heights.add(tester.getSize(find.byType(DashboardBudgetHeader)).height);
+      }
+      expect(heights.first, heights.last, reason: '${scale}x');
+    }
+  });
+
+  testWidgets('a day has no income line', (tester) async {
+    await _pump(
+      tester,
+      mode: HomePeriodMode.daily,
+      summary: const AsyncData(BudgetCompanionSummary(spent: 400)),
+    );
+    expect(find.text('Income'), findsNothing);
   });
 
   testWidgets('cards send the selected financial cycle to their destinations', (
@@ -149,6 +305,7 @@ void main() {
           const BudgetCompanionData(
             summary: AsyncData(BudgetCompanionSummary(spent: 400, budget: 700)),
             categories: AsyncData([]),
+            income: AsyncData(900),
           ),
         ),
       ],
@@ -231,6 +388,13 @@ void main() {
       userId: 'user-1',
       month: month,
     ));
+
+    await tester.ensureVisible(find.text('Income'));
+    await tester.tap(find.text('Income'));
+    expect(container.read(mainShellTabIndexProvider), 1);
+    final command = container.read(recurringPageCommandProvider)!;
+    expect(command.recurringId, isNull);
+    expect(command.classification, RecurringClassification.income);
   });
 
   testWidgets('gauge keeps the original semicircle and companion placement', (

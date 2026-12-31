@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
+import 'package:moneko/core/preview/preview_mode_provider.dart';
 import 'package:moneko/core/utils/currency_rate_provider.dart';
 import 'package:moneko/core/utils/currency_rates.dart';
 import 'package:moneko/core/utils/user_timezone.dart';
@@ -18,6 +19,7 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/features/recurring/data/recurring_read_repository.dart';
 import 'package:moneko/features/recurring/domain/models/recurring_transaction.dart';
+import 'package:moneko/features/recurring/domain/recurring_classification.dart';
 import 'package:moneko/features/recurring/pages/recurring_transactions_page.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_lazy_providers.dart';
 import 'package:moneko/features/recurring/presentation/providers/recurring_page_command_provider.dart';
@@ -153,12 +155,14 @@ void main() {
   Future<void> pumpOnly(
     WidgetTester tester, {
     RecurringPushVisit? visit,
+    RecurringPageCommand? command,
+    bool isGuestPreview = false,
   }) async {
     tester.view.physicalSize = const Size(390, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await signInForTest(_user);
+    if (!isGuestPreview) await signInForTest(_user);
     // The introduction of the page has been seen.
     SharedPreferences.setMockInitialValues({
       'onboarding_tour_completed_recurring_transactions_v1': true,
@@ -179,11 +183,15 @@ void main() {
         homeFilterProvider.overrideWith(
           (ref) => HomeFilterNotifier()..setSelectedCurrency('USD'),
         ),
+        previewModeProvider.overrideWith(
+          (ref) => PreviewModeNotifier(initiallyActive: isGuestPreview),
+        ),
       ],
     );
     addTearDown(container.dispose);
     container.read(mainShellTabIndexProvider.notifier).state = 1;
     container.read(recurringPushVisitProvider.notifier).state = visit;
+    container.read(recurringPageCommandProvider.notifier).state = command;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -325,6 +333,64 @@ void main() {
     expect(find.text('Rent'), findsOneWidget);
     expect(container.read(selectedRecurringTabProvider), 0);
     expect(container.read(recurringPageCommandProvider), isNull);
+  });
+
+  group('Income on Home shows the income series', () {
+    const showIncome = RecurringPageCommand(
+      recurringId: null,
+      classification: RecurringClassification.income,
+    );
+    void expectIncome(WidgetTester tester) {
+      expect(
+        tester
+            .widget<MonekoPillTabs>(find.byType(MonekoPillTabs))
+            .selectedIndex,
+        RecurringClassification.income.index,
+      );
+      expect(container.read(recurringPageCommandProvider), isNull);
+      final shown = tester
+          .widgetList<RecurringTransactionCard>(
+            find.byType(RecurringTransactionCard),
+          )
+          .map((card) => card.transaction.type)
+          .toSet();
+      expect(shown, {'income'});
+    }
+
+    testWidgets('on the first visit of the page', (tester) async {
+      remote.series = [series('Rent'), series('Salary', type: 'income')];
+      await pumpOnly(tester, command: showIncome);
+      await tester.pumpAndSettle();
+      expectIncome(tester);
+      expect(find.text('Salary'), findsOneWidget);
+    });
+
+    testWidgets('again after another list was chosen', (tester) async {
+      remote.series = [series('Rent'), series('Salary', type: 'income')];
+      await pump(tester);
+      expect(find.text('Rent'), findsOneWidget);
+      for (var visit = 0; visit < 2; visit++) {
+        container.read(recurringPageCommandProvider.notifier).state =
+            showIncome;
+        await tester.pumpAndSettle();
+        expectIncome(tester);
+
+        final all = find.descendant(
+          of: find.byType(MonekoPillTabs),
+          matching: find.text('All'),
+        );
+        await tester.ensureVisible(all);
+        await tester.tap(all);
+        await tester.pumpAndSettle();
+        expect(find.text('Rent'), findsOneWidget);
+      }
+    });
+
+    testWidgets('to a guest in the preview', (tester) async {
+      await pumpOnly(tester, command: showIncome, isGuestPreview: true);
+      await tester.pumpAndSettle();
+      expectIncome(tester);
+    });
   });
 
   group('the list a push about several payments opens', () {
