@@ -17,6 +17,7 @@ import 'package:moneko/features/home/presentation/state/home_filter_provider.dar
 import 'package:moneko/features/households/data/services/household_service.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/repositories/household_repository.dart';
+import 'package:moneko/features/households/presentation/providers/former_space_balances_provider.dart';
 import 'package:moneko/features/households/presentation/providers/cached_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/widgets/settle_up_sheet.dart';
@@ -137,7 +138,7 @@ void main() {
   late _Server server;
   late MonekoDatabase database;
 
-  Future<void> pumpCard(WidgetTester tester) async {
+  Future<void> pumpCard(WidgetTester tester, {String? leftAs}) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -208,7 +209,10 @@ void main() {
     );
     final date = DateTime.utc(2026, 10, 12);
     final members = [
-      for (final entry in {'A': _actor, 'B': _other}.entries)
+      for (final entry in {
+        'A': _actor,
+        if (leftAs == null) 'B': _other,
+      }.entries)
         HouseholdMember(
           id: entry.value,
           householdId: _household,
@@ -279,6 +283,9 @@ void main() {
       ProviderScope(
         overrides: [
           authProvider.overrideWith(_Auth.new),
+          formerMemberNameProvider.overrideWith(
+            (ref, userId) async => userId == _other ? leftAs : null,
+          ),
           localDatabaseProvider.overrideWith((ref) async => database),
           supabaseClientProvider.overrideWithValue(client),
           mobileOutboxSupabaseClientProvider.overrideWithValue(client),
@@ -320,8 +327,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> openSheet(WidgetTester tester) async {
-    await tester.tap(find.text('You owe B'));
+  Future<void> openSheet(WidgetTester tester, {String name = 'B'}) async {
+    await tester.tap(find.text('You owe $name'));
     await tester.pumpAndSettle();
     expect(find.byType(SettleUpSheet), findsOneWidget);
   }
@@ -373,6 +380,37 @@ void main() {
         ),
       )
       .onPressed;
+
+  testWidgets('a balance with somebody who left is settled under their name', (
+    tester,
+  ) async {
+    const name = 'Александра Константинопольская-Преображенская';
+    await pumpCard(tester, leftAs: name);
+    await openSheet(tester, name: name);
+    expect(
+      find.descendant(
+        of: find.byType(SettleUpSheet),
+        matching: find.text(name),
+      ),
+      findsOneWidget,
+    );
+    // The name leaves room for the arrow on a phone.
+    tester.view.physicalSize = const Size(400, 1600);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(SettleUpSheet),
+        matching: find.byIcon(Icons.arrow_forward),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(900, 1600);
+    await tester.pumpAndSettle();
+    await pay(tester, '40.00');
+    expect(server.payments, [4000]);
+    await finish(tester);
+  });
 
   testWidgets(
     'a payment without a reply is pending in a reopened sheet, and reported '

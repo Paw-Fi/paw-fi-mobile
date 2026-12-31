@@ -1105,10 +1105,10 @@ class _UnifiedTransactionSheetV2State
       _hasManuallySelectedFinancialAccount = false;
       _hasChosenNoWallet = false;
       _selectedPocket = null;
+      _isCreatingSplitForUnsplitExpense = false;
+      _hasManuallyChangedPayer = false;
       if (isExistingExpense) {
         // The payer and split chosen for one Space do not follow to another.
-        _hasManuallyChangedPayer = false;
-        _isCreatingSplitForUnsplitExpense = false;
         _selectedPayerUserId =
             _previousSplitPayerUserId ??
             widget.existingExpense?.userId ??
@@ -1175,6 +1175,18 @@ class _UnifiedTransactionSheetV2State
     _editedMovedSplitAmount = null;
     _memberReads += 1;
   }
+
+  /// Automatic splitting is off in the Space of a new entry and nobody asked
+  /// for a split: everyone there sees it, and whoever adds it bears all of it.
+  /// What the user changed before the setting was known counts as asking.
+  bool _newEntryStaysUnsplit(String? householdId) =>
+      isNewExpense &&
+      !_isCreatingSplitForUnsplitExpense &&
+      !_hasEditedSplit &&
+      !_hasManuallyChangedPayer &&
+      householdId != null &&
+      _heldSplits(householdId) == null &&
+      _resolveHouseholdById(householdId)?.autoSplitEnabled == false;
 
   /// An existing expense is being moved into another shared Space, where the
   /// server gives it the Space's default split unless one is chosen here.
@@ -2641,6 +2653,9 @@ class _UnifiedTransactionSheetV2State
                           _hasCheckedSplitGroup &&
                           !_isResolvingExistingSplit &&
                           _effectiveSplitGroupId == null;
+                final isUnsplit =
+                    isConfirmedUnsplitExistingExpense ||
+                    _newEntryStaysUnsplit(activeHouseholdId);
                 final movedDefault =
                     isMoving && !isConfirmedUnsplitExistingExpense
                     ? _movedDefaultSplit(_householdMembers!, currentAmount)
@@ -2678,16 +2693,15 @@ class _UnifiedTransactionSheetV2State
                   // Once the lookup completes with no group, the editor is a
                   // new allocation draft. Do not let its visual equal default
                   // be mistaken for a saved split on this transaction.
-                  showNotYetSplitBanner: isConfirmedUnsplitExistingExpense,
-                  notYetSplitMessage: isConfirmedUnsplitExistingExpense
+                  showNotYetSplitBanner: isUnsplit,
+                  notYetSplitMessage: isUnsplit
                       ? isIncomeMode
                             ? context.l10n.incomeNotYetSplitBanner
                             : context.l10n.notYetSplitBanner
                       : null,
                   showSplitEditor:
-                      !isConfirmedUnsplitExistingExpense ||
-                      _isCreatingSplitForUnsplitExpense,
-                  onCreateSplit: isConfirmedUnsplitExistingExpense
+                      !isUnsplit || _isCreatingSplitForUnsplitExpense,
+                  onCreateSplit: isUnsplit
                       ? () => setState(
                           () => _isCreatingSplitForUnsplitExpense = true,
                         )
@@ -4173,6 +4187,7 @@ class _UnifiedTransactionSheetV2State
     final canUseHouseholdSplits =
         isSharedHousehold &&
         !isEffectivePortfolio &&
+        !_newEntryStaysUnsplit(effectiveHouseholdId) &&
         (activeHousehold?.autoSplitEnabled != false ||
             hasEditableSplitConfig ||
             _heldSplits(effectiveHouseholdId) != null);

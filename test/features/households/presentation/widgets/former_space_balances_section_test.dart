@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/sync/sync_coordinator.dart';
@@ -18,7 +21,8 @@ import 'package:moneko/features/households/presentation/providers/household_prov
 import 'package:moneko/features/households/presentation/widgets/former_space_balances_section.dart';
 import 'package:moneko/l10n/app_localizations.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
-import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthClientOptions, PostgrestException, SupabaseClient;
 
 class _User extends Auth {
   @override
@@ -73,6 +77,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          networkReachabilityProvider.overrideWith((ref) => Stream.value(true)),
           authProvider.overrideWith(_User.new),
           householdServiceProvider.overrideWithValue(service),
           localDatabaseProvider.overrideWith((ref) async => database),
@@ -186,6 +191,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Error loading data'), findsNothing);
     expect(find.textContaining('Ana owes you'), findsOneWidget);
+  });
+
+  testWidgets('offline nothing is said, nor while it is read back online', (
+    tester,
+  ) async {
+    final online = StreamController<bool>();
+    addTearDown(online.close);
+    final reply = Completer<String>();
+    var requests = 0;
+    final client = SupabaseClient(
+      'http://localhost',
+      'anon',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((request) {
+        requests += 1;
+        if (requests == 1) throw http.ClientException('offline');
+        return reply.future.then(
+          (body) => http.Response(
+            body,
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          ),
+        );
+      }),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          networkReachabilityProvider.overrideWith((ref) => online.stream),
+          authProvider.overrideWith(_User.new),
+          supabaseClientProvider.overrideWithValue(client),
+          localDatabaseProvider.overrideWith((ref) async => database),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: FormerSpaceBalancesSection()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Retry'),
+      findsOneWidget,
+      reason: 'online as far as known',
+    );
+
+    requests = 0;
+    online.add(false);
+    await tester.pumpAndSettle();
+    expect(find.byType(Text), findsNothing);
+    expect(requests, 1);
+
+    online.add(true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(requests, 2);
+    expect(find.byType(Text), findsNothing);
+
+    reply.complete(
+      '[{"household_id":"space_1","household_name":"Flat",'
+      '"other_user_id":"owner","other_display_name":"Ana",'
+      '"currency":"EUR","net_cents":-1250,"snapshot_token":"$_token"}]',
+    );
+    // The reply is decoded outside the test's clock.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ana'), findsOneWidget);
   });
 
   testWidgets('a changed balance records nothing and asks to check again', (

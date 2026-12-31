@@ -20,6 +20,7 @@ import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
 import 'package:moneko/features/households/presentation/pages/settlement_calculation_breakdown_page.dart';
+import 'package:moneko/features/households/presentation/providers/former_space_balances_provider.dart';
 import 'package:moneko/features/households/presentation/utils/settlement_input_utils.dart';
 import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';
 import 'package:moneko/features/households/presentation/utils/space_failure_text.dart';
@@ -573,6 +574,15 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
 
     // Helpers for the visual connection
     final effectiveMemberId = widget.specificMemberId ?? _selectedMemberId;
+    final members = membersAsync.valueOrNull;
+    final formerMemberName = effectiveMemberId == null ||
+            members == null ||
+            members.any((member) => member.userId == effectiveMemberId)
+        ? null
+        : ref
+                .watch(formerMemberNameProvider(effectiveMemberId))
+                .valueOrNull ??
+            context.l10n.formerSpaceBalanceUnknownPerson;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxSheetHeight),
@@ -644,6 +654,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                                     id: 'them',
                                     householdId: '',
                                     userId: '',
+                                    userName: formerMemberName,
                                     role: HouseholdRole.member,
                                     joinedAt: DateTime.now(),
                                     createdAt: DateTime.now(),
@@ -779,6 +790,7 @@ class _SettleUpSheetState extends ConsumerState<SettleUpSheet> {
                                   id: 'member',
                                   householdId: widget.householdId,
                                   userId: targetMemberId,
+                                  userName: formerMemberName,
                                   role: HouseholdRole.member,
                                   joinedAt: DateTime.now(),
                                   createdAt: DateTime.now(),
@@ -1743,12 +1755,18 @@ class _AvatarNode extends StatelessWidget {
               isMe ? scheme.tertiaryContainer : scheme.secondaryContainer,
         ),
         const SizedBox(height: 8),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: scheme.onSurface,
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 104),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],

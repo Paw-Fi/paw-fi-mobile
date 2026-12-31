@@ -13,6 +13,8 @@ import 'package:moneko/features/app_lock/presentation/app_lock_controller.dart';
 import 'package:moneko/features/app_lock/presentation/pages/app_lock_setup_page.dart';
 import 'package:moneko/features/auth/auth.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/households/domain/entities/former_space_balance.dart';
+import 'package:moneko/features/households/presentation/providers/former_space_balances_provider.dart';
 import 'package:moneko/features/profile/presentation/pages/settings_page.dart';
 import 'package:moneko/features/profile/presentation/providers/notification_repair_provider.dart';
 import 'package:moneko/features/households/data/services/device_registration_service.dart';
@@ -144,10 +146,14 @@ ProviderScope _settingsPageTestScope(
   bool appLockConfigured = false,
   Locale? locale,
   UserContact? contact,
+  List<FormerSpaceBalance> formerSpaceBalances = const [],
 }) {
   return ProviderScope(
     overrides: [
       if (contact != null) appUserContactProvider.overrideWithValue(contact),
+      formerSpaceBalancesProvider.overrideWith(
+        (ref) async => formerSpaceBalances,
+      ),
       if (database != null)
         localDatabaseProvider.overrideWith((_) async => database),
       if (notificationRepairController != null)
@@ -228,6 +234,32 @@ void main() {
       expect(find.text(shown), findsOneWidget);
     });
   }
+
+  testWidgets('who left a Space sees and settles what is still open there', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _settingsPageTestScope(
+        preferences,
+        locale: const Locale('en'),
+        formerSpaceBalances: const [
+          FormerSpaceBalance(
+            householdId: 'flat',
+            householdName: 'Flat',
+            otherUserId: 'ana',
+            otherDisplayName: 'Ana',
+            currency: 'EUR',
+            netCents: 1250,
+            snapshotToken: 'token',
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Balances from Spaces you left'), findsOneWidget);
+    expect(find.textContaining('You owe Ana'), findsOneWidget);
+    expect(find.text('Mark as settled'), findsOneWidget);
+  });
 
   testWidgets('Settings Sign Out preserves an offline income for its owner', (
     tester,

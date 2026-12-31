@@ -40,6 +40,7 @@ import 'package:moneko/features/households/data/services/device_registration_ser
 import 'package:moneko/features/subscription/presentation/pages/plan_selection_page.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
+import 'package:moneko/features/households/presentation/widgets/former_space_balances_section.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/app/locale_provider.dart';
@@ -1003,6 +1004,7 @@ class SettingsPage extends HookConsumerWidget {
                         ),
                       ],
                     ),
+                    const FormerSpaceBalancesSection(),
 
                     _SettingsGroup(
                       title: context.l10n.security,

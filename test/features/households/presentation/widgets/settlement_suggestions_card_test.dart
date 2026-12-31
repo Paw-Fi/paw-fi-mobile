@@ -11,11 +11,13 @@ import 'package:moneko/features/households/domain/entities/expense_split.dart';
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/households/domain/utils/settlement_net_calculator.dart';
+import 'package:moneko/features/households/presentation/providers/former_space_balances_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_derived_providers.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/utils/pending_settlement_payment.dart';
 import 'package:moneko/features/households/presentation/widgets/settlement_suggestions_card.dart';
 import 'package:moneko/l10n/app_localizations.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 class _SettlementAuth extends Auth {
   @override
@@ -113,6 +115,54 @@ void main() {
     ]);
     await tester.pumpAndSettle();
     expect(find.text(r'$6'), findsWidgets);
+  });
+  testWidgets('who left the Space is named while a balance with them is open',
+      (tester) async {
+    SettlementPairwiseBalance owedTo(String userId, int cents) =>
+        SettlementPairwiseBalance(
+            otherUserId: userId,
+            currency: 'USD',
+            splitToCents: cents,
+            splitFromCents: 0,
+            paidToCents: 0,
+            paidFromCents: 0,
+            netCents: cents);
+    final names = {
+      for (final id in ['left', 'unreadable', 'settled'])
+        id: Completer<String?>(),
+    };
+    final read = <String>[];
+    await _pumpSettlementCard(tester,
+        splits: const [],
+        selectedCurrencies: const ['USD'],
+        formerMemberName: (id) {
+          read.add(id);
+          return names[id]!.future;
+        },
+        balances: [
+          owedTo('left', 3000),
+          owedTo('unreadable', 2000),
+          owedTo('settled', 0),
+          owedTo('alex', 1000),
+        ]);
+    await tester.pump();
+    // Only the names wait: the amounts are known.
+    expect(find.text(r'$30'), findsOneWidget);
+    expect(find.text('You owe Alex'), findsOneWidget);
+    Iterable<bool> skeletons() => tester
+        .widgetList<Skeletonizer>(find.byWidgetPredicate(
+            (widget) => widget is Skeletonizer))
+        .map((widget) => widget.enabled);
+    expect(skeletons(), unorderedEquals([true, true, false]));
+    names['left']!.complete('Ngozi Ẹ̀kọ́');
+    names['unreadable']!.complete(null);
+    await tester.pumpAndSettle();
+    expect(skeletons(), everyElement(isFalse));
+    expect(find.text('You owe Ngozi Ẹ̀kọ́'), findsOneWidget);
+    expect(find.text('You owe A former Space member'), findsOneWidget);
+    expect(find.text('You owe Alex'), findsOneWidget);
+    expect(find.text(r'$60'), findsOneWidget);
+    expect(read.toSet(), {'left', 'unreadable'});
   });
   testWidgets('payment credit remains visible when no split obligations remain',
       (tester) async {
@@ -580,11 +630,15 @@ Future<void> _pumpSettlementCard(
   List<SettlementPaymentRecord> payments = const [],
   Future<List<SettlementPairwiseBalance>> Function()? pairwiseLoader,
   Future<List<SettlementPaymentRecord>> Function()? pendingLoader,
+  Future<String?> Function(String userId)? formerMemberName,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         authProvider.overrideWith(_SettlementAuth.new),
+        if (formerMemberName != null)
+          formerMemberNameProvider
+              .overrideWith((ref, userId) => formerMemberName(userId)),
         currencyRateTableProvider.overrideWith(
           (ref) async => CurrencyRateTable(
             baseCurrency: 'USD',

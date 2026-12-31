@@ -9,6 +9,7 @@ import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/domain/entities/settlement_v2.dart';
 import 'package:moneko/features/households/domain/utils/settlement_net_calculator.dart';
 import 'package:moneko/features/households/presentation/pages/settlement_history_page.dart';
+import 'package:moneko/features/households/presentation/providers/former_space_balances_provider.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/widgets/settle_up_sheet.dart';
 import 'package:moneko/features/utils/currency.dart';
@@ -17,6 +18,7 @@ import 'package:moneko/features/home/presentation/widgets/animated_amount_text.d
 import '../../../../../core/l10n/l10n.dart';
 import 'package:moneko/core/theme/app_theme.dart';
 import 'package:moneko/core/theme/moneko_text_scaling.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 /// Settlement suggestions card with toggle for express netting mode
 class SettlementSuggestionsCard extends ConsumerStatefulWidget {
@@ -195,9 +197,28 @@ class _SettlementSuggestionsCardState
       balancesByCurrency[currency] = resolved;
     }
 
+    // Who left keeps what is still open, and is no longer among the members.
+    // Only their name waits until it is read, never the amounts.
+    final formerMemberNames = <String, String>{};
+    final unreadNames = <String>{};
+    if (widget.members case final members?) {
+      final memberIds = {for (final member in members) member.userId};
+      for (final balance in balancesByCurrency.values.expand((list) => list)) {
+        final userId = balance.otherUserId;
+        if (balance.netCents == 0 || memberIds.contains(userId)) continue;
+        final name = ref.watch(formerMemberNameProvider(userId));
+        if (name.isLoading && !name.hasValue && !name.hasError) {
+          unreadNames.add(userId);
+        }
+        formerMemberNames[userId] =
+            name.valueOrNull ?? context.l10n.formerSpaceBalanceUnknownPerson;
+      }
+    }
+
     return Builder(
       builder: (context) {
         String nameFor(String userId) {
+          if (formerMemberNames[userId] case final name?) return name;
           final fromMembers = widget.members?.firstWhere(
             (m) => m.userId == userId,
             orElse: () => HouseholdMember(
@@ -250,6 +271,8 @@ class _SettlementSuggestionsCardState
           return _SuggestionRow(
             suggestion: suggestion,
             isPayer: isPayer,
+            isNameLoading: unreadNames.contains(
+                isPayer ? suggestion.toUserId : suggestion.fromUserId),
             scheme: colorScheme,
             showCurrencyFlag: hasMultiCurrencySelection,
             isLargeText: isLargeText,
@@ -825,6 +848,7 @@ class _StatCard extends StatelessWidget {
 class _SuggestionRow extends StatelessWidget {
   final _Suggestion suggestion;
   final bool isPayer;
+  final bool isNameLoading;
   final ColorScheme scheme;
   final bool showCurrencyFlag;
   final bool isLargeText;
@@ -833,6 +857,7 @@ class _SuggestionRow extends StatelessWidget {
   const _SuggestionRow({
     required this.suggestion,
     required this.isPayer,
+    required this.isNameLoading,
     required this.scheme,
     required this.showCurrencyFlag,
     required this.isLargeText,
@@ -855,10 +880,12 @@ class _SuggestionRow extends StatelessWidget {
         : '$otherName ${context.l10n.owesYou}';
 
     return InkWell(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onTap();
-      },
+      onTap: isNameLoading
+          ? null
+          : () {
+              HapticFeedback.lightImpact();
+              onTap();
+            },
       borderRadius: BorderRadius.circular(12),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -869,29 +896,35 @@ class _SuggestionRow extends StatelessWidget {
             if (isLargeText)
               Flexible(
                 fit: FlexFit.loose,
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: scheme.foreground,
+                child: Skeletonizer(
+                  enabled: isNameLoading,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: scheme.foreground,
+                    ),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
                 ),
               )
             else
               Flexible(
                 fit: FlexFit.tight,
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: scheme.foreground,
+                child: Skeletonizer(
+                  enabled: isNameLoading,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: scheme.foreground,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             SizedBox(

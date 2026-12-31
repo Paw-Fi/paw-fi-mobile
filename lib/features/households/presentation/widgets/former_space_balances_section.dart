@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:moneko/core/l10n/l10n.dart';
 import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/local_data/moneko_database.dart';
+import 'package:moneko/core/network/network_reachability_provider.dart';
 import 'package:moneko/core/sync/household_settlement_outbox_dispatcher.dart';
 import 'package:moneko/core/sync/mobile_outbox_sync_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
@@ -28,8 +29,8 @@ typedef _OpenSettlement = ({
 /// Balances with people in Spaces the user left or was removed from. Each one
 /// can be marked as settled; nothing else of those Spaces is shown. Below
 /// them, payments of any Space that were not recorded, until the user
-/// dismisses them. Hidden while there is nothing to show (or known yet); a
-/// failed read says so.
+/// dismisses them. Hidden while there is nothing to show (or known yet, as
+/// offline or just back online); a failed read says so.
 class FormerSpaceBalancesSection extends ConsumerStatefulWidget {
   const FormerSpaceBalancesSection({super.key});
 
@@ -46,6 +47,10 @@ class _FormerSpaceBalancesSectionState
   Widget build(BuildContext context) {
     final read = ref.watch(formerSpaceBalancesProvider);
     final balances = read.valueOrNull ?? const <FormerSpaceBalance>[];
+    final hasReadError =
+        read.hasError &&
+        !read.isReloading &&
+        ref.watch(networkReachabilityProvider).valueOrNull != false;
     final open = <_OpenSettlement>[
       for (final mutation
           in ref.watch(openSettlementsProvider).valueOrNull ??
@@ -72,23 +77,32 @@ class _FormerSpaceBalancesSectionState
         duration: const Duration(milliseconds: 200),
         child:
             balances.isEmpty &&
-                !read.hasError &&
+                !hasReadError &&
                 held.isEmpty &&
                 withoutOwner.isEmpty
             ? const SizedBox(width: double.infinity)
-            : _buildList(context, read, balances, waiting, held, withoutOwner),
+            : _buildList(
+                context,
+                balances,
+                waiting,
+                held,
+                withoutOwner,
+                hasReadError: hasReadError,
+                isReading: read.isLoading,
+              ),
       ),
     );
   }
 
   Widget _buildList(
     BuildContext context,
-    AsyncValue<List<FormerSpaceBalance>> read,
     List<FormerSpaceBalance> balances,
     Iterable<_OpenSettlement> waiting,
     List<_OpenSettlement> held,
-    List<SettlementWithoutOwner> withoutOwner,
-  ) {
+    List<SettlementWithoutOwner> withoutOwner, {
+    required bool hasReadError,
+    required bool isReading,
+  }) {
     final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     Widget heading(String text) => Text(
@@ -101,13 +115,13 @@ class _FormerSpaceBalancesSectionState
     );
     return Padding(
       key: const ValueKey('former-space-balances'),
-      padding: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (balances.isNotEmpty || read.hasError)
+          if (balances.isNotEmpty || hasReadError)
             heading(l10n.formerSpaceBalancesTitle),
-          if (read.hasError)
+          if (hasReadError)
             Row(
               children: [
                 Expanded(
@@ -117,7 +131,7 @@ class _FormerSpaceBalancesSectionState
                   ),
                 ),
                 TextButton(
-                  onPressed: read.isLoading
+                  onPressed: isReading
                       ? null
                       : () => ref.invalidate(formerSpaceBalancesProvider),
                   child: Text(l10n.retry),
@@ -150,7 +164,7 @@ class _FormerSpaceBalancesSectionState
               onSettle: () => _settle(balance),
             ),
           if (held.isNotEmpty || withoutOwner.isNotEmpty) ...[
-            if (balances.isNotEmpty || read.hasError) const SizedBox(height: 8),
+            if (balances.isNotEmpty || hasReadError) const SizedBox(height: 8),
             heading(l10n.heldSettlementsHeading),
           ],
           for (final settlement in held)
