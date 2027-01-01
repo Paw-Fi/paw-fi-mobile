@@ -135,15 +135,17 @@ void main() {
       'PocketsAiBudgetSuggestionsPage displays suggestions, celebration, and apply button',
       (tester) async {
     final saveCompleter = Completer<void>();
+    // Only a month of another year is named with its year.
+    final periodMonth = DateTime(DateTime.now().year, 9);
     final scopeParams = PocketsScopeParams(
       scope: PocketsScopeType.personal,
       currency: 'USD',
-      periodMonth: DateTime(2026, 9, 1),
+      periodMonth: periodMonth,
     );
 
     final mockPocketsState = PocketsState.initial().copyWith(
       currency: 'USD',
-      periodMonth: DateTime(2026, 9, 1),
+      periodMonth: periodMonth,
       editing: [
         PocketEnvelope(
           id: 'e1',

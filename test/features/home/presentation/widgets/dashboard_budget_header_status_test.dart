@@ -64,4 +64,35 @@ void main() {
       });
     }
   }
+
+  for (final (today, caption) in [
+    (DateTime(2026, 12, 20), 'MAR · REMAINING'),
+    (DateTime(2027, 1, 1), 'MAR 2026 · REMAINING'),
+  ]) {
+    testWidgets('names the year of a month outside ${today.year}',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Scaffold(
+              body: SingleChildScrollView(
+                  child: DashboardBudgetHeader(
+            summary: const AsyncData(
+                BudgetCompanionSummary(spent: 1824, budget: 2400)),
+            currency: 'USD',
+            mode: HomePeriodMode.monthly,
+            selectedDate: DateTime(2026, 3),
+            today: today,
+            onBudgetTap: () {},
+            income: const AsyncData(900),
+            onRetry: () {},
+          ))),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text(caption), findsOneWidget);
+    });
+  }
 }

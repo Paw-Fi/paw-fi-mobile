@@ -12559,7 +12559,7 @@ class AppLocalizationsTh extends AppLocalizations {
   String get yearReviewHide => 'ซ่อนการ์ดนี้';
 
   @override
-  String get yearReviewMoved => 'ดูได้ทุกเมื่อที่ “สำรวจ”';
+  String get yearReviewMoved => 'ดูสรุปปีได้ทุกเมื่อที่หน้า “สำรวจ”';
 
   @override
   String get yearReviewOpenInBrowser => 'เปิดในเบราว์เซอร์';

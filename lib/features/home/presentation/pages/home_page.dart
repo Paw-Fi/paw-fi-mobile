@@ -32,6 +32,7 @@ import 'package:moneko/features/home/presentation/widgets/customizable_dashboard
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_state.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_widgets.dart';
 import 'package:moneko/features/home/presentation/widgets/connect_social_banner.dart';
+import 'package:moneko/features/home/presentation/widgets/home_period_strip_sliver.dart';
 import 'package:moneko/features/home/presentation/widgets/next_action_card.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_lazy_providers.dart';
 import 'package:moneko/features/home/presentation/state/dashboard_snapshot_models.dart';
@@ -293,6 +294,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       physics: const AlwaysScrollableScrollPhysics(),
       cacheExtent: _dashboardScrollCacheExtent,
       slivers: [
+        const HomePeriodStripSliver(),
         const SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.only(top: 8),
@@ -442,6 +444,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       body: Stack(
         children: [
           RefreshIndicator(
+            edgeOffset: HomePeriodStripSliver.height,
             onRefresh: () async {
               final user = ref.read(authProvider);
               if (user.uid.isEmpty) return;
@@ -530,7 +533,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 announceReceivedEntries(ref.read);
               }
             },
-            child: scrollView,
+            child: HomePeriodStripScrollObserver(child: scrollView),
           ),
         ],
       ),

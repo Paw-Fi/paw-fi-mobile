@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -7,17 +9,22 @@ import 'package:moneko/core/utils/calendar_days.dart';
 import 'package:moneko/core/utils/financial_period.dart';
 import 'package:moneko/features/home/presentation/state/home_period_selection.dart';
 import 'package:moneko/features/home/presentation/widgets/animated_amount_text.dart';
+import 'package:moneko/shared/widgets/date_period_shelves.dart';
 
 class DatePeriodRingStatus {
   const DatePeriodRingStatus({
     required this.progress,
     required this.color,
+    this.textColor,
     this.percentage,
     this.isUnknown = false,
   });
 
   final double progress;
   final Color color;
+
+  /// Color of the percentage, where [color] is too light to read as text.
+  final Color? textColor;
   final int? percentage;
 
   /// Progress is not known (still loading or the read failed): the ring stays
@@ -34,9 +41,11 @@ class _DatePeriodSnapScrollPhysics extends ScrollPhysics {
     super.parent,
   });
 
-  final double pageExtent;
-  final double pageAnchorOffset;
-  final double minimumScrollOffset;
+  // Read when needed: a mounted list keeps its first physics, while the strip's
+  // width and first available period can still change.
+  final double Function() pageExtent;
+  final double Function() pageAnchorOffset;
+  final double Function() minimumScrollOffset;
   final double? Function() dragStartOffset;
 
   static const _pageChangeThreshold = 0.6;
@@ -57,6 +66,9 @@ class _DatePeriodSnapScrollPhysics extends ScrollPhysics {
     ScrollMetrics position,
     double velocity,
   ) {
+    final pageExtent = this.pageExtent();
+    final pageAnchorOffset = this.pageAnchorOffset();
+    final minimumScrollOffset = this.minimumScrollOffset();
     if (!pageExtent.isFinite ||
         pageExtent <= 0 ||
         !position.pixels.isFinite ||
@@ -75,7 +87,8 @@ class _DatePeriodSnapScrollPhysics extends ScrollPhysics {
     );
     final endPixels = simulation.x(double.infinity);
     final startOffset = dragStartOffset();
-    final pageNumber = startOffset != null &&
+    final pageNumber =
+        startOffset != null &&
             (endPixels - startOffset).abs() < pageExtent * _pageChangeThreshold
         ? ((startOffset - pageAnchorOffset) / pageExtent).roundToDouble()
         : ((endPixels - pageAnchorOffset) / pageExtent).roundToDouble();
@@ -105,6 +118,7 @@ class _DatePeriodSnapScrollPhysics extends ScrollPhysics {
 
   @override
   double applyBoundaryConditions(ScrollMetrics position, double value) {
+    final minimumScrollOffset = this.minimumScrollOffset();
     if (value < minimumScrollOffset && position.pixels >= minimumScrollOffset) {
       return value - minimumScrollOffset;
     }
@@ -138,18 +152,30 @@ class DatePeriodSelector extends StatefulWidget {
   final ValueChanged<List<DateTime>>? onVisiblePeriodsChanged;
   final int ringAnimationRevision;
 
+  /// The cards' shadow falls just below.
+  static const double height = 84;
+
   @override
   State<DatePeriodSelector> createState() => _DatePeriodSelectorState();
 }
 
-class _DatePeriodSelectorState extends State<DatePeriodSelector> {
-  late final ScrollController _scrollController;
+class _DatePeriodSelectorState extends State<DatePeriodSelector>
+    with SingleTickerProviderStateMixin {
+  // The page around the strip stores its own scroll offset under the same key.
+  final _scrollController = ScrollController(keepScrollOffset: false);
+  final _isPositioned = ValueNotifier(false);
+  late final AnimationController _selection;
+  late double _selectionFrom;
+  late double _selectionTo;
   late DateTime _anchorDate;
   double _itemExtent = 52;
   static const _selectedIndex = 5000;
   static const _pageAnchorIndex =
       4995; // selectedIndex - 5 (now is 6th item of page 0)
   static const _pageCount = 2; // Current page plus one future page.
+
+  /// Between the selected card and its shelf's edge, the same on every side.
+  static const _selectedCardMargin = 3.0;
   bool _hasInitialScrolled = false;
   List<DateTime>? _lastVisiblePeriods;
   double? _dragStartOffset;
@@ -157,8 +183,13 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
   @override
   void initState() {
     super.initState();
-    _scrollController = ScrollController();
     _anchorDate = normalizeHomePeriodDate(widget.now);
+    _selection = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+      value: 1,
+    );
+    _selectionFrom = _selectionTo = _selectedItemIndex.toDouble();
   }
 
   @override
@@ -167,21 +198,51 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
     if (oldWidget.mode != widget.mode ||
         oldWidget.financialMonthStartDay != widget.financialMonthStartDay) {
       _anchorDate = normalizeHomePeriodDate(widget.now);
+      _moveSelection(animate: false);
       _hasInitialScrolled = false;
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _scrollToSelected(false));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToSelected(false),
+      );
     } else if (oldWidget.minimumAvailableDate != widget.minimumAvailableDate ||
         oldWidget.maximumAvailableDate != widget.maximumAvailableDate) {
       _lastVisiblePeriods = null;
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _scrollToSelected(false));
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToSelected(false),
+      );
     } else if (oldWidget.selectedDate != widget.selectedDate) {
       _ensureSelectedVisible();
     }
+    _moveSelection(animate: !MediaQuery.disableAnimationsOf(context));
   }
+
+  int get _selectedItemIndex => _indexForDate(widget.selectedDate);
+
+  /// Slides the selected card to the selected period.
+  void _moveSelection({required bool animate}) {
+    final target = _selectedItemIndex.toDouble();
+    if (target == _selectionTo) return;
+    // From another page, the card comes in from the nearest edge.
+    _selectionFrom = animate
+        ? _selectedPosition.clamp(target - 7, target + 7)
+        : target;
+    _selectionTo = target;
+    if (animate) {
+      _selection.forward(from: 0);
+    } else {
+      _selection.value = 1;
+    }
+  }
+
+  double get _selectedPosition => lerpDouble(
+    _selectionFrom,
+    _selectionTo,
+    Curves.easeOutCubic.transform(_selection.value),
+  )!;
 
   @override
   void dispose() {
+    _selection.dispose();
+    _isPositioned.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -230,15 +291,21 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
     var current = fromCycle;
     if (toCycle.isAfter(fromCycle)) {
       while (current.isBefore(toCycle)) {
-        current = addFinancialCycles(current, 1,
-            startDay: widget.financialMonthStartDay);
+        current = addFinancialCycles(
+          current,
+          1,
+          startDay: widget.financialMonthStartDay,
+        );
         count++;
       }
       return count;
     } else if (toCycle.isBefore(fromCycle)) {
       while (current.isAfter(toCycle)) {
-        current = addFinancialCycles(current, -1,
-            startDay: widget.financialMonthStartDay);
+        current = addFinancialCycles(
+          current,
+          -1,
+          startDay: widget.financialMonthStartDay,
+        );
         count--;
       }
       return count;
@@ -275,11 +342,8 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
     final targetPageNumber = _pageNumberForDate(widget.selectedDate);
 
     if (targetPageNumber != currentPageNumber) {
-      final targetOffset =
-          (_pageAnchorOffset + targetPageNumber * _pageExtent).clamp(
-        0.0,
-        _scrollController.position.maxScrollExtent,
-      );
+      final targetOffset = (_pageAnchorOffset + targetPageNumber * _pageExtent)
+          .clamp(0.0, _scrollController.position.maxScrollExtent);
       _scrollController.animateTo(
         targetOffset,
         duration: const Duration(milliseconds: 220),
@@ -291,11 +355,8 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
   void _scrollToSelected(bool animate) {
     if (!_scrollController.hasClients || _itemExtent <= 0) return;
     final targetPageNumber = _pageNumberForDate(widget.selectedDate);
-    final targetOffset =
-        (_pageAnchorOffset + targetPageNumber * _pageExtent).clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
-    );
+    final targetOffset = (_pageAnchorOffset + targetPageNumber * _pageExtent)
+        .clamp(0.0, _scrollController.position.maxScrollExtent);
 
     if (animate) {
       _scrollController.animateTo(
@@ -306,7 +367,28 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
     } else {
       _scrollController.jumpTo(targetOffset);
     }
+    _isPositioned.value = true;
     _notifyVisiblePeriods();
+  }
+
+  /// Keeps the same periods in view when the strip gets another width.
+  void _resizeItems(double itemExtent) {
+    final previousExtent = _itemExtent;
+    _itemExtent = itemExtent;
+    if (!_isPositioned.value ||
+        !_scrollController.hasClients ||
+        itemExtent <= 0 ||
+        previousExtent <= 0 ||
+        itemExtent == previousExtent) {
+      return;
+    }
+    final firstIndex = (_scrollController.offset / previousExtent).round();
+    _scrollController.position.correctPixels(firstIndex * itemExtent);
+    // Ends a swipe that still aims at the old width.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.jumpTo(firstIndex * _itemExtent);
+    });
   }
 
   void _notifyVisiblePeriods() {
@@ -315,8 +397,8 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
         _itemExtent <= 0) {
       return;
     }
-    final page =
-        ((_scrollController.offset - _pageAnchorOffset) / _pageExtent).round();
+    final page = ((_scrollController.offset - _pageAnchorOffset) / _pageExtent)
+        .round();
     final firstIndex = _firstPageIndex + page * 7;
     final periods = List<DateTime>.generate(
       7,
@@ -332,7 +414,7 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        _itemExtent = constraints.maxWidth / 7.0;
+        _resizeItems(constraints.maxWidth / 7.0);
 
         if (!_hasInitialScrolled) {
           _hasInitialScrolled = true;
@@ -341,70 +423,133 @@ class _DatePeriodSelectorState extends State<DatePeriodSelector> {
           });
         }
 
+        final selectedIndex = _selectedItemIndex;
         return Semantics(
           container: true,
           child: SizedBox(
-            // Keep dedicated space below each item so the selected period's
-            // blurred shadow remains inside the horizontal viewport.
-            height: 78,
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(context).copyWith(
-                dragDevices: {
-                  PointerDeviceKind.touch,
-                  PointerDeviceKind.mouse,
-                  PointerDeviceKind.trackpad,
-                  PointerDeviceKind.stylus,
-                },
-              ),
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (notification) {
-                  if (notification is ScrollStartNotification &&
-                      notification.dragDetails != null) {
-                    _dragStartOffset = notification.metrics.pixels;
-                  } else if (notification is ScrollEndNotification) {
-                    _notifyVisiblePeriods();
-                    _dragStartOffset = null;
-                  }
-                  return false;
-                },
-                child: ListView.builder(
-                  controller: _scrollController,
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.only(bottom: 8),
-                  physics: _DatePeriodSnapScrollPhysics(
-                    pageExtent: _pageExtent,
-                    pageAnchorOffset: _pageAnchorOffset,
-                    minimumScrollOffset: _minimumScrollOffset,
-                    dragStartOffset: () => _dragStartOffset,
+            height: DatePeriodSelector.height,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // Outside the clip, which would cut off their shadows.
+                Positioned.fill(
+                  child: DatePeriodShelves(
+                    controller: _scrollController,
+                    isPositioned: _isPositioned,
+                    itemExtent: _itemExtent,
+                    visibleItemCount: 7,
+                    itemCount: _itemCount,
+                    periodAt: _periodAt,
+                    mode: widget.mode,
+                    now: widget.now,
+                    selectedPeriod: _periodAt(selectedIndex),
                   ),
-                  itemExtent: _itemExtent,
-                  itemCount: _itemCount,
-                  itemBuilder: (context, index) {
-                    final item = _periodAt(index);
-                    return _PeriodItem(
-                      date: item,
-                      mode: widget.mode,
-                      selected: _sameDay(item, widget.selectedDate),
-                      today: _sameDay(item, widget.now),
-                      enabled: _isAvailable(item) &&
-                          isHomePeriodSelectable(
-                            item,
-                            mode: widget.mode,
-                            now: widget.now,
-                            financialMonthStartDay:
-                                widget.financialMonthStartDay,
-                          ),
-                      status: widget.statusForPeriod?.call(item),
-                      ringAnimationRevision: widget.ringAnimationRevision,
-                      onTap: () => widget.onDateSelected(item),
-                    );
-                  },
                 ),
-              ),
+                Positioned.fill(
+                  child: ClipRect(
+                    child: Stack(
+                      children: [
+                        _buildSelectedCard(context),
+                        Positioned.fill(
+                          top: DatePeriodShelves.labelHeight,
+                          child: _buildPeriods(context, selectedIndex),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildSelectedCard(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    const inset = DatePeriodShelves.gap / 2 + _selectedCardMargin;
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        _scrollController,
+        _isPositioned,
+        _selection,
+      ]),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.periodSelectedSurface,
+          borderRadius: BorderRadius.circular(13),
+        ),
+      ),
+      builder: (context, card) => PositionedDirectional(
+        key: const ValueKey('date-period-selected-card'),
+        start: _isPositioned.value && _scrollController.hasClients
+            ? _selectedPosition * _itemExtent - _scrollController.offset + inset
+            : -_itemExtent,
+        width: _itemExtent - 2 * inset,
+        top: DatePeriodShelves.labelHeight,
+        bottom: _selectedCardMargin,
+        child: card!,
+      ),
+    );
+  }
+
+  Widget _buildPeriods(BuildContext context, int selectedIndex) {
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        dragDevices: {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus,
+        },
+      ),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is ScrollStartNotification &&
+              notification.dragDetails != null) {
+            _dragStartOffset = notification.metrics.pixels;
+          } else if (notification is ScrollEndNotification) {
+            _notifyVisiblePeriods();
+            _dragStartOffset = null;
+          }
+          return false;
+        },
+        child: ListView.builder(
+          controller: _scrollController,
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.zero,
+          physics: _DatePeriodSnapScrollPhysics(
+            pageExtent: () => _pageExtent,
+            pageAnchorOffset: () => _pageAnchorOffset,
+            minimumScrollOffset: () => _minimumScrollOffset,
+            dragStartOffset: () => _dragStartOffset,
+          ),
+          itemExtent: _itemExtent,
+          itemCount: _itemCount,
+          itemBuilder: (context, index) {
+            final item = _periodAt(index);
+            return _PeriodItem(
+              date: item,
+              mode: widget.mode,
+              selected: index == selectedIndex,
+              today: _sameDay(item, widget.now),
+              showsYear: item.year != widget.now.year,
+              enabled:
+                  _isAvailable(item) &&
+                  isHomePeriodSelectable(
+                    item,
+                    mode: widget.mode,
+                    now: widget.now,
+                    financialMonthStartDay: widget.financialMonthStartDay,
+                  ),
+              status: widget.statusForPeriod?.call(item),
+              ringAnimationRevision: widget.ringAnimationRevision,
+              onTap: () => widget.onDateSelected(item),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -441,6 +586,7 @@ class _PeriodItem extends StatelessWidget {
     required this.mode,
     required this.selected,
     required this.today,
+    required this.showsYear,
     required this.enabled,
     required this.status,
     required this.ringAnimationRevision,
@@ -451,24 +597,37 @@ class _PeriodItem extends StatelessWidget {
   final HomePeriodMode mode;
   final bool selected;
   final bool today;
+
+  /// Whether a screen reader needs the year to tell this period apart.
+  final bool showsYear;
   final bool enabled;
   final DatePeriodRingStatus? status;
   final int ringAnimationRevision;
   final VoidCallback onTap;
 
+  static const double horizontalInset = 3;
+  static const double bottomInset = 4;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
     final localeStr = Localizations.localeOf(context).toString();
     final monthStr = DateFormat.MMM(localeStr).format(date);
     final weekdayStr = DateFormat.E(localeStr).format(date);
     final fullLabel = mode == HomePeriodMode.daily
-        ? DateFormat.MMMd(localeStr).format(date)
+        ? (showsYear ? DateFormat.yMMMd(localeStr) : DateFormat.MMMd(localeStr))
+              .format(date)
+        : showsYear
+        ? DateFormat.yMMMM(localeStr).format(date)
         : monthStr;
     final semanticLabel = enabled ? fullLabel : '$fullLabel, unavailable';
 
-    final textForeground =
-        enabled ? colors.onSurface : colors.onSurface.withValues(alpha: 0.35);
+    final textForeground = enabled
+        ? colors.onSurface
+        : colors.onSurface.withValues(alpha: 0.35);
 
     return MonekoTextScale(
       mode: MonekoTextScaling.compact,
@@ -478,50 +637,57 @@ class _PeriodItem extends StatelessWidget {
         enabled: enabled,
         child: ExcludeSemantics(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 1.5, vertical: 1),
+            padding: const EdgeInsets.fromLTRB(
+              horizontalInset,
+              0,
+              horizontalInset,
+              bottomInset,
+            ),
             child: Material(
               color: colors.surface.withValues(alpha: 0.0),
               child: InkWell(
                 onTap: enabled ? onTap : null,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 splashColor: colors.primary.withValues(alpha: 0.08),
                 highlightColor: colors.primary.withValues(alpha: 0.04),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? colors.surface
-                        : colors.surface.withValues(alpha: 0),
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: selected
-                        ? [
-                            BoxShadow(
-                              color: colors.shadow.withValues(alpha: 0.08),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ]
-                        : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 3,
+                    horizontal: 2,
                   ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        mode == HomePeriodMode.daily ? weekdayStr : monthStr,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected
-                              ? colors.onSurface
-                              : textForeground.withValues(
-                                  alpha: enabled ? 0.6 : 0.35),
+                      // Long names and tall scripts shrink instead of losing
+                      // letters, without moving their ring.
+                      SizedBox(
+                        height: 18,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: AnimatedDefaultTextStyle(
+                            duration: duration,
+                            style: DefaultTextStyle.of(context).style.merge(
+                              TextStyle(
+                                fontSize: 12,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: selected
+                                    ? colors.onSurface
+                                    : textForeground.withValues(
+                                        alpha: enabled ? 0.6 : 0.35,
+                                      ),
+                              ),
+                            ),
+                            child: Text(
+                              mode == HomePeriodMode.daily
+                                  ? weekdayStr
+                                  : monthStr,
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -584,7 +750,9 @@ class _PeriodItem extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: fontWeight,
-                          color: enabled ? status!.color : textForeground,
+                          color: enabled
+                              ? status!.textColor ?? status!.color
+                              : textForeground,
                         ),
                       ),
                     ),
@@ -610,7 +778,7 @@ class _PeriodItem extends StatelessWidget {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(
-            color: colors.outline.withValues(alpha: 0.45),
+            color: colors.periodRingTrack.withValues(alpha: 0.6),
             width: 1.5,
           ),
         ),
@@ -619,14 +787,11 @@ class _PeriodItem extends StatelessWidget {
     }
 
     if (mode == HomePeriodMode.monthly && status != null) {
-      final backgroundColor = colors.outline.withValues(alpha: 0.48);
+      final backgroundColor = colors.periodRingTrack;
       return KeyedSubtree(
         key: ValueKey(ringAnimationRevision),
         child: TweenAnimationBuilder<Color?>(
-          tween: ColorTween(
-            begin: backgroundColor,
-            end: status!.color,
-          ),
+          tween: ColorTween(begin: backgroundColor, end: status!.color),
           duration: const Duration(milliseconds: 450),
           curve: Curves.easeOutCubic,
           builder: (context, ringColor, _) => TweenAnimationBuilder<double>(
@@ -652,10 +817,7 @@ class _PeriodItem extends StatelessWidget {
       return DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(
-            color: colors.onSurface,
-            width: 2.0,
-          ),
+          border: Border.all(color: colors.onSurface, width: 2.0),
         ),
         child: const SizedBox.expand(),
       );
@@ -666,10 +828,7 @@ class _PeriodItem extends StatelessWidget {
       return DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(
-            color: yellowColor,
-            width: 2.0,
-          ),
+          border: Border.all(color: yellowColor, width: 2.0),
         ),
         child: const SizedBox.expand(),
       );
@@ -679,10 +838,7 @@ class _PeriodItem extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(
-          color: greenColor,
-          width: 2.0,
-        ),
+        border: Border.all(color: greenColor, width: 2.0),
       ),
       child: const SizedBox.expand(),
     );

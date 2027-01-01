@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,14 @@ import '../../../../helpers/fake_ai_consent.dart';
 import '../../bank_payment_fixtures.dart';
 import '../../bank_screen_harness.dart';
 
+/// [asked] with the fixtures' 2026 dates in the running year: only days of
+/// another year are shown with their year.
+Object? _inThisYear(Object? asked) => asked is Map<String, dynamic>
+    ? jsonDecode(
+        jsonEncode(asked).replaceAll('"2026-', '"${DateTime.now().year}-'),
+      )
+    : asked;
+
 void main() {
   late FakeBankPaymentQuestions questions;
 
@@ -24,7 +34,7 @@ void main() {
     double textScale = 1,
     ThemeData? theme,
   }) async {
-    questions = FakeBankPaymentQuestions(asked);
+    questions = FakeBankPaymentQuestions(_inThisYear(asked));
     await pumpBankScreen(
       tester,
       const BankPaymentsPage(),

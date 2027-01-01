@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,7 @@ import 'package:moneko/core/local_data/local_database_provider.dart';
 import 'package:moneko/core/navigation/navigation_providers.dart';
 import 'package:moneko/core/ui/notifications/app_toast.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_target.dart';
+import 'package:moneko/features/home/presentation/state/home_period_strip_provider.dart';
 import 'package:moneko/features/home/presentation/state/home_spotlight_providers.dart';
 
 import 'package:moneko/features/auth/auth.dart';
@@ -24,13 +26,14 @@ import 'package:moneko/features/home/presentation/widgets/currency_selector_moda
 import 'package:moneko/features/utils/currency_flags.dart';
 import 'package:moneko/features/home/presentation/widgets/customizable_dashboard/dashboard_state.dart';
 import 'package:moneko/features/home/presentation/widgets/transaction_export_options_sheet.dart';
-import 'package:moneko/features/home/presentation/widgets/home_period_selector.dart';
+import 'package:moneko/features/home/presentation/widgets/home_period_chip.dart';
 import 'package:moneko/shared/widgets/spotlight/spotlight_step.dart';
 
 import 'package:moneko/features/households/domain/entities/household.dart';
 import 'package:moneko/features/households/presentation/providers/household_providers.dart';
 import 'package:moneko/features/households/presentation/providers/selected_household_provider.dart';
 import 'package:moneko/core/theme/app_theme.dart';
+import 'package:moneko/core/theme/moneko_text_scaling.dart';
 import 'package:moneko/core/utils/calendar_date.dart';
 import 'package:moneko/features/households/presentation/pages/create_space_page.dart';
 import 'package:moneko/features/households/presentation/pages/household_settings_page.dart';
@@ -120,6 +123,13 @@ class HomeHeaderSliver extends HookConsumerWidget {
         : ref.watch(
             homePeriodSelectionProvider(user.uid).select((state) => state.mode),
           );
+    final currentIndex = ref.watch(mainShellTabIndexProvider);
+    final isPeriodStripAway = ref.watch(
+      homePeriodStripProvider.select(
+        (state) => state != HomePeriodStripState.inPage,
+      ),
+    );
+    final showPeriodChip = currentIndex == 0 && isPeriodStripAway;
     final showCurrencyIndicator = useState<bool>(false);
     final isPeriodViewFeatureNew = useState<bool?>(null);
 
@@ -406,16 +416,22 @@ class HomeHeaderSliver extends HookConsumerWidget {
               isPreview: preview.isActive,
               size: 32, // Smaller size for the pill
             ),
-            const SizedBox(width: 8),
+            // The avatar stands for the name while the period needs the room.
             Flexible(
-              child: Text(
-                profilePillLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.foreground,
+              child: _HeaderReveal(
+                isVisible: !showPeriodChip,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 8),
+                  child: Text(
+                    profilePillLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.foreground,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -565,8 +581,9 @@ class HomeHeaderSliver extends HookConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!isMultiCurrency)
-                  Text(
+                  _HeaderPillText(
                     currencyCode,
+                    isCompact: showPeriodChip,
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -605,8 +622,9 @@ class HomeHeaderSliver extends HookConsumerWidget {
                   if (allSelectedCurrencies.length > 1)
                     Padding(
                       padding: const EdgeInsets.only(right: 4),
-                      child: Text(
+                      child: _HeaderPillText(
                         '+${allSelectedCurrencies.length - 1}',
+                        isCompact: showPeriodChip,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -691,7 +709,6 @@ class HomeHeaderSliver extends HookConsumerWidget {
       }
     }
 
-    final currentIndex = ref.watch(mainShellTabIndexProvider);
     if (currentIndex == 0) {
       menuItems.add(
         AdaptivePopupMenuItem(
@@ -753,18 +770,46 @@ class HomeHeaderSliver extends HookConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // Left side: Profile Pill
+              // Left side: Profile Pill, and the period once it scrolled away
               Flexible(
                 fit: FlexFit.loose,
-                child: SpotlightTarget(
-                  controller: spotlightController,
-                  id: 'home_header_mode_switch',
-                  title: context.l10n.homeModeTourTitle,
-                  description: context.l10n.homeModeTourDescription,
-                  padding: 4,
-                  borderRadius: 20,
-                  placement: SpotlightPlacement.bottom,
-                  child: profilePill,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: SpotlightTarget(
+                          controller: spotlightController,
+                          id: 'home_header_mode_switch',
+                          title: context.l10n.homeModeTourTitle,
+                          description: context.l10n.homeModeTourDescription,
+                          padding: 4,
+                          borderRadius: 20,
+                          placement: SpotlightPlacement.bottom,
+                          child: Semantics(
+                            label: showPeriodChip ? profilePillLabel : null,
+                            child: profilePill,
+                          ),
+                        ),
+                      ),
+                      _HeaderReveal(
+                        isVisible: showPeriodChip,
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            start: _periodChipGap,
+                          ),
+                          child: HomePeriodChip(
+                            maxWidth: math.max(
+                              0,
+                              constraints.maxWidth -
+                                  _collapsedProfilePillWidth -
+                                  _periodChipGap,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
 
@@ -913,41 +958,105 @@ class HomeHeaderSliver extends HookConsumerWidget {
                               ),
                             ),
                     ),
-                    if (kDebugMode) ...[
-                      const SizedBox(width: 8),
-                      IconButton(
-                        icon: const Icon(Icons.bug_report_outlined, size: 20),
-                        tooltip: 'Test Plus paywall',
-                        onPressed: () => PlusLockedSheet.show(context),
+                    if (kDebugMode)
+                      _HeaderReveal(
+                        isVisible: !showPeriodChip,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          // As tall as the pills, so hiding it moves nothing.
+                          child: SizedBox.square(
+                            dimension: 40,
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(
+                                Icons.bug_report_outlined,
+                                size: 20,
+                              ),
+                              tooltip: 'Test Plus paywall',
+                              onPressed: () => PlusLockedSheet.show(context),
+                            ),
+                          ),
+                        ),
                       ),
-                    ],
                   ],
                 ),
               ),
             ],
           ),
         ),
-        ClipRect(
-          child: AnimatedAlign(
-            alignment: Alignment.topCenter,
-            heightFactor: currentIndex == 0 ? 1 : 0,
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            child: AnimatedOpacity(
-              opacity: currentIndex == 0 ? 1 : 0,
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOut,
-              child: IgnorePointer(
-                ignoring: currentIndex != 0,
-                child: TickerMode(
-                  enabled: currentIndex == 0,
-                  child: HomePeriodSelector(isActive: currentIndex == 0),
+      ],
+    );
+  }
+}
+
+/// Avatar, arrow and padding of the profile pill without its name.
+const double _collapsedProfilePillWidth = 68;
+const double _periodChipGap = 8;
+
+/// Text of a top bar pill. While the period shares the bar, very large text
+/// settings are limited here so the period stays readable too.
+class _HeaderPillText extends StatelessWidget {
+  const _HeaderPillText(
+    this.text, {
+    required this.style,
+    required this.isCompact,
+  });
+
+  final String text;
+  final TextStyle style;
+  final bool isCompact;
+
+  @override
+  Widget build(BuildContext context) {
+    final fontSize = style.fontSize!;
+    final scale = MediaQuery.textScalerOf(context).scale(fontSize) / fontSize;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(
+        end: isCompact
+            ? math.min(scale, MonekoTextScaling.compact.maxScaleFactor!)
+            : scale,
+      ),
+      duration: _headerMotion(context),
+      curve: Curves.easeInOutCubic,
+      builder: (context, scale, _) =>
+          Text(text, textScaler: TextScaler.linear(scale), style: style),
+    );
+  }
+}
+
+Duration _headerMotion(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : const Duration(milliseconds: 280);
+
+/// Opens and closes [child] sideways while it fades. Two of these that switch
+/// together trade their width evenly, so the row never jumps or overflows.
+class _HeaderReveal extends StatelessWidget {
+  const _HeaderReveal({required this.isVisible, required this.child});
+
+  final bool isVisible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: isVisible ? 1 : 0),
+      duration: _headerMotion(context),
+      curve: Curves.easeInOutCubic,
+      child: child,
+      builder: (context, value, child) => value == 0
+          ? const SizedBox.shrink()
+          : ClipRect(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                widthFactor: value,
+                heightFactor: 1,
+                child: IgnorePointer(
+                  ignoring: !isVisible,
+                  child: Opacity(opacity: value, child: child),
                 ),
               ),
             ),
-          ),
-        ),
-      ],
     );
   }
 }

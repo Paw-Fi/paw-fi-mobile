@@ -4307,7 +4307,7 @@
   "yearReviewOpenAgain": "Revoir",
   "yearReviewView": "Voir la rétrospective {year}",
   "yearReviewHide": "Masquer cette carte",
-  "yearReviewMoved": "Vous la retrouverez dans Explorer.",
+  "yearReviewMoved": "Vous pouvez revoir la rétrospective à tout moment sur la page Explorer.",
   "yearReviewOpenInBrowser": "Ouvrir dans le navigateur",
   "importReviewHeading": "Vérifier l'import",
   "importReviewIntro": "Certains éléments demandent votre attention. Sélectionnez les bonnes valeurs pour continuer.",

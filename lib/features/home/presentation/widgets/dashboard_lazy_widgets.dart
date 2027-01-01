@@ -75,6 +75,8 @@ class LazyDashboardBudgetHeader extends ConsumerWidget {
           request?.currency ?? ref.watch(selectedHomeCurrencyCodeProvider),
       mode: request?.mode ?? HomePeriodMode.monthly,
       selectedDate: request?.pocketsScope.periodMonth,
+      // The strip's clock, so both agree on which months need their year.
+      today: ref.watch(homePeriodNowProvider),
       onBudgetTap: () => ref.read(mainShellTabIndexProvider.notifier).state = 2,
       income: income,
       onIncomeTap: () {

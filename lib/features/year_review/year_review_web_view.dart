@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -76,7 +77,11 @@ class YearReviewWebViewState extends State<YearReviewWebView> {
   @override
   void initState() {
     super.initState();
-    _patience = Timer(YearReviewWebView.patience, _fail);
+    _log('loading ${widget.uri}');
+    _patience = Timer(
+      YearReviewWebView.patience,
+      () => _fail('no start within ${YearReviewWebView.patience.inSeconds} s'),
+    );
   }
 
   @override
@@ -110,7 +115,13 @@ class YearReviewWebViewState extends State<YearReviewWebView> {
     tell();
   }
 
-  void _fail() {
+  /// In debug builds only, and never the sign-in.
+  void _log(String message) {
+    if (kDebugMode) debugPrint('[YearReview] $message');
+  }
+
+  void _fail(String reason) {
+    _log('failed: $reason');
     final exit = _leaving;
     exit == null ? _end(widget.onFailed) : leave(exit);
   }
@@ -134,11 +145,14 @@ class YearReviewWebViewState extends State<YearReviewWebView> {
     if (_isOver || !_isReview(await _controller?.getUrl())) return null;
     if (!_isReady) {
       _isReady = true;
+      _log('the page has started');
       _patience?.cancel();
       await _sendInsets();
       if (mounted) widget.onReady();
     }
-    return widget.session();
+    final session = await widget.session();
+    if (session == null) _log('no session for the page');
+    return session;
   }
 
   void _listen(InAppWebViewController controller) {
@@ -204,16 +218,25 @@ class YearReviewWebViewState extends State<YearReviewWebView> {
       // it has none, or to the dashboard. Neither belongs into the app.
       onUpdateVisitedHistory: (_, url, __) {
         if (url == null || _isReview(url)) return;
-        url.path == '/dashboard' ? leave(YearReviewExit.close) : _fail();
+        url.path == '/dashboard'
+            ? leave(YearReviewExit.close)
+            : _fail('the page went to ${url.path}');
       },
-      onReceivedError: (_, request, __) {
-        if (request.isForMainFrame ?? true) _fail();
+      onReceivedError: (_, request, error) {
+        final reason = '${error.type} ${error.description} (${request.url})';
+        (request.isForMainFrame ?? true) ? _fail(reason) : _log(reason);
       },
-      onReceivedHttpError: (_, request, __) {
-        if (request.isForMainFrame ?? true) _fail();
+      onReceivedHttpError: (_, request, response) {
+        final reason = 'HTTP ${response.statusCode} (${request.url})';
+        (request.isForMainFrame ?? true) ? _fail(reason) : _log(reason);
       },
-      onWebContentProcessDidTerminate: (_) => _fail(),
-      onRenderProcessGone: (_, __) => _fail(),
+      onConsoleMessage: (_, message) {
+        if (message.messageLevel == ConsoleMessageLevel.ERROR) {
+          _log('page error: ${message.message}');
+        }
+      },
+      onWebContentProcessDidTerminate: (_) => _fail('the web view stopped'),
+      onRenderProcessGone: (_, __) => _fail('the web view stopped'),
     );
   }
 }

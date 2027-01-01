@@ -389,6 +389,16 @@ extension AppColorScheme on ColorScheme {
       ? AppTheme.darkSkeletonHighlight
       : AppTheme.lightSkeletonHighlight;
 
+  /// Period strip: behind the selected period, on a card and off it
+  Color get periodSelectedSurface => brightness == Brightness.dark
+      ? AppTheme.darkBorderSubtle
+      : AppTheme.lightPeriodSelected;
+
+  /// Period strip: unfilled part of a ring, legible on a card and off it
+  Color get periodRingTrack => brightness == Brightness.dark
+      ? AppTheme.darkPeriodRingTrack
+      : AppTheme.lightPeriodRingTrack;
+
   /// Pockets: Add tile surface
   Color get pocketAddSurface => brightness == Brightness.dark
       ? AppTheme.darkCardBg
@@ -722,6 +732,12 @@ class AppTheme {
   static const Color lightSkeletonHighlight = Color(0xFFF3F4F6);
   static const Color darkSkeletonBase = Color(0xFF24262D);
   static const Color darkSkeletonHighlight = Color(0xFF2F3138);
+
+  // Period strip
+  static const Color lightPeriodSelected =
+      Color(0xFFF1EEFF); // Primary at 10% on white
+  static const Color lightPeriodRingTrack = Color(0xFFD6DAE1);
+  static const Color darkPeriodRingTrack = Color(0xFF3A3C45);
 
   /// Pockets: tune base pocket color for dark surfaces
   static Color tunedPocketBaseColor(

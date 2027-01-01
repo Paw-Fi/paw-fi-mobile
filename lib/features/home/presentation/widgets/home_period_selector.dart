@@ -23,10 +23,7 @@ final homePeriodVisiblePeriodsProvider = StateProvider<List<DateTime>>(
 );
 
 class HomePeriodSelector extends ConsumerStatefulWidget {
-  const HomePeriodSelector({
-    super.key,
-    required this.isActive,
-  });
+  const HomePeriodSelector({super.key, required this.isActive});
 
   final bool isActive;
 
@@ -47,8 +44,9 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
 
   @override
   Widget build(BuildContext context) {
-    final authenticatedUserId =
-        ref.watch(authProvider.select((user) => user.uid));
+    final authenticatedUserId = ref.watch(
+      authProvider.select((user) => user.uid),
+    );
     final previewMode = ref.watch(previewModeProvider);
     final userId = previewMode.isActive
         ? PreviewMockData.contact.userId ?? 'preview-user'
@@ -56,17 +54,9 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
     if (userId.isEmpty) return const SizedBox.shrink();
     final state = ref.watch(homePeriodSelectionProvider(userId));
     final now = ref.watch(homePeriodNowProvider);
-    final financialStartDay =
-        ref.watch(homePeriodFinancialMonthStartDayProvider);
-    final scope = ref.watch(householdScopeProvider);
-    final filterState = ref.watch(homeFilterProvider);
-    final currency = ref.watch(selectedHomeCurrencyCodeProvider);
-    final selectedCurrencies = filterState.normalizedSelectedCurrencies;
-    // The resolved Home currency remains authoritative after hydration. Pocket
-    // ring preloads must not fall back to a different historical currency.
-    const isBootstrapCurrency = false;
-    final includeRecurring =
-        ref.watch(includeUpcomingRecurringInPocketsProvider);
+    final financialStartDay = ref.watch(
+      homePeriodFinancialMonthStartDayProvider,
+    );
     final accountCreatedAt = previewMode.isActive
         ? null
         : DateTime.tryParse(
@@ -98,11 +88,11 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
           )
         : visiblePeriods;
     final statusByPeriod = <DateTime, DatePeriodRingStatus>{};
-    final unknownStatus =
-        homeBudgetRingUnknownStatus(Theme.of(context).colorScheme);
+    final unknownStatus = homeBudgetRingUnknownStatus(
+      Theme.of(context).colorScheme,
+    );
 
     if (state.mode == HomePeriodMode.monthly) {
-      final query = ref.watch(budgetCompanionRequestProvider)?.query;
       for (final period in periodsToLoad) {
         if (!isHomePeriodSelectable(
           period,
@@ -112,118 +102,131 @@ class _HomePeriodSelectorState extends ConsumerState<HomePeriodSelector> {
         )) {
           continue;
         }
-        if (previewMode.isActive) {
-          statusByPeriod[period] = _statusForProgress(
-            context,
-            PreviewMockData.dashboardBudgetProgressForPeriod(
-              period,
-              currentPeriod: previewCurrentCycle,
-            ),
-          );
-          continue;
-        }
-        final pockets = ref.watch(pocketsProvider(_scopeParams(
-          scope: scope,
-          period: period,
-          currency: currency,
-          selectedCurrencies: selectedCurrencies,
-          financialMonthStartDay: financialStartDay,
-          includeUpcomingRecurring: includeRecurring,
-          isBootstrapCurrency: isBootstrapCurrency,
-        )));
-        final cycle = financialCycleForMonth(
-          period,
-          startDay: financialStartDay,
-        );
-        statusByPeriod[period] = homeBudgetRingStatusForPockets(
+        statusByPeriod[period] = watchHomePeriodRingStatus(
+          ref,
           Theme.of(context).colorScheme,
-          pockets,
-          spentUntilToday: query == null
-              ? const AsyncData(null)
-              : ref.watch(homeSpentUntilTodayProvider(
-                  query.copyWith(startDate: cycle.start, endDate: cycle.end),
-                )),
+          period,
         );
       }
     }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
-      child: DatePeriodSelector(
-        mode: state.mode,
-        selectedDate: state.selectedDate,
-        now: now,
-        financialMonthStartDay: financialStartDay,
-        statusForPeriod: state.mode == HomePeriodMode.monthly
-            ? (period) => statusByPeriod[period] ?? unknownStatus
-            : null,
-        minimumAvailableDate:
-            previewMode.isActive ? previewFirstCycle : accountCreatedAt,
-        // Use financial-cycle boundaries rather than calendar-day offsets.
-        // Otherwise, a future cycle beginning after today's day-of-month is
-        // incorrectly marked unavailable for users with custom cycle starts.
-        maximumAvailableDate: previewMode.isActive
-            ? financialCycleForMonth(
-                previewFutureCycle,
-                startDay: financialStartDay,
-              ).end
-            : null,
-        // Recreate the ring animation when a local transaction mutation changes
-        // a visible pocket's spending total, even while Overview remains active.
-        ringAnimationRevision: Object.hash(
-          _ringAnimationRevision,
-          transactionRefresh,
-          dashboardRefresh,
+      child: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 240),
+        child: DatePeriodSelector(
+          key: ValueKey(state.mode),
+          mode: state.mode,
+          selectedDate: state.selectedDate,
+          now: now,
+          financialMonthStartDay: financialStartDay,
+          statusForPeriod: state.mode == HomePeriodMode.monthly
+              ? (period) => statusByPeriod[period] ?? unknownStatus
+              : null,
+          minimumAvailableDate: previewMode.isActive
+              ? previewFirstCycle
+              : accountCreatedAt,
+          // Use financial-cycle boundaries rather than calendar-day offsets.
+          // Otherwise, a future cycle beginning after today's day-of-month is
+          // incorrectly marked unavailable for users with custom cycle starts.
+          maximumAvailableDate: previewMode.isActive
+              ? financialCycleForMonth(
+                  previewFutureCycle,
+                  startDay: financialStartDay,
+                ).end
+              : null,
+          // Recreate the ring animation when a local transaction mutation changes
+          // a visible pocket's spending total, even while Overview remains active.
+          ringAnimationRevision: Object.hash(
+            _ringAnimationRevision,
+            transactionRefresh,
+            dashboardRefresh,
+          ),
+          onVisiblePeriodsChanged: (periods) {
+            ref.read(homePeriodVisiblePeriodsProvider.notifier).state = periods;
+          },
+          onDateSelected: (date) {
+            HapticFeedback.selectionClick();
+            ref.read(homePeriodSelectionProvider(userId).notifier).select(date);
+          },
         ),
-        onVisiblePeriodsChanged: (periods) {
-          ref.read(homePeriodVisiblePeriodsProvider.notifier).state = periods;
-        },
-        onDateSelected: (date) {
-          HapticFeedback.selectionClick();
-          ref.read(homePeriodSelectionProvider(userId).notifier).select(date);
-        },
       ),
-    );
-  }
-
-  DatePeriodRingStatus _statusForProgress(BuildContext context, double value) {
-    return homeBudgetRingStatus(Theme.of(context).colorScheme, value);
-  }
-
-  PocketsScopeParams _scopeParams({
-    required HouseholdScope scope,
-    required DateTime period,
-    required String? currency,
-    required List<String>? selectedCurrencies,
-    required int financialMonthStartDay,
-    required bool includeUpcomingRecurring,
-    required bool isBootstrapCurrency,
-  }) {
-    final scopeType = switch (scope.activeAccountType) {
-      ActiveWalletType.personal => PocketsScopeType.personal,
-      ActiveWalletType.portfolio => PocketsScopeType.portfolio,
-      ActiveWalletType.household => PocketsScopeType.household,
-    };
-    return buildHomePeriodPocketsScopeParams(
-      scopeType: scopeType,
-      householdId: scopeType == PocketsScopeType.personal
-          ? null
-          : scope.activeAccountHouseholdId,
-      period: period,
-      currency: currency,
-      selectedCurrencies: selectedCurrencies,
-      financialMonthStartDay: financialMonthStartDay,
-      includeUpcomingRecurring: includeUpcomingRecurring,
-      isBootstrapCurrency: isBootstrapCurrency,
     );
   }
 }
 
+/// Budget ring of the monthly [period], read from what the month's Pockets
+/// show. Rebuilds the watching widget when that changes.
+DatePeriodRingStatus watchHomePeriodRingStatus(
+  WidgetRef ref,
+  ColorScheme colors,
+  DateTime period,
+) {
+  final financialStartDay = ref.watch(homePeriodFinancialMonthStartDayProvider);
+  if (ref.watch(previewModeProvider).isActive) {
+    return homeBudgetRingStatus(
+      colors,
+      PreviewMockData.dashboardBudgetProgressForPeriod(
+        period,
+        currentPeriod: financialCycleStartForDate(
+          ref.watch(homePeriodNowProvider),
+          startDay: financialStartDay,
+        ),
+      ),
+    );
+  }
+  final scope = ref.watch(householdScopeProvider);
+  final scopeType = switch (scope.activeAccountType) {
+    ActiveWalletType.personal => PocketsScopeType.personal,
+    ActiveWalletType.portfolio => PocketsScopeType.portfolio,
+    ActiveWalletType.household => PocketsScopeType.household,
+  };
+  final pockets = ref.watch(
+    pocketsProvider(
+      buildHomePeriodPocketsScopeParams(
+        scopeType: scopeType,
+        householdId: scopeType == PocketsScopeType.personal
+            ? null
+            : scope.activeAccountHouseholdId,
+        period: period,
+        currency: ref.watch(selectedHomeCurrencyCodeProvider),
+        selectedCurrencies: ref
+            .watch(homeFilterProvider)
+            .normalizedSelectedCurrencies,
+        financialMonthStartDay: financialStartDay,
+        includeUpcomingRecurring: ref.watch(
+          includeUpcomingRecurringInPocketsProvider,
+        ),
+        // The resolved Home currency remains authoritative after hydration. Pocket
+        // ring preloads must not fall back to a different historical currency.
+        isBootstrapCurrency: false,
+      ),
+    ),
+  );
+  final query = ref.watch(budgetCompanionRequestProvider)?.query;
+  final cycle = financialCycleForMonth(period, startDay: financialStartDay);
+  return homeBudgetRingStatusForPockets(
+    colors,
+    pockets,
+    spentUntilToday: query == null
+        ? const AsyncData(null)
+        : ref.watch(
+            homeSpentUntilTodayProvider(
+              query.copyWith(startDate: cycle.start, endDate: cycle.end),
+            ),
+          ),
+  );
+}
+
 DatePeriodRingStatus homeBudgetRingStatus(ColorScheme colors, double value) {
   final progress = value.clamp(0.0, 1.0);
+  final reaction = budgetCompanionReactionForProgress(value);
   return DatePeriodRingStatus(
     progress: progress,
-    color: budgetCompanionReactionForProgress(value).accent(colors),
+    color: reaction.accent(colors),
+    textColor: reaction.foreground(colors),
     percentage: (progress * 100).round(),
   );
 }

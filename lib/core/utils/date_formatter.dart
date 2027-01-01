@@ -17,10 +17,12 @@ String formatLocalizedDate(
   final locale = Localizations.localeOf(context);
 
   // Normalize language code for special cases (e.g. custom locales)
-  final languageCode =
-      _normalizeLanguageCode(locale.languageCode.toLowerCase());
-  final intlLocale =
-      intlSafeLocaleName(Locale(languageCode, locale.countryCode));
+  final languageCode = _normalizeLanguageCode(
+    locale.languageCode.toLowerCase(),
+  );
+  final intlLocale = intlSafeLocaleName(
+    Locale(languageCode, locale.countryCode),
+  );
 
   try {
     // Use DateFormat with locale for automatic month name localization
@@ -57,10 +59,12 @@ String formatLocalizedMonth(
   bool abbreviated = true,
 }) {
   final locale = Localizations.localeOf(context);
-  final languageCode =
-      _normalizeLanguageCode(locale.languageCode.toLowerCase());
-  final intlLocale =
-      intlSafeLocaleName(Locale(languageCode, locale.countryCode));
+  final languageCode = _normalizeLanguageCode(
+    locale.languageCode.toLowerCase(),
+  );
+  final intlLocale = intlSafeLocaleName(
+    Locale(languageCode, locale.countryCode),
+  );
 
   final pattern = _getMonthPattern(languageCode, abbreviated);
 
@@ -72,6 +76,74 @@ String formatLocalizedMonth(
     } catch (_) {
       return _manualFormatMonth(date, languageCode, abbreviated);
     }
+  }
+}
+
+/// Formats a month with its year, in the order of the user's language.
+///
+/// Examples:
+/// - English: "March 2026" or "Mar 2026"
+/// - Chinese: "2026年3月"
+/// - Korean: "2026년 3월"
+String formatLocalizedMonthYear(
+  BuildContext context,
+  DateTime date, {
+  bool abbreviated = false,
+}) {
+  final locale = Localizations.localeOf(context);
+  final languageCode = _normalizeLanguageCode(
+    locale.languageCode.toLowerCase(),
+  );
+  try {
+    final name = intlSafeLocaleName(Locale(languageCode, locale.countryCode));
+    final format = abbreviated ? DateFormat.yMMM(name) : DateFormat.yMMMM(name);
+    return format.format(date);
+  } catch (_) {
+    final month = _manualFormatMonth(date, languageCode, abbreviated);
+    return switch (languageCode) {
+      'zh' || 'ja' => '${date.year}年$month',
+      'ko' => '${date.year}년 $month',
+      _ => '$month ${date.year}',
+    };
+  }
+}
+
+/// Formats a month or day with its year in digits only, for places too narrow
+/// for a month name: "3/2026" or "3/14/2026" in the user's order.
+String formatLocalizedNumericDate(
+  BuildContext context,
+  DateTime date, {
+  bool includeDay = true,
+}) {
+  final locale = Localizations.localeOf(context);
+  final languageCode = _normalizeLanguageCode(
+    locale.languageCode.toLowerCase(),
+  );
+  try {
+    final name = intlSafeLocaleName(Locale(languageCode, locale.countryCode));
+    final format = includeDay ? DateFormat.yMd(name) : DateFormat.yM(name);
+    return format.format(date);
+  } catch (_) {
+    final month = '${date.year}-${date.month.toString().padLeft(2, '0')}';
+    return includeDay ? '$month-${date.day.toString().padLeft(2, '0')}' : month;
+  }
+}
+
+/// Formats a year on its own: "2026", or "2026年" in Chinese and Japanese.
+String formatLocalizedYear(BuildContext context, DateTime date) {
+  final locale = Localizations.localeOf(context);
+  final languageCode = _normalizeLanguageCode(
+    locale.languageCode.toLowerCase(),
+  );
+  try {
+    final name = intlSafeLocaleName(Locale(languageCode, locale.countryCode));
+    return DateFormat.y(name).format(date);
+  } catch (_) {
+    return switch (languageCode) {
+      'zh' || 'ja' => '${date.year}年',
+      'ko' => '${date.year}년',
+      _ => '${date.year}',
+    };
   }
 }
 
@@ -89,7 +161,10 @@ String _getMonthPattern(String languageCode, bool abbreviated) {
 }
 
 String _manualFormatMonth(
-    DateTime date, String languageCode, bool abbreviated) {
+  DateTime date,
+  String languageCode,
+  bool abbreviated,
+) {
   // English abbreviations/full names as ultimate fallback
   const monthAbbr = <String>[
     'Jan',
@@ -237,11 +312,7 @@ String _getDatePatternWithoutYear(String languageCode) {
 /// Manual fallback date formatting when DateFormat fails completely.
 ///
 /// Uses English month abbreviations as a last resort. This should be rare.
-String _manualFormatDate(
-  DateTime date,
-  String languageCode,
-  bool includeYear,
-) {
+String _manualFormatDate(DateTime date, String languageCode, bool includeYear) {
   // Month abbreviations fallback (English only as ultimate fallback)
   const monthAbbr = <String>[
     'Jan',

@@ -42,6 +42,7 @@ class DashboardBudgetHeader extends StatelessWidget {
     required this.onBudgetTap,
     required this.onRetry,
     required this.income,
+    this.today,
     this.onIncomeTap,
     this.onSpentTap,
     this.onBudgetSummaryTap,
@@ -51,6 +52,9 @@ class DashboardBudgetHeader extends StatelessWidget {
   final String currency;
   final HomePeriodMode mode;
   final DateTime? selectedDate;
+
+  /// The user's today. A month of another year is named with its year.
+  final DateTime? today;
   final VoidCallback onBudgetTap;
   final VoidCallback onRetry;
 
@@ -81,6 +85,7 @@ class DashboardBudgetHeader extends StatelessWidget {
                   currency: currency,
                   mode: mode,
                   selectedDate: selectedDate,
+                  today: today,
                   accent: accent,
                   onBudgetTap: onBudgetTap,
                   income: income,
@@ -96,6 +101,7 @@ class DashboardBudgetHeader extends StatelessWidget {
               : DashboardBudgetHeaderSkeleton(
                   mode: mode,
                   selectedDate: selectedDate,
+                  today: today,
                   currency: currency,
                   key: const ValueKey('dashboard-budget-header-loading'),
                 ),
@@ -141,6 +147,7 @@ class _SummaryValues extends StatelessWidget {
     required this.accent,
     required this.onBudgetTap,
     required this.income,
+    this.today,
     this.onIncomeTap,
     this.onSpentTap,
     this.onBudgetSummaryTap,
@@ -151,6 +158,7 @@ class _SummaryValues extends StatelessWidget {
   final String currency;
   final HomePeriodMode mode;
   final DateTime? selectedDate;
+  final DateTime? today;
   final Color accent;
   final VoidCallback onBudgetTap;
   final AsyncValue<double> income;
@@ -170,7 +178,9 @@ class _SummaryValues extends StatelessWidget {
         ? null
         : mode == HomePeriodMode.daily
         ? formatLocalizedDate(context, date, includeYear: true)
-        : formatLocalizedMonth(context, date);
+        : today == null || date.year == today!.year
+        ? formatLocalizedMonth(context, date)
+        : formatLocalizedMonthYear(context, date, abbreviated: true);
     final foreground = summary.reaction.foreground(colors);
     final mascotAsset = _resolveMascotAsset(
       hasBudget: summary.hasBudget,
@@ -1661,11 +1671,13 @@ class DashboardBudgetHeaderSkeleton extends StatelessWidget {
     super.key,
     this.mode = HomePeriodMode.monthly,
     this.selectedDate,
+    this.today,
     this.currency = 'USD',
   });
 
   final HomePeriodMode mode;
   final DateTime? selectedDate;
+  final DateTime? today;
   final String currency;
 
   @override
@@ -1684,6 +1696,7 @@ class DashboardBudgetHeaderSkeleton extends StatelessWidget {
             currency: currency,
             mode: mode,
             selectedDate: selectedDate,
+            today: today,
             accent: colors.skeletonBase,
             onBudgetTap: () {},
             income: const AsyncData(3000000),

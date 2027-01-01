@@ -295,5 +295,50 @@ void main() {
         'December',
       );
     });
+
+    testWidgets('a month with its year follows the language order', (
+      tester,
+    ) async {
+      final march = DateTime(2026, 3);
+      const expected = {
+        'en': ('March 2026', 'Mar 2026', '3/2026', '2026'),
+        'de': ('März 2026', 'März 2026', '3/2026', '2026'),
+        'ja': ('2026年3月', '2026年3月', '2026/3', '2026年'),
+        'ko': ('2026년 3월', '2026년 3월', '2026. 3.', '2026년'),
+        'th': ('มีนาคม 2026', 'มี.ค. 2026', '3/2026', '2026'),
+        'ur': ('مارچ 2026', 'مارچ 2026', '3/2026', '2026'),
+      };
+      for (final MapEntry(key: language, value: names) in expected.entries) {
+        final locale = Locale(language);
+        expect(
+          (
+            await _format(
+              tester,
+              locale,
+              (context) => formatLocalizedMonthYear(context, march),
+            ),
+            await _format(
+              tester,
+              locale,
+              (context) =>
+                  formatLocalizedMonthYear(context, march, abbreviated: true),
+            ),
+            await _format(
+              tester,
+              locale,
+              (context) =>
+                  formatLocalizedNumericDate(context, march, includeDay: false),
+            ),
+            await _format(
+              tester,
+              locale,
+              (context) => formatLocalizedYear(context, march),
+            ),
+          ),
+          names,
+          reason: language,
+        );
+      }
+    });
   });
 }
